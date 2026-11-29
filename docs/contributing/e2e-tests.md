@@ -186,9 +186,9 @@ AWS CLI の再試行は止め、1 つの事例で 1 回だけ Invoke します�
 | `partially-organization` | `permissions` に `members:read` を加える | `authorization_denied` |
 | `not-issuable` | `permissions` を、GitHub App に付与されていて発行上限に含まれない `{"statuses":"read"}` にする | `authorization_denied` |
 | `partially-not-issuable` | `permissions` に `statuses:read` を加える | `authorization_denied` |
-| `level-not-issuable` | `permissions` を、発行上限が `read` だけを含む `{"contents":"write"}` にする | `authorization_denied` |
-| `not-granted` | `permissions` を、発行上限に含まれて GitHub App に付与されていない `{"pull_requests":"read"}` にする | `github_issuance_rejected` |
-| `partially-not-granted` | `permissions` に `pull_requests:read` を加える | `github_issuance_rejected` |
+| `level-not-issuable` | `permissions` を、発行上限が `read` だけを含む `{"actions":"write"}` にする | `authorization_denied` |
+| `not-granted` | `permissions` を、発行上限に含まれて GitHub App に付与されていない `{"checks":"read"}` にする | `github_issuance_rejected` |
+| `partially-not-granted` | `permissions` に `checks:read` を加える | `github_issuance_rejected` |
 | `audience-mismatch` | `id_token` を `sts.amazonaws.com` の OIDC JWT にする | `invalid_id_token` |
 | `tampered` | `id_token` の Payload の `jti` を 1 文字変え、署名を元のままにする | `invalid_id_token` |
 | `expired` | `id_token` の `exp` から 15 秒過ぎるまで待つ | `invalid_id_token` |
@@ -238,12 +238,12 @@ SIGINT が、Action がシグナルを扱い始める前に届いた可能性が
 | `caller-name-mismatch` | `gates-e2e-caller-name-mismatch` | `contents:read` | Repository ID が一致してリポジトリ名が一致しない Caller |
 | `caller-id-mismatch` | `gates-e2e-caller-id-mismatch` | `contents:read` | リポジトリ名が一致して Repository ID が一致しない Caller |
 | `above-caller-limit` | `gates-e2e-read-only` | `issues:write` | 許可 Caller の上限より高い水準 |
-| `unlisted-permission` | `gates-e2e-read-only` | `pull_requests:read` | 許可 Caller の上限にない権限名 |
+| `unlisted-permission` | `gates-e2e-read-only` | `checks:read` | 許可 Caller の上限にない権限名 |
 | `mixed-other-caller` | 1 つ目の対象と `gates-e2e-other-caller` | `contents:read` | 許可される保護対象と、許可 Caller に当たらない Caller の保護対象を混ぜた要求の全体 |
 | `mixed-above-caller-limit` | 2 つ目の対象と `gates-e2e-read-only` | `issues:write` | 保護対象でない対象と、上限より高い水準の保護対象を混ぜた要求の全体 |
 
 どの事例も、Action が `authorization_denied` の注釈を書いて失敗し、Output が空で、Invoke が 1 回で、post-entrypoint が失効を試みないことを確かめます。
-`unlisted-permission` の `pull_requests:read` は発行上限に含まれ、GitHub App に付与されていないため、保護対象の条件で止まらなければ GitHub の `422` になり、結果のエラーコードで区別できます。
+`unlisted-permission` の `checks:read` は発行上限に含まれ、GitHub App に付与されていないため、保護対象の条件で止まらなければ GitHub の `422` になり、結果のエラーコードで区別できます。
 どの条件で拒否したかは、監査記録の `reason` で確かめます（[Checks](#checks)）。
 
 次の事例は、検証環境では起こしません。
@@ -260,7 +260,7 @@ SIGINT が、Action がシグナルを扱い始める前に届いた可能性が
 
 | 対象 | 保護対象 | リポジトリポリシーの権限の上限 |
 | --- | --- | --- |
-| 1 つ目の対象 | 保護対象（許可 Caller の上限は `contents:read`、`metadata:read`、`issues:write`、`pull_requests:read`、`single_file:read`） | `contents:read`、`metadata:read`、`issues:write`、`pull_requests:read`、`actions:read` |
+| 1 つ目の対象 | 保護対象（許可 Caller の上限は `contents:read`、`metadata:read`、`issues:write`、`checks:read`、`single_file:read`） | `contents:read`、`metadata:read`、`issues:write`、`checks:read`、`actions:read` |
 | 2 つ目の対象 | 保護対象でない | `contents:read`、`metadata:read`、`issues:read` |
 | 3 つ目の対象 | 保護対象でない | リポジトリポリシーを置かない |
 
