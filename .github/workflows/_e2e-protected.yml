@@ -36,7 +36,7 @@ jobs:
           - { case: caller-name-mismatch, targets: "gates-e2e-caller-name-mismatch", permissions: "contents:read" }
           - { case: caller-id-mismatch, targets: "gates-e2e-caller-id-mismatch", permissions: "contents:read" }
           - { case: above-caller-limit, targets: "gates-e2e-read-only", permissions: "issues:write" }
-          - { case: unlisted-permission, targets: "gates-e2e-read-only", permissions: "pull_requests:read" }
+          - { case: unlisted-permission, targets: "gates-e2e-read-only", permissions: "checks:read" }
           - { case: mixed-other-caller, targets: "primary,gates-e2e-other-caller", permissions: "contents:read" }
           - { case: mixed-above-caller-limit, targets: "secondary,gates-e2e-read-only", permissions: "issues:write" }
     steps:

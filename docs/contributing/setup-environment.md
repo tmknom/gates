@@ -20,25 +20,30 @@ Deployment の Repository permissions は、[E2E Tests](e2e-tests.md) の事例�
 
 | 権限 | 水準 | 使う事例 |
 |---|---|---|
-| `Contents` | `Read-only` | `contents:read` の発行 |
+| `Contents` | `Read and write` | `contents:read` の発行。書き込みは E2E テストでは使わず、Homebrew tap への Pull Request の作成の検証に使う |
 | `Issues` | `Read and write` | 書き込みの水準の発行、複数の権限の発行、水準の包含 |
 | `Commit statuses` | `Read-only` | GitHub App に付与されていて、発行上限に含まれない `statuses:read` の要求の拒否 |
-| `Pull requests` | 付与しない | 発行上限に含まれて、付与されていない `pull_requests:read` の要求の拒否 |
+| `Pull requests` | `Read and write` | E2E テストでは使わず、Homebrew tap への Pull Request の作成の検証に使う |
+| `Checks` | 付与しない | 発行上限に含まれて、付与されていない `checks:read` の要求の拒否 |
 | `Single file` | `Read-only`、パスは `.github/gates-policy.yml` だけ | リポジトリポリシーの読み取り。`single_file:read` の要求がリポジトリポリシーだけで拒否されること |
 
 `Single file` のパスを `.github/gates-policy.yml` のほかに加えると、`single_file:read` のトークンで読めるファイルが増えるため、加えません。
 
 ほかの Repository permissions、Organization permissions、Account permissions は付与しません。
-書き込みは `Issues` だけにし、`Contents`、`Pull requests`、`Workflows`、`Administration`、`Secrets`、`Actions` の書き込みは付与しません。
-これらはコードやワークフロー、リポジトリの設定に作用し、インストール先のリポジトリも、許可オーナーのどのワークフローからでも、発行したトークンで操作されるためです。
+書き込みは `Issues`、`Contents`、`Pull requests` だけにし、`Workflows`、`Administration`、`Secrets`、`Actions` の書き込みは付与しません。
+書き込みはコードやワークフロー、リポジトリの設定に作用するため、付与するものを検証に要るものだけに絞ります。
+検証環境はリポジトリポリシーを適用する設定に固定するので（§3）、書き込みを要求できるのは、インストール先のリポジトリポリシーが書き込みを許した Caller だけです。
+E2E テストの対象のリポジトリポリシーは、どれも `Contents` と `Pull requests` の書き込みを許しません。
 `Issues` の書き込みも、Issue のイベントで動くワークフローを起動できるため、インストール先のリポジトリにそのワークフローを置きません。
 
 ## 2. Repositories to Install
 
-Deployment のインストール対象には、[E2E Tests](e2e-tests.md) が使うリポジトリだけを加えます。
+Deployment のインストール対象には、[E2E Tests](e2e-tests.md) が使うリポジトリと、Homebrew tap への Pull Request の作成の検証に使う tap のリポジトリだけを加えます。
 E2E テストは、インストール対象の 3 つの非公開リポジトリと、インストール対象に含めない許可オーナーの公開リポジトリを使います。
 3 つ目のリポジトリは、リポジトリポリシーのない対象への要求の拒否だけに使います。
 どのリポジトリをどの Variables に登録するかは、E2E Tests の Setup にあります。
+
+E2E テストは tap のリポジトリを要求しないため、tap のリポジトリを加えても事例の結果は変わりません。
 
 GATES を呼び出す試験用のリポジトリそのものは、インストール対象に含めません。
 E2E テストは、試験用のリポジトリを要求に含めたときに発行が拒否されることも確かめるためです。
@@ -51,21 +56,22 @@ E2E テストを動かすたびに値を変えて適用することはしませ�
 
 ```hcl
 issuable_permissions = [
-  "contents:read",
+  "contents:write",
   "metadata:read",
   "issues:write",
-  "pull_requests:read",
+  "pull_requests:write",
+  "checks:read",
   "single_file:read",
   "actions:read",
 ]
 ```
 
 - **`issues:write`**：`issues` は `write` だけを含め、`issues:read` の要求が水準の包含で発行されることを確かめる
-- **`contents:read`**：`contents` は `read` だけを含め、`contents:write` の要求が GitHub に届く前に拒否されることを確かめる
-- **`pull_requests:read`**：GitHub App に付与しないが発行上限に含め、GATES の認可で止めずに GitHub に届け、GitHub App の権限による拒否を確かめる
+- **`contents:write`、`pull_requests:write`**：Homebrew tap への Pull Request の作成の検証に使う。E2E テストは `contents:read` の要求だけを使う
+- **`checks:read`**：GitHub App に付与しないが発行上限に含め、GATES の認可で止めずに GitHub に届け、GitHub App の権限による拒否を確かめる
 - GitHub App に付与した `statuses:read` は発行上限に含めず、発行上限による拒否を確かめる
 - **`single_file:read`**：保護対象の一覧は許し、1 つ目の対象のリポジトリポリシーは許さない権限として、リポジトリポリシーだけによる拒否を確かめる
-- **`actions:read`**：GitHub App に付与しないが発行上限に含め、1 つ目の対象のリポジトリポリシーは許し、保護対象の一覧は許さない権限として、保護対象の一覧だけによる拒否を確かめる
+- **`actions:read`**：GitHub App に付与しないが発行上限に含め、1 つ目の対象のリポジトリポリシーは許し、保護対象の一覧は許さない権限として、保護対象の一覧だけによる拒否を確かめる。`actions` は `read` だけを含め、`actions:write` の要求が GitHub に届く前に拒否されることも確かめる
 
 保護対象の一覧は、1 つ目の対象を保護対象にして試験用のリポジトリを許可 Caller にし、ほかは一覧にだけある実在しないリポジトリの名前にします。
 
@@ -81,7 +87,7 @@ protected_repositories = <<-EOT
             contents: read
             metadata: read
             issues: write
-            pull_requests: read
+            checks: read
             single_file: read
     - id: "9000000001"
       name: gates-e2e-no-callers
@@ -147,7 +153,7 @@ callers:
       contents: read
       metadata: read
       issues: write
-      pull_requests: read
+      checks: read
       actions: read
 ```
 
@@ -163,7 +169,7 @@ callers:
 ```
 
 1 つ目の対象のリポジトリポリシーは、E2E テストの事例が 1 つ目の対象に要求する権限のうち、`single_file:read` 以外をすべて含めます。
-`pull_requests:read` は、Payload の拒否の事例を GitHub の `422` まで届けるために要ります。
+`checks:read` は、Payload の拒否の事例を GitHub の `422` まで届けるために要ります。
 2 つ目の対象の `issues` を `read` にするのは、`issues:write` の要求をリポジトリポリシーの権限の上限で拒否させるためです。
 事例とリポジトリポリシーの対応は [E2E Tests](e2e-tests.md) の Repository Policy Cases にあります。
 
