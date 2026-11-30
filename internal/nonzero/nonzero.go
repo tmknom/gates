@@ -1,5 +1,5 @@
 // Package nonzero は、GATES のコードで panic してよい唯一の場所である。
-// panic してよい場合は Lambda Design の「Failure」に記述する。
+// panic してよい場合は Lambda Design の「Failure Handling」に記述する。
 package nonzero
 
 import "fmt"

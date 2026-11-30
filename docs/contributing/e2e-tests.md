@@ -49,7 +49,7 @@ Output の `permissions` は、GitHub が発行したトークンの権限で、
 発行上限は `issues` の `write` だけを含むため、`multiple-permissions` の `issues:read` は水準の包含で発行されます。
 1 つ目の対象は保護対象で、試験用のリポジトリを許可 Caller にしているため、1 つ目の対象を含む事例は許可 Caller の発行を、2 つ目の対象も含む事例は保護対象でない対象と混ぜた発行を確かめます。
 
-大文字にした要求が通るのは、GATES が名前を ASCII の範囲で大文字小文字を区別せずに比べ（[Lambda Design](../design/lambda.md#名前の文字種と比較規則)）、GitHub の発行 API も大文字小文字の違う名前を受け付けるためです（[GitHub Installation Access Token](../research/github/installation-access-token.md#名前の大文字小文字を変えた発行)）。
+大文字にした要求が通るのは、GATES が名前を ASCII の範囲で大文字小文字を区別せずに比べ（[Request and Response](../design/request-response.md#名前の文字種と比較規則)）、GitHub の発行 API も大文字小文字の違う名前を受け付けるためです（[GitHub Installation Access Token](../research/github/installation-access-token.md#名前の大文字小文字を変えた発行)）。
 区切りは `,` だけで、改行は区切りになりません。
 前後の空白は Action が除きます（[GitHub Actions Design](../design/github-actions.md)）。
 
@@ -146,7 +146,7 @@ KMS Key の無効化による `internal_error`、関数の初期化の失敗と�
 JWT、AWS 一時認証情報、Payload、応答は、`umask 077` で `RUNNER_TEMP` の下に作った作業ディレクトリのファイルだけに置き、`if: always()` のステップで削除します。
 ログに出すのは、事例ごとの判定と `request_id` だけです。
 
-各事例は、`FunctionError` がなく、応答が `ok`（`false`）、`error.code`、`error.message`、`request_id` だけを持ち、`error.code` が期待と一致し、`error.message` がそのコードの固定の文言（[Lambda Design](../design/lambda.md#32-failure)）であるときに期待どおりとします。
+各事例は、`FunctionError` がなく、応答が `ok`（`false`）、`error.code`、`error.message`、`request_id` だけを持ち、`error.code` が期待と一致し、`error.message` がそのコードの固定の文言（[Request and Response](../design/request-response.md#32-failure)）であるときに期待どおりとします。
 応答に `token` があれば、ワークフローがその場で失効させ、期待どおりとしません。
 AWS CLI の再試行は止め、1 つの事例で 1 回だけ Invoke します。
 

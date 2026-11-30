@@ -294,7 +294,7 @@ func TestReadRepositoryPolicies_RevokesWhenFetchPanics(t *testing.T) {
 	base := stub.server.Client().Transport
 	transport := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		if request.Method == http.MethodGet && strings.Contains(request.URL.Path, "/contents/") {
-			// コンポーネントが panic するのはゼロ値を前提の処理に渡した場合だけのため（Lambda Design の「Failure」）、その経路で panic させる
+			// コンポーネントが panic するのはゼロ値を前提の処理に渡した場合だけのため（Lambda Design の「Failure Handling」）、その経路で panic させる
 			nonzero.Require(authz.PolicyReadGrant{})
 		}
 		return base.RoundTrip(request)

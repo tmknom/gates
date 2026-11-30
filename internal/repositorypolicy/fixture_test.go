@@ -8,7 +8,7 @@ import (
 	"github.com/tmknom/gates/internal/permission"
 )
 
-// validDocument は、Lambda Design の書式の例と同じ形の、有効なリポジトリポリシーである。
+// validDocument は、YAML Formats の書式の例と同じ形の、有効なリポジトリポリシーである。
 const validDocument = `callers:
   # 共通のビルド基盤
   - repository_id: "100"

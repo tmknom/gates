@@ -60,7 +60,7 @@ func (c *Client) fetchInstallation(ctx context.Context, appJWT AppJWT, allowedOw
 	return body, requestID, nil
 }
 
-// 許可オーナー名は Lambda Design の「名前の文字種と比較規則」の文字種を満たし、パスの要素としてエスケープを要しない。
+// 許可オーナー名は Request and Response の「名前の文字種と比較規則」の文字種を満たし、パスの要素としてエスケープを要しない。
 func installationPath(allowedOwner authz.AllowedOwner) string {
 	// ゼロ値は種別を持たず、取得先のエンドポイントを決められない
 	nonzero.Require(allowedOwner)

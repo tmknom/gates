@@ -95,7 +95,9 @@ flowchart TD
 | `security.md` | 信頼境界、認証・認可、資格情報の保護、失敗時の扱い |
 | `oidc-jwt-claims.md` | GATES 用 OIDC JWT の Claim の受理条件 |
 | `oidc-jwt-signature.md` | GATES 用 OIDC JWT の直列化、JOSE Header、Discovery、JWK の受理条件 |
-| `lambda.md` | Lambda の入出力契約、コンポーネント、外部連携、GitHub App JWT の生成条件 |
+| `request-response.md` | Lambda の Invoke の入出力の契約とエラーコード |
+| `lambda.md` | Lambda のコンポーネント、処理の流れ、外部連携、GitHub App JWT の生成条件、監査記録 |
+| `yaml-formats.md` | 保護対象の一覧とリポジトリポリシーの YAML の書式 |
 | `aws-infrastructure.md` | AWS リソースの構成 |
 | `github-actions.md` | Docker Action の入出力と処理手順 |
 
@@ -240,7 +242,8 @@ GATES が従う外部仕様を、規定として整理して保持します。
 
 ```mermaid
 flowchart TD
-    actions["github-actions.md"] --> lambda["lambda.md"]
+    actions["github-actions.md"] --> rr["request-response.md"]
+    actions --> lambda["lambda.md"]
     actions --> infra["aws-infrastructure.md"]
     actions --> security["security.md"]
     lambda --> security
@@ -257,11 +260,23 @@ flowchart TD
     actions --> claims
     signature --> claims
     claims --> domain
+    lambda --> rr
+    rr --> lambda
+    lambda --> formats["yaml-formats.md"]
+    rr --> formats
+    formats --> rr
+    rr --> security
+    rr --> domain
+    rr --> claims
+    rr --> signature
+    formats --> security
+    formats --> domain
+    formats --> infra
 ```
 
 依存するときは、次の規則を守ります。
 
-- 定める側のドキュメントを一つに決め、使う側がそこへ依存する。たとえば Lambda の応答形式は `lambda.md` が定め、`github-actions.md` がそれに依存する
+- 定める側のドキュメントを一つに決め、使う側がそこへ依存する。たとえば Lambda の応答形式は `request-response.md` が定め、`github-actions.md` がそれに依存する
 - 図と逆向きの依存を足す前に、逆向きの記述を定める側へ移せないか、`domain.md` の概念名で言い換えられないかを確かめる
 - 参照先の内容を転記しない
 - 同じ参照先への依存は、節の冒頭など少数の箇所に集める。文中に散らすと、参照先の変更時に確かめる箇所が増えるためである

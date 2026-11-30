@@ -9,7 +9,7 @@ import (
 	"github.com/tmknom/gates/internal/repository"
 )
 
-// validDocument は、Lambda Design の書式の例と同じ形の、受理される保護対象の一覧である。
+// validDocument は、YAML Formats の書式の例と同じ形の、受理される保護対象の一覧である。
 // 拒否のテストは、この文書の 1 か所だけを replaceOnce で変えて作る。
 const validDocument = `repositories:
   # 共通基盤

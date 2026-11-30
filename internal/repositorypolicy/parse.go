@@ -5,7 +5,7 @@ import (
 	"github.com/tmknom/gates/internal/strictyaml"
 )
 
-// MaxDocumentBytes は、リポジトリポリシーの大きさの上限である。値の根拠は Lambda Design の「Repository Policy」に記述する。
+// MaxDocumentBytes は、リポジトリポリシーの大きさの上限である。値の根拠は YAML Formats の「Repository Policy」に記述する。
 const MaxDocumentBytes = 64 * 1024
 
 var documentKeys = []string{"callers"}

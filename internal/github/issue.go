@@ -92,7 +92,7 @@ func issuancePath(installationID githubid.InstallationID) string {
 }
 
 // issuanceRequestBody は、対象のリポジトリ名と権限を、どちらも省略せずに JSON にする。
-// リポジトリ名は Lambda Design の「名前の文字種と比較規則」、権限名と水準は「権限名と水準の文字種」を満たし、JSON のエスケープを要しない。
+// リポジトリ名は Request and Response の「名前の文字種と比較規則」、権限名と水準は「権限名と水準の文字種」を満たし、JSON のエスケープを要しない。
 // encoding/json を使わないのは、失敗しない Marshal の error の分岐を作らないためである。
 func issuanceRequestBody(repositories []repository.FullName, permissions permission.Permissions) string {
 	var b strings.Builder

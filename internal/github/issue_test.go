@@ -165,7 +165,7 @@ func TestIssue_ReadsEachFieldIndependently(t *testing.T) {
 		{name: "null permissions", change: set("permissions", nil), unreadable: "permissions"},
 		{name: "array permissions", change: set("permissions", []any{"contents"}), unreadable: "permissions"},
 		{name: "empty permissions", change: set("permissions", map[string]any{}), unreadable: "permissions"},
-		// Lambda Design の権限名と水準の文字種に合わない権限名
+		// Request and Response の権限名と水準の文字種に合わない権限名
 		{name: "malformed permission name", change: set("permissions", map[string]any{"Contents": "read"}), unreadable: "permissions"},
 		{name: "missing repository_selection", change: drop("repository_selection"), unreadable: "repository_selection"},
 		{name: "null repository_selection", change: set("repository_selection", nil), unreadable: "repository_selection"},

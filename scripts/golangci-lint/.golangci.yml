@@ -395,7 +395,7 @@ linters:
         - pattern: ^time\.(Now|Since|Until)$
         - pattern: ^os\.(Getenv|LookupEnv|Environ)$
         - pattern: ^slog\.(SetDefault|Default|With|Log|LogAttrs|Debug|Info|Warn|Error|DebugContext|InfoContext|WarnContext|ErrorContext)$
-        # panic してよい場合は Lambda Design の「Failure」と GitHub Actions Design の「Failure Output」に記述する
+        # panic してよい場合は Lambda Design の「Failure Handling」と GitHub Actions Design の「Failure Output」に記述する
         - pattern: ^panic$
           msg: only internal/nonzero may panic; return an error, or use nonzero.Require for a zero value
         # Caller は検証済みの GATES 用 OIDC JWT だけから作る（INV-009）。NewCaller は公開関数で、呼び出せる package を型で限定できないため

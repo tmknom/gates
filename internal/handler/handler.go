@@ -1,5 +1,5 @@
 // Package handler は Lambda Handler で、一回の発行処理を Processing Flow の順に進め、監査記録を出力して応答を返す。
-// 手順は Lambda Design の「Processing Flow」に、応答の形は「Responses」に、監査記録は「Audit Record」に従う。
+// 手順は Lambda Design の「Processing Flow」に、応答の形は Request and Response の「Responses」に、監査記録は Lambda Design の「Audit Record」に従う。
 package handler
 
 import (

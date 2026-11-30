@@ -11,11 +11,11 @@ import (
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
-// throttlingErrorCode は、スロットリングのエラーコードである。名前で分類する理由は Lambda Design の Failure にある。
+// throttlingErrorCode は、スロットリングのエラーコードである。名前で分類する理由は Request and Response の Failure にある。
 const throttlingErrorCode = "ThrottlingException"
 
 // classifyKMSFailure は、AWS SDK が返した KMS の署名の失敗を、一時的な障害か内部障害に分ける。
-// 分類の規則は Lambda Design の Failure にある。
+// 分類の規則は Request and Response の Failure にある。
 // AWS SDK の error は文言に要求の内容と KMS の message を含み得るため、包まずに文言を組み立て直す。
 func classifyKMSFailure(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

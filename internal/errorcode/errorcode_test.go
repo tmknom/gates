@@ -7,7 +7,7 @@ import (
 )
 
 func TestCode_ValueAndMessage(t *testing.T) {
-	// 期待値は Lambda Design の「Failure」の表から取る
+	// 期待値は Request and Response の「Failure」の表から取る
 	tests := []struct {
 		code        errorcode.Code
 		wantValue   string
