@@ -33,7 +33,7 @@ EOT
 #       callers: []
 # EOT
 
-# リポジトリポリシーの適用。true にするときは、GitHub App に Single file を Read-only で付与し、パスを .github/gates-policy.yml だけにする
+# リポジトリポリシーの適用。true にするときは、GitHub App に Single file を Read-only で付与し、パスを gates.yaml だけにする
 repository_policy_enforcement = false
 
 # 値の決め方は docs/user-guide/deployment.md を参照する。key_spec は RSA_2048、RSA_3072、RSA_4096 のいずれか

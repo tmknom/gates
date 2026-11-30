@@ -257,7 +257,7 @@ variable "protected_repositories" {
 
 # 既定値と、型のほかの validation を置かない理由は AWS Infrastructure Design にある
 variable "repository_policy_enforcement" {
-  description = "リポジトリポリシーの適用。true は適用し、false は適用しない。適用するデプロイでは、GitHub App に Single file を Read-only で付与し、パスを .github/gates-policy.yml だけにする"
+  description = "リポジトリポリシーの適用。true は適用し、false は適用しない。適用するデプロイでは、GitHub App に Single file を Read-only で付与し、パスを gates.yaml だけにする"
   type        = bool
   nullable    = false
 }

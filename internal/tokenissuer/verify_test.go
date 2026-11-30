@@ -300,12 +300,12 @@ func TestVerifyPolicyReadToken_Rejects(t *testing.T) {
 		{name: "missing single_file_paths returns ErrVerificationFailure", modify: func(r map[string]any) { delete(r, "single_file_paths") }, condition: "single_file_paths are unreadable"},
 		{name: "empty single_file_paths returns ErrVerificationFailure", modify: func(r map[string]any) { r["single_file_paths"] = []any{} }, condition: "single_file_paths are not only the repository policy path"},
 		{name: "other path returns ErrVerificationFailure", modify: func(r map[string]any) { r["single_file_paths"] = []any{"README.md"} }, condition: "single_file_paths are not only the repository policy path"},
-		{name: "path in other case returns ErrVerificationFailure", modify: func(r map[string]any) { r["single_file_paths"] = []any{".github/GATES-policy.yml"} }, condition: "single_file_paths are not only the repository policy path"},
+		{name: "path in other case returns ErrVerificationFailure", modify: func(r map[string]any) { r["single_file_paths"] = []any{"GATES.yaml"} }, condition: "single_file_paths are not only the repository policy path"},
 		{name: "repository policy path with another path returns ErrVerificationFailure", modify: func(r map[string]any) {
-			r["single_file_paths"] = []any{".github/gates-policy.yml", "README.md"}
+			r["single_file_paths"] = []any{"gates.yaml", "README.md"}
 		}, condition: "single_file_paths are not only the repository policy path"},
 		{name: "duplicate repository policy path returns ErrVerificationFailure", modify: func(r map[string]any) {
-			r["single_file_paths"] = []any{".github/gates-policy.yml", ".github/gates-policy.yml"}
+			r["single_file_paths"] = []any{"gates.yaml", "gates.yaml"}
 		}, condition: "single_file_paths are not only the repository policy path"},
 	}
 	for _, tt := range tests {
@@ -328,7 +328,7 @@ func TestVerifyPolicyReadToken_Rejects(t *testing.T) {
 			if want := `github request id "` + requestID + `"`; !strings.Contains(message, want) {
 				t.Errorf("error message %q does not contain %q", message, want)
 			}
-			hidden := []string{tokenMarker, allowedOwnerName, "repo-b", "repo-c", "example-repo", "gates-policy", strconv.Itoa(repositoryIDA), strconv.Itoa(repositoryIDB), strconv.Itoa(allowedOwnerID), strconv.Itoa(otherOwnerID)}
+			hidden := []string{tokenMarker, allowedOwnerName, "repo-b", "repo-c", "example-repo", "gates.yaml", strconv.Itoa(repositoryIDA), strconv.Itoa(repositoryIDB), strconv.Itoa(allowedOwnerID), strconv.Itoa(otherOwnerID)}
 			for _, value := range hidden {
 				if strings.Contains(strings.ToLower(message), value) {
 					t.Errorf("error message %q contains %q", message, value)

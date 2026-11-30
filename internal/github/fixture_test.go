@@ -85,9 +85,9 @@ func recordedIssuance() map[string]any {
 func recordedPolicyReadIssuance() map[string]any {
 	body := recordedIssuance()
 	body["permissions"] = map[string]any{"single_file": "read", "metadata": "read"}
-	body["single_file"] = ".github/gates-policy.yml"
+	body["single_file"] = "gates.yaml"
 	body["has_multiple_single_files"] = false
-	body["single_file_paths"] = []any{".github/gates-policy.yml"}
+	body["single_file_paths"] = []any{"gates.yaml"}
 	return body
 }
 

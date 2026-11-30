@@ -25,9 +25,9 @@ Deployment の Repository permissions は、[E2E Tests](e2e-tests.md) の事例�
 | `Commit statuses` | `Read-only` | GitHub App に付与されていて、発行上限に含まれない `statuses:read` の要求の拒否 |
 | `Pull requests` | `Read and write` | E2E テストでは使わず、Homebrew tap への Pull Request の作成の検証に使う |
 | `Checks` | 付与しない | 発行上限に含まれて、付与されていない `checks:read` の要求の拒否 |
-| `Single file` | `Read-only`、パスは `.github/gates-policy.yml` だけ | リポジトリポリシーの読み取り。`single_file:read` の要求がリポジトリポリシーだけで拒否されること |
+| `Single file` | `Read-only`、パスは `gates.yaml` だけ | リポジトリポリシーの読み取り。`single_file:read` の要求がリポジトリポリシーだけで拒否されること |
 
-`Single file` のパスを `.github/gates-policy.yml` のほかに加えると、`single_file:read` のトークンで読めるファイルが増えるため、加えません。
+`Single file` のパスを `gates.yaml` のほかに加えると、`single_file:read` のトークンで読めるファイルが増えるため、加えません。
 
 ほかの Repository permissions、Organization permissions、Account permissions は付与しません。
 書き込みは `Issues`、`Contents`、`Pull requests` だけにし、`Workflows`、`Administration`、`Secrets`、`Actions` の書き込みは付与しません。
@@ -140,7 +140,7 @@ Repository ID は `gh api repos/<オーナー>/<リポジトリ> --jq .id` で�
 repository_policy_enforcement = true
 ```
 
-1 つ目と 2 つ目の対象の既定ブランチには、試験用のリポジトリを許可 Caller にしたリポジトリポリシーを、`.github/gates-policy.yml` に置きます。
+1 つ目と 2 つ目の対象の既定ブランチには、試験用のリポジトリを許可 Caller にしたリポジトリポリシーを、リポジトリ直下の `gates.yaml` に置きます。
 3 つ目の対象には置きません。
 1 つ目の対象の権限の上限は、保護対象の一覧の許可 Caller の上限と違う組にし、片方だけが許す権限を作ります。
 
