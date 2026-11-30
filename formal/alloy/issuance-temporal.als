@@ -10,7 +10,7 @@ module gates/issuance_temporal
 // FR-AUTHZ-012, QR-003, AC-ISSUANCE-004, AC-ISSUANCE-006, AC-ISSUANCE-011,
 // AC-ISSUANCE-012, INV-012, INV-014;
 // docs/design/security.md 3.4 and 3.7;
-// docs/design/lambda.md 3.1 and 6.3.
+// docs/design/request-response.md 3.1; docs/design/lambda.md 4.3.
 
 abstract sig Phase {}
 one sig Dormant, Start, PolicyReadGranted, PolicyReadRequested, PolicyTokenHeld,

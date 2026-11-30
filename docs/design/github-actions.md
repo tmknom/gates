@@ -14,7 +14,7 @@ Lambda の入出力契約と Docker Action を同じ PR で変更でき、両者
 `.github/` の下に置かないのは、Dependabot が `github-actions` 以外の ecosystem では `.github/` の下のファイルを変える PR を作れず、Docker Action の Go の依存とビルド用のイメージが更新されなくなるためです（[dependabot-core#15237](https://github.com/dependabot/dependabot-core/issues/15237)）。
 Docker Action はデプロイ固有の値を持たないため、公開リポジトリに置いても AWS アカウント ID は公開されず、許可オーナーのワークフローもこの Docker Action を参照できます。
 
-IAM Role と Lambda の AWS リソース設定は [AWS Infrastructure Design](aws-infrastructure.md) に、Lambda Invoke の Payload、応答、エラーコードは [Lambda Design](lambda.md) に定めます。
+IAM Role と Lambda の AWS リソース設定は [AWS Infrastructure Design](aws-infrastructure.md) に、Lambda Invoke の Payload、応答、エラーコードは [Request and Response](request-response.md) に定めます。
 
 ## 2. Docker Action Interface
 
@@ -30,7 +30,7 @@ IAM Role と Lambda の AWS リソース設定は [AWS Infrastructure Design](aw
 | `audience` | GATES 用 OIDC JWT の Audience |
 
 入力はどれも必須です。
-`repositories` に書ける対象の件数、`permissions` に書ける組、保護対象の一覧とリポジトリポリシーが対象ごとに課す条件は、Lambda が確かめます（[Lambda Design](lambda.md#22-validation)、[Security Design](security.md#31-authorization-rule)）。
+`repositories` に書ける対象の件数、`permissions` に書ける組、保護対象の一覧とリポジトリポリシーが対象ごとに課す条件は、Lambda が確かめます（[Request and Response](request-response.md#22-validation)、[Security Design](security.md#31-authorization-rule)）。
 全リポジトリを対象にする入力は設けません。
 GATES は対象を明示した要求だけを受け付けるためです。
 
@@ -101,7 +101,7 @@ UTF-8 として正しくない要素は、Payload の JSON の文字列にする
 `permissions` の権限名の重複は、Lambda に任せられません。
 JSON オブジェクトに変換すると後の要素が前の要素を上書きし、`contents:write,contents:read` が `{"contents":"read"}` として送られ、利用者が書いた要求と監査記録に残る要求が食い違うためです。
 
-名前と権限の文字種、対象の件数の上限、許可条件に合うかは、Docker Action では判定せず、Lambda が `invalid_request` か `authorization_denied` で返します（[Lambda Design](lambda.md#22-validation)）。
+名前と権限の文字種、対象の件数の上限、許可条件に合うかは、Docker Action では判定せず、Lambda が `invalid_request` か `authorization_denied` で返します（[Request and Response](request-response.md#22-validation)）。
 リストの構造は GATES が決めた文字種や上限に左右されませんが、これらの規則は GATES の判断で変わり得ます。
 Docker Action に写すと規則の定義が 2 か所になり、Lambda の規則だけを変えたときに、Lambda が受け付ける要求を Docker Action が拒否し得ます。
 許可条件の判定を Lambda に委ねるのは、認証済み Caller とともに許可外の要求を監査記録に残すためです。
@@ -115,7 +115,7 @@ Docker Action のメインの処理は、次の段階を 1 つの子のプロセ
 3. `sts.amazonaws.com` を Audience とする AWS 用 OIDC JWT を取得する
 4. AWS STS の `AssumeRoleWithWebIdentity` で、入力の `role-arn` の IAM Role を引き受ける。AWS 用 OIDC JWT はこの段階の後に使わない
 5. 入力の `audience` を Audience とする GATES 用 OIDC JWT を取得する
-6. [Lambda Request](lambda.md#21-invoke-payload) の Payload を組み立て、Invoke の時刻をログに出してから、一時認証情報で Lambda を同期 Invoke する。`InvocationType` は `RequestResponse` を明示し、呼び方を Lambda の既定に任せない。`LogType` を指定せず、関数のログを応答に含めない
+6. [Invoke Payload](request-response.md#21-invoke-payload) の Payload を組み立て、Invoke の時刻をログに出してから、一時認証情報で Lambda を同期 Invoke する。`InvocationType` は `RequestResponse` を明示し、呼び方を Lambda の既定に任せない。`LogType` を指定せず、関数のログを応答に含めない
 7. 結果を、SDK のエラー、`StatusCode`、`FunctionError`、応答の `ok` の順に判定し、成功ならトークンを取り出す。取り出すのは、空でなく ASCII の制御文字を含まない文字列だけである。改行は 1 行の形式で書く `GITHUB_STATE` と `GITHUB_OUTPUT` に別の行を書き足せ、ほかの制御文字は失効の要求のヘッダーに載らないためで、トークンの文字種に制御文字はない
 8. トークンをマスクし、キャンセルの要求を確かめ（[Cancellation](#36-cancellation)）、成功応答の残りの項目を判定する。すべて満たせば、`GITHUB_STATE` と `GITHUB_OUTPUT` に書き（[Inputs and Outputs](#21-inputs-and-outputs)）、`request_id`、`expires_at`、対象、実効権限をログに出す。この段階で失敗すれば、失敗時の失効を試みてから終える
 
@@ -256,7 +256,7 @@ post-entrypoint は、`runs.post-if` を書かず、既定の `always()` のま�
 失効の要求は、どちらの失効でも共通です。
 
 - `https://api.github.com/installation/token` へ、トークン自身で認証して `DELETE` を送る。宛先は固定し、Runner の環境変数（`GITHUB_API_URL` など）から読まない。GATES は GitHub.com だけを対象とし（[Scope](../spec/scope.md) §4）、トークンを送る宛先を実行環境の値で変えられないようにするためである
-- `X-GitHub-Api-Version` は、Lambda が GitHub API を確認したバージョンにそろえる（[Lambda Design](lambda.md#63-github-client)）
+- `X-GitHub-Api-Version` は、Lambda が GitHub API を確認したバージョンにそろえる（[Lambda Design](lambda.md#43-github-client)）
 - リダイレクトには従わない
 - HTTP ステータスをログに出し、`204` 以外か通信の失敗では `::warning::` で出す。応答本文は出さない
 

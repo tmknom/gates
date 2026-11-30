@@ -18,7 +18,7 @@ import (
 
 //trace:checks AC-OPS-003 AC-AUTHN-005 AC-OPS-008
 func TestErrorCodeOf(t *testing.T) {
-	// 期待値は Lambda Design の「Failure」の表の失敗の種別とエラーコードの対応から取る
+	// 期待値は Request and Response の「Failure」の表の失敗の種別とエラーコードの対応から取る
 	tests := []struct {
 		name    string
 		failure error

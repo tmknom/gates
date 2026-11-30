@@ -9,7 +9,7 @@ import (
 	"github.com/tmknom/gates/internal/request"
 )
 
-// maxRepositoriesUnderEnforcement は、リポジトリポリシーを適用するデプロイでの対象の件数の上限である。値の根拠は Lambda Design の「対象の件数の上限」に記述する。
+// maxRepositoriesUnderEnforcement は、リポジトリポリシーを適用するデプロイでの対象の件数の上限である。値の根拠は Request and Response の「対象の件数の上限」に記述する。
 const maxRepositoriesUnderEnforcement = 10
 
 // Authorize は、Security Design の認可条件を番号順に判定し、リポジトリポリシーを適用するデプロイでは続けて対象の件数の上限を判定する。

@@ -6,7 +6,7 @@ import (
 	"github.com/tmknom/gates/internal/repository"
 )
 
-// ReadRepositoryID は、ID を引用符で囲んだ 10 進表記として読む。理由は Lambda Design の「保護対象の一覧の書式」に記述する。
+// ReadRepositoryID は、ID を引用符で囲んだ 10 進表記として読む。理由は YAML Formats の「Protected Repositories」に記述する。
 func ReadRepositoryID(n Node, path string, c *Conditions) (githubid.RepositoryID, bool) {
 	s, ok := readQuoted(n, path, c)
 	if !ok {
@@ -35,7 +35,8 @@ func ReadRepositoryName(n Node, path string, c *Conditions) (string, bool) {
 
 // ReadLimit は、権限名をキー、水準を値とする対応を、書かれた順の組として権限の上限に渡す。
 // 権限名の重複も権限の上限の条件として判定させるため、キーの重複をここでは判定しない。
-// YAML として読めない組があれば権限の上限を作らない。理由は Lambda Design の「保護対象の一覧の書式」に記述する。
+// YAML として読めない組（文字列でないキー、マージキー、エイリアス、文字列でない値）があれば、権限の上限を作らず、ほかの組の誤りも示さない。
+// 読めない組を除いて確かめると、示す位置が書かれた順とずれるためである。
 func ReadLimit(n Node, path string, c *Conditions) permission.Limit {
 	pairs, complete, ok := readMapping(n, path, c)
 	if !ok {

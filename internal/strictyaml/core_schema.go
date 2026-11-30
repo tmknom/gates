@@ -3,7 +3,7 @@ package strictyaml
 import "regexp"
 
 // coreSchemaNonString は、YAML 1.2.2 の Core Schema の「Tag Resolution」の表のうち、str 以外に解決する正規表現をまとめたものである。
-// YAML のライブラリの型の解決は Core Schema と食い違うため使わない。理由は Lambda Design の「保護対象の一覧の書式」に記述する。
+// YAML のライブラリの型の解決は Core Schema と食い違うため使わない。理由は YAML Formats の「Protected Repositories」に記述する。
 var coreSchemaNonString = regexp.MustCompile(`^(?:` +
 	`|null|Null|NULL|~|` +
 	`true|True|TRUE|false|False|FALSE|` +

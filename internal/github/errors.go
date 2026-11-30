@@ -7,7 +7,7 @@ import "errors"
 // Issue と IssuePolicyReadToken の error は、ErrIssuanceRejected、ErrTransientFailure、authz.ErrInstallationUnavailable のどれか一つを満たす。
 // FetchRepositoryPolicy の error は、ErrTransientFailure か ErrInternalFailure のどちらか一つを満たす。
 // Installation 利用不可は、Grant が返す Installation 利用不可と同じ失敗の種別のため、authz の sentinel で表す。
-// 一時的な障害を依存先ごとの sentinel で表す理由は Lambda Design の「Failure」に記述する。
+// 一時的な障害を依存先ごとの sentinel で表す理由は Lambda Design の「Failure Handling」に記述する。
 //
 // 文言に含める情報と伏せる値は、Lambda Design の「応答とエラー文言に出す情報」に従う。
 var (

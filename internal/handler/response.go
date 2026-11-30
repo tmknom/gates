@@ -9,7 +9,7 @@ import (
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
-// 応答の形は Lambda Design の「Responses」に従う。
+// 応答の形は Request and Response の「Responses」に従う。
 
 // response は、JSON に符号化した応答である。
 // 符号化できなかったことをゼロ値で表し、error を返さない。符号化の error の文言には応答の値（トークンを含む）が入り得るため、捨てる。

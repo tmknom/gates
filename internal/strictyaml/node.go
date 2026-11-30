@@ -19,7 +19,7 @@ type keyValue struct {
 }
 
 // ReadFields は、keys だけをキーに持つ対応を読み、キーごとの値の節を返す。対応でなければ nil を返す。
-// 未知のキーの名前を文言に書かない理由は Lambda Design の「保護対象の一覧の書式」に記述する。
+// 未知のキーの名前を文言に書かない理由は YAML Formats の「Protected Repositories」に記述する。
 // 欠落したキーの値はゼロ値になり、値を読む関数はゼロ値を条件を加えずに読めなかったものとして扱う。
 func ReadFields(n Node, path string, keys []string, c *Conditions) map[string]Node {
 	pairs, _, ok := readMapping(n, path, c)

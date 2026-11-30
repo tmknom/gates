@@ -19,7 +19,7 @@ type Permissions struct {
 var impliedPermissions = map[entry]bool{{name: "metadata", level: "read"}: true}
 
 // NewPermissions は、空でないことと、権限名と水準がどれも ASCII 小文字とアンダースコアからなる maxTermLength 文字以下の文字列であることを検証する。
-// 文字種の根拠は Lambda Design の「権限名と水準の文字種」に記述する。
+// 文字種の根拠は Request and Response の「権限名と水準の文字種」に記述する。
 // 許可権限かどうかは検証しない。形式検証と認可の分担は Security Design の「Authorization Rule」に従う。
 func NewPermissions(levels map[string]string) (Permissions, error) {
 	if len(levels) == 0 {

@@ -1,4 +1,4 @@
 package repositorypolicy
 
-// Path は、リポジトリポリシーのパスである。デプロイによらず固定する理由は Lambda Design の「Repository Policy」に記述する。
+// Path は、リポジトリポリシーのパスである。デプロイによらず固定する理由は YAML Formats の「Repository Policy」に記述する。
 const Path = "gates.yaml"

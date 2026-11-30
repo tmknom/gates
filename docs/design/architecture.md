@@ -152,5 +152,7 @@ Docker Action は応答を処理し、発行されたトークン、有効期限
 | [OIDC JWT Claims](oidc-jwt-claims.md) | GATES 用 OIDC JWT の Claim の受理条件 |
 | [OIDC JWT Signature](oidc-jwt-signature.md) | GATES 用 OIDC JWT の直列化、JOSE Header、Discovery、JWK の受理条件 |
 | [AWS Infrastructure Design](aws-infrastructure.md) | AWS リソースの構成 |
-| [Lambda Design](lambda.md) | Lambda の入出力契約、コンポーネント、外部連携 |
+| [Request and Response](request-response.md) | Lambda の Invoke の入出力の契約とエラーコード |
+| [Lambda Design](lambda.md) | Lambda のコンポーネント、処理の流れ、外部連携、監査記録 |
+| [YAML Formats](yaml-formats.md) | 保護対象の一覧とリポジトリポリシーの YAML の書式 |
 | [GitHub Actions Design](github-actions.md) | Docker Action の入出力と処理手順 |

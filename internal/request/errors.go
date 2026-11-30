@@ -10,7 +10,7 @@ import (
 var ErrInvalidRequest = errors.New("invalid request")
 
 // 規則ごとの sentinel error は、フィールドには 1 つずつ、Payload 全体の不正には拒否の種類ごとに置く。
-// 文言には不正なフィールドの名前と形だけを書き、Payload の断片を含めない。理由は Lambda Design の「Validation」に記述する。
+// 文言には不正なフィールドの名前と形だけを書き、Payload の断片を含めない。理由は Request and Response の「Validation」に記述する。
 var (
 	ErrPayloadTooLarge  = fmt.Errorf("%w: payload is too large", ErrInvalidRequest)
 	ErrMalformedPayload = fmt.Errorf("%w: malformed payload", ErrInvalidRequest)

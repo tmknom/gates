@@ -6,7 +6,7 @@ import (
 )
 
 // ErrInvalidRequestID は、相関 ID が UTF-8 として正しくないことを表す。
-// この相関 ID では応答を符号化できないため、発行処理を始めない。理由は Lambda Design の「Failure」に記述する。
+// この相関 ID では応答を符号化できないため、発行処理を始めない。理由は Request and Response の「Failure」に記述する。
 var ErrInvalidRequestID = errors.New("request ID is not valid UTF-8")
 
 // RequestID は、UTF-8 として正しいことを確かめた相関 ID である。

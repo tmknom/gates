@@ -2,7 +2,7 @@ package permission
 
 import "fmt"
 
-// maxTermLength の根拠は Lambda Design の「権限名と水準の文字種」に記述する。
+// maxTermLength の根拠は Request and Response の「権限名と水準の文字種」に記述する。
 const maxTermLength = 64
 
 // errMalformedTerm は、権限名か水準が文字種を満たさないことを表す。文言に入力の値を含めない。

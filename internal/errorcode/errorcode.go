@@ -11,7 +11,7 @@ type Code struct {
 	message string
 }
 
-// 値と文言は Lambda Design の「Failure」の表に従う。
+// 値と文言は Request and Response の「Failure」の表に従う。
 var (
 	InvalidRequest                  = Code{value: "invalid_request", message: "The request payload is invalid."}
 	InvalidIDToken                  = Code{value: "invalid_id_token", message: "The ID token is not accepted."}

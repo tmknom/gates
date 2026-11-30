@@ -7,7 +7,7 @@ import (
 	"github.com/tmknom/gates/internal/strictyaml"
 )
 
-// Parse は、Lambda Design の「保護対象の一覧の書式」の YAML の文書から、INV-016 を満たす保護対象の一覧を作る。
+// Parse は、YAML Formats の「Protected Repositories」の YAML の文書から、INV-016 を満たす保護対象の一覧を作る。
 // 満たさなかった条件をすべて、位置とともに一つの誤りとして返す理由は Lambda Design の「Runtime Entry」に記述する。
 func Parse(document string) (Repositories, error) {
 	var c strictyaml.Conditions
