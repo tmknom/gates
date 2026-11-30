@@ -121,12 +121,12 @@ GATES の設定は変えません。
 拒否せずに記録だけする試行の段階はないため、先にリポジトリポリシーを置いてから切り替えます。
 
 1. インストール対象のリポジトリの管理者に、[Repository Policy](repository-policy.md) を示して、切り替えの時期を伝える。保護対象にも、リポジトリポリシーが要る
-2. GitHub App の設定ページの `Permissions & events` で、Repository permissions の `Single file` を `Read-only` にし、パスに `.github/gates-policy.yml` だけを書いて、`Save changes` をクリックする
+2. GitHub App の設定ページの `Permissions & events` で、Repository permissions の `Single file` を `Read-only` にし、パスに `gates.yaml` だけを書いて、`Save changes` をクリックする
 3. Installation の設定画面の `Review request` から、`Single file` を承認する。承認しないまま切り替えると、認可を通った要求はどれも `github_issuance_rejected` になる
 4. 各リポジトリの管理者に、既定ブランチにリポジトリポリシーを置いてもらう。置いたかは、リポジトリごとに次のコマンドが `file` を出力することで確かめる
 
     ```bash
-    gh api repos/<オーナー名>/<リポジトリ名>/contents/.github/gates-policy.yml --jq .type
+    gh api repos/<オーナー名>/<リポジトリ名>/contents/gates.yaml --jq .type
     ```
 
 5. 監査記録（§2.2）で、11 件以上のリポジトリを一度に要求しているワークフローがないかを確かめる。あれば、ワークフロー利用者に要求を 10 件以下に分けてもらう。切り替えると、要求したリポジトリの数だけリポジトリポリシーを読むため、Installation の GitHub API のレート制限の消費が増える（[Security Considerations](security-considerations.md) §3.2）。多くのリポジトリを頻繁に要求するワークフローがないかも、あわせて確かめる

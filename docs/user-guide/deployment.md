@@ -81,7 +81,7 @@ Organization なら、Organization の `Settings` の `Developer settings` か�
 付与を避けるべき権限は、[Security Considerations](security-considerations.md) にあります。
 
 リポジトリポリシーを適用するか（§4.6）を、ここで決めます。
-適用するなら、Repository permissions の `Single file` を加え、表示される入力欄にパス `.github/gates-policy.yml` を一つだけ書きます。
+適用するなら、Repository permissions の `Single file` を加え、表示される入力欄にパス `gates.yaml` を一つだけ書きます。
 GATES はこの権限でリポジトリポリシーを読み、パスが違うか、ほかのパスもあると、どの要求にもトークンを返しません。
 **`Single file` は `Read-only` にします。** `Read and write` にすると、`single_file:write` のトークンでリポジトリポリシーを書き換えられるおそれがあります。
 
@@ -391,7 +391,7 @@ gh variable set GATES_AUDIENCE --repo <オーナー名>/<リポジトリ名> --b
 - **`<コミット>`**：チェックアウトしたタグのコミットの SHA（`git rev-parse HEAD` の出力）
 - **`contents:read`**：GitHub App の権限か発行上限が `contents:read` を許さないなら、両方が許す `read` の権限
 
-リポジトリポリシーを適用したなら、`example-owner/repo-a` に置き換えたリポジトリの既定ブランチに、リポジトリポリシー（`.github/gates-policy.yml`）を置きます。
+リポジトリポリシーを適用したなら、`example-owner/repo-a` に置き換えたリポジトリの既定ブランチのリポジトリ直下に、リポジトリポリシー（`gates.yaml`）を置きます。
 許可 Caller にはワークフローを置くリポジトリを書き、権限の上限には要求する権限を書きます。
 ワークフローを置くリポジトリの Repository ID と名前は、§4.5 のコマンドで調べます。
 

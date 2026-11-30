@@ -146,13 +146,13 @@ gh api repos/<オーナー名>/<リポジトリ名>/hooks --jq '.[] | [.id, .con
 gh api "repos/<オーナー名>/<リポジトリ名>/collaborators?affiliation=direct" --jq '.[] | [.login, .role_name] | @tsv'
 gh api repos/<オーナー名>/<リポジトリ名>/branches --jq '.[].name'
 gh api "repos/<オーナー名>/<リポジトリ名>/commits?path=.github/workflows&since=<開始>" --jq '.[] | [.sha, .commit.committer.date, .commit.author.name] | @tsv'
-gh api "repos/<オーナー名>/<リポジトリ名>/commits?path=.github/gates-policy.yml&since=<開始>" --jq '.[] | [.sha, .commit.committer.date, .commit.author.name] | @tsv'
+gh api "repos/<オーナー名>/<リポジトリ名>/commits?path=gates.yaml&since=<開始>" --jq '.[] | [.sha, .commit.committer.date, .commit.author.name] | @tsv'
 ```
 
 - **デプロイキー、Webhook、コラボレーター**：身に覚えのないものは削除する。トークンが失効しても、これらを通したアクセスは続く
 - **ブランチ**：身に覚えのないブランチは、内容を確かめてから削除する
 - **ワークフローのファイル**：既定のブランチのワークフローのファイルを変えたコミットを確かめる。書き換えられたワークフローは、そのリポジトリの Secrets と、そのリポジトリを信頼するクラウドの権限を使えるため、その実行の記録も確かめる
-- **リポジトリポリシー**：リポジトリポリシーを適用するデプロイでは、`.github/gates-policy.yml` を変えたコミットも確かめる。`contents:write` のトークンで書き換えられたリポジトリポリシーは、トークンの失効の後も、書き換えた Caller に許可を与え続ける。身に覚えのない変更は、リポジトリの管理者に戻してもらう
+- **リポジトリポリシー**：リポジトリポリシーを適用するデプロイでは、`gates.yaml` を変えたコミットも確かめる。`contents:write` のトークンで書き換えられたリポジトリポリシーは、トークンの失効の後も、書き換えた Caller に許可を与え続ける。身に覚えのない変更は、リポジトリの管理者に戻してもらう
 
 ## 8. Resuming after Disabling the Key or Deleting It
 

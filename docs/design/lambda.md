@@ -540,7 +540,7 @@ YAML として読めない組（文字列でないキー、マージキー、エ
 
 ### 4.2 Repository Policy
 
-リポジトリポリシーは、対象のリポジトリの既定ブランチの `.github/gates-policy.yml` に置く、[YAML 1.2.2](https://yaml.org/spec/1.2.2/) の文書 1 件です。
+リポジトリポリシーは、対象のリポジトリの既定ブランチのリポジトリ直下の `gates.yaml` に置く、[YAML 1.2.2](https://yaml.org/spec/1.2.2/) の文書 1 件です。
 Authorization が、GitHub Client の取得した文書の文字列を読み、[Domain Model](domain.md) の INV-017 を満たすリポジトリポリシーを作ります。
 
 ```yaml
@@ -576,11 +576,15 @@ GitHub の Contents API は、GATES が使う既定のメディアタイプ（`a
 大きさは、GitHub Client が応答の `size` で（[§6.3](#63-github-client)）、Authorization が受け取った文書の長さで、それぞれ確かめます。
 文書を読む側の制限を、取得する側の確認に依存させないためです。
 
-**リポジトリポリシーのパス** の `.github/gates-policy.yml` は、本ドキュメントが固定する定数で、環境変数にしません。
+**リポジトリポリシーのパス** の `gates.yaml` は、本ドキュメントが固定する定数で、環境変数にしません。
 リポジトリポリシーを書くのは、デプロイごとの GATES 運用者ではなく、各対象のリポジトリに書き込める主体です。
 パスがデプロイによらず同じなら、その主体に示す置き場所が一つで済みます。
 また、Issuer と API Host と同じく（[AWS Infrastructure Design](aws-infrastructure.md#51-environment-variables)）、Lambda の設定を変更できる主体が、読むファイルを差し替えられる値を増やしません。
 GitHub App の Single file のパスは、運用者がこのパスと同じに設定し、ポリシー読み取りトークンの照合が一致を確かめます（[§6.3](#63-github-client)）。
+
+リポジトリ直下に置くのは、`.github/` には GitHub が意味を定めるファイル（`.github/workflows/` など）があり、GitHub がその扱いを広げると、GATES のファイルの扱いまで変わり得るためです。
+対象のリポジトリに置く GATES の設定は、このファイルだけにします。
+ポリシー読み取りトークンで読めるファイルを一つに保つためです。
 
 ## 5. Processing Flow
 
@@ -678,7 +682,7 @@ GitHub API は SDK を使わず、Go 標準ライブラリの HTTP クライア�
 - **Installation の取得**：GitHub App JWT で、許可オーナーの種別が Organization なら `GET /orgs/{org}/installation`、ユーザーアカウントなら `GET /users/{username}/installation` を呼び出す。`GET /repos/{owner}/{repo}/installation` はどちらの種別にも使えるが、採用しない。要求されたリポジトリから Installation を引くことになり、固定した設定から Installation を導出する [Requirements](../spec/requirements.md) FR-OPS-001 から外れるためである。停止の判定は Authorization が行う。
 - **トークンの発行**：`POST /app/installations/{installation_id}/access_tokens` に、発行許可の対象と Permissions を必ず指定する。発行 API の `repositories` はリポジトリ名だけを受け取るため、発行許可の各完全名を一度だけ `/` で分割し、リポジトリ名の部分を渡す。分割前の完全名は、発行応答の `full_name` との照合に使う。
 - **ポリシー読み取りトークンの発行**：トークンの発行と同じエンドポイントに、ポリシー読み取り許可の対象のリポジトリ名と `{"single_file":"read"}` を指定する。発行応答は、トークンの発行と同じ規則で読み、読めるファイルのパスを加えて読む（下の表）。
-- **リポジトリポリシーの取得**：ポリシー読み取りトークンで、`GET /repos/{owner}/{repo}/contents/.github/gates-policy.yml` を呼び出す。対象は、照合済みのポリシー読み取りトークンの実効対象に当たる、ポリシー読み取り許可の完全名だけとし、一度だけ `/` で分割したオーナー名とリポジトリ名を、それぞれパスの 1 区画としてエスケープして置く。パスはリポジトリポリシーのパスの定数で、`ref` は付けない。`ref` を省くと既定ブランチを読み（[GitHub App Constraints](../external/github/app.md) §4.5）、呼び出し元が ref を選ぶ余地がない。応答は下の[リポジトリポリシーの取得の応答の分類](#リポジトリポリシーの取得の応答の分類)で読む。
+- **リポジトリポリシーの取得**：ポリシー読み取りトークンで、`GET /repos/{owner}/{repo}/contents/gates.yaml` を呼び出す。対象は、照合済みのポリシー読み取りトークンの実効対象に当たる、ポリシー読み取り許可の完全名だけとし、一度だけ `/` で分割したオーナー名とリポジトリ名を、それぞれパスの 1 区画としてエスケープして置く。パスはリポジトリポリシーのパスの定数で、`ref` は付けない。`ref` を省くと既定ブランチを読み（[GitHub App Constraints](../external/github/app.md) §4.5）、呼び出し元が ref を選ぶ余地がない。応答は下の[リポジトリポリシーの取得の応答の分類](#リポジトリポリシーの取得の応答の分類)で読む。
 - **トークンの失効**：照合に失敗したトークンと、ポリシー読み取りトークンの失効には `DELETE /installation/token` を使う。このエンドポイントは App JWT ではなく、失効させる Installation Access Token 自体で認証する。`204` だけを失効の成功とし、失敗しても再試行せずに監査記録へ残す。
 - **API Host**：`https://api.github.com` に固定し、利用者入力から変更しない。GATES が対象とするのは GitHub.com だけである。
 - **リダイレクト**：従わず、`3xx` は成功以外の応答として扱う。リダイレクト先は GATES が選んだエンドポイントではなく、その応答を Installation や発行応答、リポジトリポリシーとして読む根拠がないためである。また、従うと、固定した API Host の外へ GitHub App JWT かポリシー読み取りトークンを送り得る。
@@ -713,7 +717,7 @@ GitHub API は SDK を使わず、Go 標準ライブラリの HTTP クライア�
 読めるファイルのパスに `single_file_paths` を使うのは、パスの集合を表すキーだからです。
 パスに `README.md` を指定した記録では、発行応答に `single_file`（文字列）、`has_multiple_single_files`、`single_file_paths`（配列）が現れました（[GitHub App Constraints](../external/github/app.md) §4.4、§4.5）。
 `single_file` は一つのパスしか表せず、GitHub App に複数のパスを指定したときに、ほかのパスを読めることを見落とし得ます。
-パスを `.github/gates-policy.yml` だけにした Installation では、この照合を通ってリポジトリポリシーを読めたため、値は `[".github/gates-policy.yml"]` だったと推論できます（同 §4.5）。
+パスを一つだけにした Installation では、この照合を通ってリポジトリポリシーを読めたため、値はそのパス一つの配列だったと推論できます（同 §4.5）。
 値が予想と違っても、照合はトークンを返さずに照合失敗で終わります。
 大文字と小文字を区別して比べるのは、大文字にしたパスの取得が `403` だったためです（同 §4.5）。
 

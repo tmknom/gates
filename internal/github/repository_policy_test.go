@@ -39,7 +39,7 @@ func TestFetchRepositoryPolicy_SendsRequestForFixedPathWithoutRef(t *testing.T) 
 	if sent.Method != http.MethodGet {
 		t.Errorf("request method = %q, want %q", sent.Method, http.MethodGet)
 	}
-	if want := "https://api.github.com/repos/allowed-owner/repo-b/contents/.github/gates-policy.yml"; sent.URL.String() != want {
+	if want := "https://api.github.com/repos/allowed-owner/repo-b/contents/gates.yaml"; sent.URL.String() != want {
 		t.Errorf("request URL = %q, want %q", sent.URL.String(), want)
 	}
 	for name, want := range map[string]string{
@@ -443,21 +443,21 @@ func respondContents(status int, header map[string]string, body string) http.Han
 // download_url の値は記録していないため、資格情報を含まない形に置き換えている。
 func recordedContents(document string) map[string]any {
 	return map[string]any{
-		"name":         "gates-policy.yml",
+		"name":         "gates.yaml",
 		"path":         repositorypolicy.Path,
 		"sha":          "3d21ec53a331a6f037a91c368710b99387d012c1",
 		"size":         len(document),
-		"url":          "https://api.github.com/repos/octocat/example-repo/contents/.github/gates-policy.yml?ref=main",
-		"html_url":     "https://github.com/octocat/example-repo/blob/main/.github/gates-policy.yml",
+		"url":          "https://api.github.com/repos/octocat/example-repo/contents/gates.yaml?ref=main",
+		"html_url":     "https://github.com/octocat/example-repo/blob/main/gates.yaml",
 		"git_url":      "https://api.github.com/repos/octocat/example-repo/git/blobs/3d21ec53a331a6f037a91c368710b99387d012c1",
-		"download_url": "https://raw.githubusercontent.com/octocat/example-repo/main/.github/gates-policy.yml",
+		"download_url": "https://raw.githubusercontent.com/octocat/example-repo/main/gates.yaml",
 		"type":         "file",
 		"content":      contentsBase64(document),
 		"encoding":     "base64",
 		"_links": map[string]any{
-			"self": "https://api.github.com/repos/octocat/example-repo/contents/.github/gates-policy.yml?ref=main",
+			"self": "https://api.github.com/repos/octocat/example-repo/contents/gates.yaml?ref=main",
 			"git":  "https://api.github.com/repos/octocat/example-repo/git/blobs/3d21ec53a331a6f037a91c368710b99387d012c1",
-			"html": "https://github.com/octocat/example-repo/blob/main/.github/gates-policy.yml",
+			"html": "https://github.com/octocat/example-repo/blob/main/gates.yaml",
 		},
 	}
 }

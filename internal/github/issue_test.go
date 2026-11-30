@@ -460,8 +460,8 @@ func TestIssuePolicyReadToken_ReadsRecordedResponse(t *testing.T) {
 		t.Error("PolicyReadToken() was not read")
 	}
 	paths, ok := got.ReadableFilePaths()
-	if !ok || !slices.Equal(paths, []string{".github/gates-policy.yml"}) {
-		t.Errorf("ReadableFilePaths() = %q, %t, want [.github/gates-policy.yml], true", paths, ok)
+	if !ok || !slices.Equal(paths, []string{"gates.yaml"}) {
+		t.Errorf("ReadableFilePaths() = %q, %t, want [gates.yaml], true", paths, ok)
 	}
 	if got.GitHubRequestID() != requestID {
 		t.Errorf("GitHubRequestID() = %q, want %q", got.GitHubRequestID(), requestID)
@@ -488,13 +488,13 @@ func TestIssuePolicyReadToken_ReadableFilePaths(t *testing.T) {
 		want     []string
 		wantRead bool
 	}{
-		{name: "two paths are read", paths: []any{".github/gates-policy.yml", "README.md"}, want: []string{".github/gates-policy.yml", "README.md"}, wantRead: true},
+		{name: "two paths are read", paths: []any{"gates.yaml", "README.md"}, want: []string{"gates.yaml", "README.md"}, wantRead: true},
 		{name: "empty array is read", paths: []any{}, want: []string{}, wantRead: true},
 		{name: "missing key is unreadable", drop: true},
 		{name: "null is unreadable", paths: nil},
-		{name: "string is unreadable", paths: ".github/gates-policy.yml"},
-		{name: "array with a number is unreadable", paths: []any{".github/gates-policy.yml", 1}},
-		{name: "array with null is unreadable", paths: []any{".github/gates-policy.yml", nil}},
+		{name: "string is unreadable", paths: "gates.yaml"},
+		{name: "array with a number is unreadable", paths: []any{"gates.yaml", 1}},
+		{name: "array with null is unreadable", paths: []any{"gates.yaml", nil}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

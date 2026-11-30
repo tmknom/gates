@@ -159,7 +159,7 @@ func newEnforcedTokenIssuer(t *testing.T, protectedRepositories protected.Reposi
 		issuanceBody.Store(&b)
 		respondIssuance(w, r)
 	})
-	mux.HandleFunc("GET /repos/"+allowedOwnerName+"/{repo}/contents/.github/gates-policy.yml", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /repos/"+allowedOwnerName+"/{repo}/contents/gates.yaml", func(w http.ResponseWriter, r *http.Request) {
 		policy, ok := gitHub.policies[strings.ToLower(r.PathValue("repo"))]
 		if !ok {
 			t.Errorf("repository policy of %q was read, but the test has no response for it", r.PathValue("repo"))
@@ -178,9 +178,9 @@ func recordedPolicyReadIssuance() map[string]any {
 	body := recordedIssuance()
 	body["token"] = policyReadTokenMarker
 	body["permissions"] = map[string]any{"single_file": "read", "metadata": "read"}
-	body["single_file"] = ".github/gates-policy.yml"
+	body["single_file"] = "gates.yaml"
 	body["has_multiple_single_files"] = false
-	body["single_file_paths"] = []any{".github/gates-policy.yml"}
+	body["single_file_paths"] = []any{"gates.yaml"}
 	return body
 }
 
@@ -191,8 +191,8 @@ func repositoryPolicyFile(t *testing.T, document string) http.HandlerFunc {
 		"type":     "file",
 		"encoding": "base64",
 		"size":     len(document),
-		"name":     "gates-policy.yml",
-		"path":     ".github/gates-policy.yml",
+		"name":     "gates.yaml",
+		"path":     "gates.yaml",
 		"content":  base64.StdEncoding.EncodeToString([]byte(document)),
 	})
 }

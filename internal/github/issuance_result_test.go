@@ -20,7 +20,7 @@ func TestIssuanceResult_ReadableFilePathsCannotBeModifiedByCaller(t *testing.T) 
 	got, _ := result.ReadableFilePaths()
 	got[0] = "README.md"
 
-	if again, _ := result.ReadableFilePaths(); again[0] != ".github/gates-policy.yml" {
-		t.Errorf("ReadableFilePaths()[0] = %q after modifying the copy, want .github/gates-policy.yml", again[0])
+	if again, _ := result.ReadableFilePaths(); again[0] != "gates.yaml" {
+		t.Errorf("ReadableFilePaths()[0] = %q after modifying the copy, want gates.yaml", again[0])
 	}
 }

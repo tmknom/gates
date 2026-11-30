@@ -36,7 +36,7 @@ const (
 	issuancePath     = "POST /app/installations/12345678/access_tokens"
 	revocationPath   = "DELETE /installation/token"
 	// repositoryPolicyPath は、リポジトリポリシーの取得の経路で、どの対象の取得も受け取る
-	repositoryPolicyPath = "GET /repos/{owner}/{repo}/contents/.github/gates-policy.yml"
+	repositoryPolicyPath = "GET /repos/{owner}/{repo}/contents/gates.yaml"
 )
 
 // documentMarker は、リポジトリポリシーの文書の内容がエラー文言に漏れていないことを確かめる目印である。
@@ -151,8 +151,8 @@ func repositoryPolicyFileOf(t *testing.T, document string) string {
 		"type":     "file",
 		"encoding": "base64",
 		"size":     len(document),
-		"name":     "gates-policy.yml",
-		"path":     ".github/gates-policy.yml",
+		"name":     "gates.yaml",
+		"path":     "gates.yaml",
 		"content":  base64.StdEncoding.EncodeToString([]byte(document)),
 	})
 }
