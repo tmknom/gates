@@ -215,8 +215,8 @@ Caller、署名検証済みの Claims Set、要求の Permissions を許可 Call
 - **許可 Caller がない**：許可 Caller の集合が空である
 - **権限の上限に含まれない**：Caller が当たる許可 Caller があり、要求の Permissions がそれらの権限の上限の和に含まれない
 - **ほかの条件を満たさない**：`repository_id` と `repository` の組の両方が Claims Set と一致する許可 Caller はあるが、Claim の条件のすべてを満たす許可 Caller がない
-- **`repository_id` だけが一致する**：`repository_id` の組だけが Claims Set と一致する許可 Caller がある。改名かオーナー名の変更を示し得る
-- **`repository` だけが一致する**：`repository` の組だけが Claims Set と一致する許可 Caller がある。作り直しを示し得る
+- **`repository_id` だけが一致する**：`repository_id` の組が Claims Set と一致し、`repository` の組が一致しない許可 Caller がある。ほかの組の一致は問わない。改名かオーナー名の変更を示し得る
+- **`repository` だけが一致する**：`repository` の組が Claims Set と一致し、`repository_id` の組が一致しない許可 Caller がある。ほかの組の一致は問わない。作り直しを示し得る
 - **どちらも一致しない**：上のどれにも当たらない
 
 `repository_id` だけが一致する許可 Caller と、`repository` だけが一致する許可 Caller の両方があれば、`repository_id` だけが一致する結果にします。

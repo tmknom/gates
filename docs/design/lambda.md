@@ -24,8 +24,8 @@ flowchart LR
 |---|---|
 | Runtime Entry | 起動時の固定設定の読み込みと各コンポーネントの組み立て、初期化の失敗の記録と異常終了、Lambda Runtime からの Payload と相関 ID の受け取りと、Lambda Handler の応答か相関 ID を確かめた結果のエラーの返却。Lambda Runtime のライブラリと AWS SDK の設定の読み込みを使う唯一のコンポーネントで、失敗の分類や値の検証の判断を持たない |
 | Lambda Handler | 相関 ID の検証、Payload の形式検証、各コンポーネントの呼び出し順序の制御、監査記録の出力、応答形式 |
-| OIDC Verifier | GitHub OIDC JWT の署名・Issuer・Audience・時間・Claim 検証と Caller（Owner ID、Repository ID、リポジトリ名と、監査のためだけに添えるワークフロー実行 ID と試行番号、ワークフロー起動属性）の確定、Issuer の Discovery / JWKS の取得と保持 |
-| Authorization | Caller の Owner ID、Repository ID、リポジトリ名と、要求（対象、権限）、取得済み Installation、固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）から発行可否を判定し、ポリシー読み取り許可と発行許可を確定。リポジトリポリシーを適用するデプロイでは、取得した文書の文字列からリポジトリポリシーを読み取り、その条件を判定する。ネットワーク通信を行わない |
+| OIDC Verifier | GitHub OIDC JWT の署名・Issuer・Audience・時間・Claim 検証と Caller（Owner ID、Repository ID と、監査のためだけに添えるワークフロー実行 ID と試行番号、ワークフロー起動属性）の確定、署名検証済みの Claims Set の作成、Issuer の Discovery / JWKS の取得と保持 |
+| Authorization | Caller の Owner ID、署名検証済みの Claims Set と、要求（対象、権限）、取得済み Installation、固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）から発行可否を判定し、ポリシー読み取り許可と発行許可を確定。リポジトリポリシーを適用するデプロイでは、取得した文書の文字列からリポジトリポリシーを読み取り、その条件を判定する。ネットワーク通信を行わない |
 | Token Issuer | KMS Signer による App JWT の作成、GitHub Client を使った Installation の取得とトークン発行、GitHub 応答の発行許可と保護対象の一覧への照合、照合に失敗したトークンの失効。リポジトリポリシーを適用するデプロイでは、ポリシー読み取りトークンの発行、ポリシー読み取り許可への照合、リポジトリポリシーの取得、ポリシー読み取りトークンの失効と、利用者に返すトークンの実効対象とリポジトリポリシーを読んだ対象の Repository ID の照合も行う |
 | KMS Signer | 固定設定の Client ID と現在時刻から GitHub App JWT を組み立て、固定された非対称 KMS Key とアルゴリズムで署名 |
 | GitHub Client | GitHub API（Installation の取得、トークン発行、リポジトリポリシーの取得、トークンの失効）に対する HTTP 通信と応答の復号 |
@@ -33,7 +33,7 @@ flowchart LR
 このコンポーネント区分は責務のモデルであり、Go パッケージへの一対一の対応を要求しません。
 
 Token Issuer は、Installation の解決と発行結果の照合のために固定設定の許可オーナーと保護対象の一覧を、リポジトリポリシーを読むかを決めるためにリポジトリポリシーの適用を受け取ります。
-Caller と発行要求は受け取りません。
+Caller、署名検証済みの Claims Set、発行要求は受け取りません。
 発行結果の照合に要るのは、次のものだけです。
 
 - 発行許可かポリシー読み取り許可
@@ -41,7 +41,7 @@ Caller と発行要求は受け取りません。
 - 実効対象の名前と Repository ID の対応を突き合わせる保護対象の一覧
 - 利用者に返すトークンの照合では、照合済みのポリシー読み取りトークンが持つ、ポリシー読み取り許可の各対象の Repository ID
 
-Caller を見る条件は、Token Issuer が関数として受け取るポリシー読み取り許可の確定と Grant（[§4.2](#42-github-app-jwt)）が判定します。
+Caller と署名検証済みの Claims Set を見る条件は、Token Issuer が関数として受け取るポリシー読み取り許可の確定と Grant（[§4.2](#42-github-app-jwt)）が判定します。
 読む対象を Authorization から受け取り、読んだ文書を Authorization に渡すのも、この二つの関数を通してだけです。
 
 資格情報の値を取り出せるコンポーネントは、次のとおりに限ります。
@@ -59,7 +59,16 @@ Caller を見る条件は、Token Issuer が関数として受け取るポリシ
 
 検証済みの GATES 用 OIDC JWT は、OIDC Verifier が Caller を確定する間だけ存在し、OIDC Verifier の外に出しません。
 OIDC Verifier の外に出すのは、Caller と、署名を含まない [Domain Model](domain.md#audit-record) の署名検証済みの Claims Set だけです。
-署名検証済みの Claims Set を作れるのは OIDC Verifier だけで、読むのは監査記録だけです。
+署名検証済みの Claims Set を作れるのは OIDC Verifier だけで、使うのは監査記録を出力する Lambda Handler と Authorization だけです。
+
+Authorization が署名検証済みの Claims Set に対して使えるのは、Claim の名前から文字列の値を引く操作だけです。
+照合に要るのはこの操作だけで、署名検証済みの Claims Set の全体や文字列以外の値を読める形にすると、許可 Caller の Claim の条件との照合（[OIDC JWT Claims](oidc-jwt-claims.md) の GOJ-CLAIM-CONDITION）のほかの判定に Claim を使える経路ができるためです。
+名前はエスケープを解いた後の名前の厳密一致で引き、値は JSON のエスケープを解いた後の文字列で返します。
+文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）は、この操作で値を返さず、照合に渡す値に含めません。
+数値や配列と条件の文字列の比べ方を決めないためです。
+
+監査記録に残す値と照合に使う値は、署名を検証した同じ Payload から作ります。
+別々に作ると、二つの値の作り方の違いで、監査記録に残した Claim と照合した Claim が食い違い、記録から許可と拒否の理由を調べられなくなるためです。
 
 ### 2.1 Runtime Entry
 
@@ -105,12 +114,12 @@ AWS SDK の失敗も、SDK の文言を含めず、設定を読めなかった�
 「（適用時）」を付けた手順は、リポジトリポリシーを適用するデプロイでだけ行います。
 
 1. Lambda Handler が Payload を形式検証し、GATES 用 OIDC JWT と発行要求を取り出す。
-2. OIDC Verifier が GATES 用 OIDC JWT を認証し、Caller を確定する。
-3. Authorization が、[Security Design](security.md#31-authorization-rule) の認可条件 1 から 4 を番号順に判定する（事前認可）。保護対象の条件は、要求した完全名のリポジトリ名が保護対象の名前と一致するすべての保護対象について判定する（[Domain Model](domain.md) の RULE-015）。リポジトリポリシーを適用するデプロイでは、続けて[対象の件数の上限](request-response.md#対象の件数の上限)を判定する。
+2. OIDC Verifier が GATES 用 OIDC JWT を認証し、Caller と署名検証済みの Claims Set を確定する。
+3. Authorization が、[Security Design](security.md#31-authorization-rule) の認可条件 1 から 4 を番号順に判定する（事前認可）。保護対象の条件は、要求した完全名のリポジトリ名が保護対象の名前と一致するすべての保護対象について、署名検証済みの Claims Set をその許可 Caller の Claim の条件と照合して判定する（[Domain Model](domain.md) の RULE-015、RULE-017）。リポジトリポリシーを適用するデプロイでは、続けて[対象の件数の上限](request-response.md#対象の件数の上限)を判定する。
 4. Token Issuer が KMS Signer で GitHub App JWT を作り、GitHub Client で許可オーナーの Installation を取得する。
 5. （適用時）Authorization が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直し、ポリシー読み取り許可を確定する（[Domain Model](domain.md) の INV-020）。
 6. （適用時）Token Issuer が、ポリシー読み取り許可の対象と `single_file:read` を明示してポリシー読み取りトークンを発行させ、発行応答をポリシー読み取り許可と照合する（[Domain Model](domain.md) の INV-019）。照合には、手順 8 と同じく、各実効対象とすべての保護対象の組の照合を含む。照合を通れば、各対象のリポジトリポリシーを要求の対象の順に一つずつ取得する。取得の後か照合の失敗の後に、ポリシー読み取りトークンの失効を試みる。
-7. Authorization が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直し、リポジトリポリシーを適用するデプロイでは手順 6 で取得した各対象のリポジトリポリシーの条件（[Domain Model](domain.md) の RULE-016）も判定して、発行許可を確定する（Grant）。
+7. Authorization が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直す。リポジトリポリシーを適用するデプロイでは、手順 6 で取得した各対象のリポジトリポリシーの条件（[Domain Model](domain.md) の RULE-016）も、手順 3 と同じく署名検証済みの Claims Set を許可 Caller の Claim の条件と照合して判定する。すべてを満たせば、発行許可を確定する（Grant）。
 8. Token Issuer が発行許可の対象と Permissions を明示して GitHub API にトークンを発行させ、発行応答を発行許可と照合する。照合には、各実効対象とすべての保護対象の組について、リポジトリ名の一致と Repository ID の一致が両方成り立つか両方成り立たないことを含む。リポジトリポリシーを適用するデプロイでは、各実効対象の Repository ID が、手順 6 の照合済みのポリシー読み取りトークンの、完全名が同じ実効対象の Repository ID と一致することも含む（[Domain Model](domain.md) の INV-012）。
 9. Lambda Handler が監査記録を出力し、応答を返す。
 
@@ -130,7 +139,7 @@ GitHub API の呼び出しは Installation の取得と発行だけで、時間�
 取得を並行させないのは、件数の上限の下では直列でも時間の予算に収まるためです。
 
 Owner ID、権限、オーナー名、保護対象の照合（手順 3）を Installation の取得（手順 4）より先に置くのは、KMS と GitHub API の呼び出しを認可の見込みがある要求だけに限るためです。
-保護対象の条件は、要求と Caller と保護対象の一覧だけで判定でき、Installation を要しません。
+保護対象の条件は、要求と署名検証済みの Claims Set と保護対象の一覧だけで判定でき、Installation を要しません。
 手順 3 で判定すれば、保護対象に当たる対象を含み、許可のない要求では、GitHub 側でトークンが発行されません。
 
 手順 3 では、許可権限の確認を別の条件として判定したうえで、水準の包含の規則そのものにも許可権限に含まれることの条件を持たせます（[Domain Model](domain.md) の水準の包含）。
@@ -157,9 +166,10 @@ Owner ID、権限、オーナー名、保護対象の照合（手順 3）を Ins
 
 OIDC Verifier は、GATES 用 OIDC JWT を [OIDC JWT Claims](oidc-jwt-claims.md) と [OIDC JWT Signature](oidc-jwt-signature.md) の受理条件で検証し、成立したときだけ Caller を確定します。
 受理条件はこれらの設計を正本とし、検証ライブラリの既定値で置き換えません。
-Caller のリポジトリ名は、受理した `sub` のリポジトリ部の、Repository ID と組になった名前で、`repository` の Claim からは取りません（[OIDC JWT Claims](oidc-jwt-claims.md) の GOJ-SUB-FORMAT）。
-名前の文字種は認証で確かめず、受理条件を変えません（[Domain Model](domain.md) の INV-009）。
-文字種の外の名前は、許可 Caller のリポジトリ名に一致しないため、保護対象に当たる対象を含む要求と、リポジトリポリシーを適用するデプロイのすべての要求が認可拒否になります。
+Caller はリポジトリ名を持ちません。
+`sub` の名前部分は形式だけを確かめ、Caller の確定に使いません（[OIDC JWT Claims](oidc-jwt-claims.md) の GOJ-SUB-FORMAT）。
+`sub` の値も、ほかの Claim と同じく、許可 Caller の Claim の条件として照合され得ます。
+許可 Caller の `repository` の条件は、Authorization が署名検証済みの Claims Set の `repository` の Claim と照合します（[§2](#2-logical-components)）。
 署名の検証そのものは暗号ライブラリに任せ、自作しません。
 本節は、OIDC JWT Signature がコンポーネント設計に委ねる Discovery / JWKS の取得、保持、再取得、除外した JWK の記録を定めます。
 
@@ -361,22 +371,23 @@ Lambda Handler は、その種別をエラーコードに写します。
 
 外部エラーをそのまま応答へ転記しません。認証情報を含む詳細を公開せず、相関 ID によってログと突き合わせます。Lambda の処理結果は `ok` で示し、Invoke 自体の結果と区別します。
 
-認可拒否と、Installation が発行に使えないことによる拒否のエラー文言には、満たさなかった条件を書き、Caller、要求、許可オーナー、保護対象の一覧、Installation の値を含めません。
+認可拒否と、Installation が発行に使えないことによる拒否のエラー文言には、満たさなかった条件を書き、Caller、署名検証済みの Claims Set、要求、許可オーナー、保護対象の一覧、Installation の値を含めません。
 文言は監査記録のためのもので、エラー応答には出しません。
 拒否の理由を応答に出すと、許可オーナーの Owner ID やオーナー名を、許可されない呼び出し元が探れるためです。
-値を含めないのは、Caller と要求は監査記録が別の項目として持つため文言に重ねる必要がなく、文言が誤って応答に混ざっても許可オーナーと保護対象の一覧を明かさないためです。
+値を含めないのは、Caller、署名検証済みの Claims Set、要求は監査記録が別の項目として持つため文言に重ねる必要がなく、文言が誤って応答に混ざっても許可オーナーと保護対象の一覧を明かさないためです。
 
 保護対象に関わる拒否も、応答はほかの認可拒否と照合失敗と同じく、エラーコードごとの固定の `message` にし、要求した対象が保護対象であること、許可 Caller、権限の上限を応答に出しません。
 出すと、許可されない呼び出し元が、どのリポジトリが保護対象か、どのリポジトリが許可 Caller かを探り、許可 Caller を経由した到達（[Security Design](security.md#36-protected-repositories)）の標的を選べるためです。
-エラー文言は、どの要求の対象か、一覧のどの保護対象かを、要求の対象の位置と一覧の要素の位置で示します。
+エラー文言は、どの要求の対象か、一覧のどの保護対象かを、要求の対象の位置と一覧の要素の位置で示し、保護対象の Repository ID と名前、Claim の条件の名前と値、権限の上限、どの Claim が一致しなかったかを含めません。
+許可 Caller の位置を示すのは、`repository_id` だけか `repository` だけが一致する拒否に限ります（[§6](#6-audit-record)）。
 Installation は許可オーナー名から取得するため、その Installation ID と `account.id` は、許可オーナー名をいま持つアカウントを示します。
 `account.id` が許可オーナーの Owner ID と一致しない場合も同じであり、許可オーナーの値と同じに伏せます。
 
 リポジトリポリシーに関わる拒否も、応答はエラーコードごとの固定の `message` にし、どの対象のリポジトリポリシーで拒否したかと、その理由を応答に出しません。
 出すと、許可されない呼び出し元が、どの対象にリポジトリポリシーがあり、どの対象が自分を許していないかを探れるためです（[Security Design](security.md#37-repository-policies)）。
 どの対象で拒否されたかを知りたい利用者は、対象を 1 件ずつ要求して見分けます。
-エラー文言は、どの対象かを要求の対象の位置で示し、リポジトリポリシーの値（許可 Caller の ID と名前、権限の上限）、文書の内容、YAML のライブラリのエラー文言、文書の中の誤りの位置、どの許可 Caller が当たったかを示す位置を含めません。
-文書の中の位置を示さないのは、文書を直すのは監査記録を読めないリポジトリの側で、その側はファイルを読んで誤りや当たった許可 Caller を探せるためです。
+エラー文言は、どの対象かを要求の対象の位置で示し、リポジトリポリシーの値（Claim の条件の名前と値、権限の上限）、文書の内容、YAML のライブラリのエラー文言、文書の中の誤りの位置、どの許可 Caller に当たったか、どの Claim が一致しなかったかを含めません。
+文書の中の位置を示さないのは、文書を直すのは監査記録を読めないリポジトリの側で、その側はファイルを読んで誤りや Caller が当たる許可 Caller を探せるためです。
 位置を書く経路がなければ、解析の誤りの文言から文書の断片が監査記録に混ざる経路もありません。
 
 GitHub API の呼び出しの失敗のエラー文言には、応答のステータスを書き、応答本文、GitHub App JWT、Installation Access Token、ポリシー読み取りトークンを含めません。
@@ -456,15 +467,38 @@ Token Issuer から結果を受け取れず、値が確定していないため�
 読んだ対象の ID だけを加えても、記録の中に比べる相手がありません。
 読んだ対象と実効対象の ID の不一致は、照合失敗の `reason` が示します。
 
-Caller のリポジトリ名は `caller` に加えません。
-署名検証済みの Claims Set に `sub` と `repository` が残り、保護対象による拒否を調べるときも、そこから名前を読めるためです。
+許可 Caller の `repository` の条件と照合した値は、`caller` ではなく `claims_set` の `repository` の Claim で調べます。
+`caller` はリポジトリの名前を持たず、`sub` の名前部分は `repository` の Claim と一致するとは限らないためです。
+
+保護対象の一覧とリポジトリポリシーの許可 Caller による認可拒否は、同じ区分と優先の順で理由を示します（[Domain Model](domain.md#protected-repositories) の許可 Caller の判定結果）。
+一つの保護対象か一つのリポジトリポリシーの許可 Caller の集合について、次のうち最初に当たる区分を理由にします。
+Claim の一致は、署名検証済みの Claims Set と許可 Caller の Claim の条件の組の一致です（[Domain Model](domain.md) の RULE-017）。
+
+1. **許可 Caller がない**：`policy` が空である
+2. **権限の上限に含まれない**：Claim の条件のすべての組が一致する許可 Caller があり、要求の Permission Entry のどれかが、それらの許可 Caller の権限の上限の和に水準の包含で含まれない
+3. **ほかの条件を満たさない**：`repository_id` と `repository` の両方の組が一致する許可 Caller はあるが、Claim の条件のすべての組が一致する許可 Caller はない
+4. **`repository_id` だけが一致する**：`repository_id` の組が一致し、`repository` の組が一致しない許可 Caller がある。許可 Caller のリポジトリの改名か、許可オーナーの名前の変更を示し得る
+5. **`repository` だけが一致する**：`repository` の組が一致し、`repository_id` の組が一致しない許可 Caller がある。許可 Caller のリポジトリの削除と同じ名前での作り直しを示し得る
+6. **どちらも一致しない**：上のどれにも当たらない
+
+区分を分けるのは、直す箇所が異なるためです。
+権限の上限に含まれない拒否では要求の権限か `permissions` を、ほかの条件を満たさない拒否では呼び出したワークフローか `ref` などの条件を、片方だけが一致する拒否では GitHub 上のリポジトリの変化に合わせて `repository_id` か `repository` を直します。
+優先の順は、Caller と同じリポジトリを指す見込みの高い許可 Caller の区分から並べます。
+両方の組が一致する許可 Caller は、片方だけが一致する許可 Caller より Caller に近く、`repository_id` だけが一致する許可 Caller と `repository` だけが一致する許可 Caller の両方があれば、`repository_id` だけが一致する区分にします。
+同一性は Repository ID で判断し、ID が一致する許可 Caller のほうが Caller と同じリポジトリを指すためです。
+
+保護対象の一覧の拒否の文言は、`repository_id` だけが一致する区分と `repository` だけが一致する区分に限り、該当する許可 Caller のうち最初のものの位置を `policy[k]` で示します。
+運用者は、その許可 Caller の `repository_id` か `repository` を直せばよいためです。
+権限の上限に含まれない区分とほかの条件を満たさない区分では、位置を示しません。
+どちらも複数の許可 Caller が関わり得て、直す箇所を一つの位置に決められないためです。
+リポジトリポリシーの拒否の文言は、どの区分でも許可 Caller の位置を示しません（[§5.1](#51-応答とエラー文言に出す情報)）。
 
 保護対象に関わる拒否は、監査記録のキーを増やさず、`reason` の文言で見分けます。
 文言は[応答とエラー文言に出す情報](#51-応答とエラー文言に出す情報)に従います。
 見分ける事項は次のとおりです。
 
 - **保護対象による認可拒否と、ほかの認可拒否**：保護対象の条件は [Security Design](security.md#31-authorization-rule) の条件 4 で、条件 1 から 3 を満たした要求だけが判定に進む（[§3](#3-processing-flow) の手順 3）。`reason` は最初に満たさなかった条件を示す
-- **保護対象による認可拒否の理由**：許可 Caller のない保護対象、Repository ID とリポジトリ名の両方が一致する許可 Caller がない、Caller が当たる許可 Caller の権限の上限に水準の包含で含まれない Permission Entry がある、の別。両方が一致する許可 Caller がない拒否のうち、Repository ID だけが一致する許可 Caller がある場合と、リポジトリ名だけが一致する許可 Caller がある場合は、どちらも一致しない場合と別の文言にする。前者は許可 Caller のリポジトリの改名を、後者は削除と同じ名前での作り直しを示し、運用者が一覧を直す手がかりになるためである。両方の許可 Caller があれば、Repository ID だけが一致する場合の文言にする。同一性は Repository ID で判断するため、ID が一致する許可 Caller のほうが Caller と同じリポジトリを指す
+- **保護対象による認可拒否の理由**：上の許可 Caller の区分のどれか。要求の対象の位置と、一覧の保護対象の位置を添える
 - **保護対象との食い違いによる照合失敗と、ほかの照合失敗**：食い違いの照合失敗は、実効対象のリポジトリ名だけが保護対象の名前に一致する場合（保護対象の削除と作り直し、一覧の ID の誤記）と、Repository ID だけが保護対象の ID に一致する場合（保護対象の改名、一覧の名前の誤記）を、別の文言にする。ポリシー読み取りトークンの照合失敗も同じに見分ける
 
 リポジトリポリシーに関わる記録も、キーを増やさず、`reason` の文言で見分けます。
@@ -472,7 +506,7 @@ Caller のリポジトリ名は `caller` に加えません。
 
 - **対象の件数の上限による認可拒否**：事前認可で、条件 1 から 4 を満たした要求だけが判定に進む（[§3](#3-processing-flow) の手順 3）
 - **リポジトリポリシーによる認可拒否と、ほかの認可拒否**：リポジトリポリシーの条件は [Security Design](security.md#31-authorization-rule) の条件 5 で、条件 1 から 4 と Installation の有効性を満たした要求だけが判定に進む（[§3](#3-processing-flow) の手順 7）。拒否した対象を、要求の対象の位置で示す。条件を満たさない対象が複数あれば、要求の対象の順で最初の対象を示す
-- **リポジトリポリシーによる認可拒否の理由**：リポジトリポリシーがない（`404`）、ファイルでない、大きすぎる、書式か内容が不正、許可 Caller のないリポジトリポリシー、Repository ID とリポジトリ名の両方が一致する許可 Caller がない、Caller が当たる許可 Caller の権限の上限に水準の包含で含まれない Permission Entry がある、の別。両方が一致する許可 Caller がない拒否は、保護対象と同じく、Repository ID だけが一致する場合、リポジトリ名だけが一致する場合、どちらも一致しない場合を別の文言にする。リポジトリポリシーがない、ファイルでない、大きすぎる、書式か内容が不正は、どれも有効なリポジトリポリシーがない場合で、直すのはリポジトリの側だが、ファイルを置き忘れたのか、置き方か中身を誤ったのかで、直す箇所が異なる
+- **リポジトリポリシーによる認可拒否の理由**：有効なリポジトリポリシーがない区分（リポジトリポリシーがない（`404`）、ファイルでない、大きすぎる、書式か内容が不正）を、上の許可 Caller の区分より先に判定する。有効なリポジトリポリシーがない区分は、直すのはどれもリポジトリの側だが、ファイルを置き忘れたのか、置き方か中身を誤ったのかで、直す箇所が異なる
 - **リポジトリポリシーを読んだ対象との不一致による照合失敗と、ほかの照合失敗**：利用者に返すトークンの実効対象の Repository ID が、同じ完全名でリポジトリポリシーを読んだ対象の ID と一致しない場合を、別の文言にする。対象の作り直しか名前の競合を示し、繰り返し起きるかを監視する手がかりになる
 - **失敗した段階**：ポリシー読み取りトークンの発行と照合、リポジトリポリシーの取得（対象の位置を添える）の失敗は、段階の名前で見分ける（[応答とエラー文言に出す情報](#51-応答とエラー文言に出す情報)）
 
@@ -497,6 +531,6 @@ Caller のリポジトリ名は `caller` に加えません。
 
 [Scope](../spec/scope.md) が将来取り込むことを想定する機能を導入する場合、本ドキュメントには次の影響が及びます。
 
-- **細粒度の認可の残る部分**：Caller をリポジトリより細かく見分けるなら、OIDC Verifier が Caller に入れる値と、手順 3、手順 5、手順 7 の照合が変わる。チームに応じて制御するなら、Caller と許可 Caller の照合の入力に、GATES が持たない User と Team の情報が加わる
+- **チームに応じた認可**：チームに応じて制御するなら、手順 3、手順 5、手順 7 の許可 Caller の照合の入力に、署名検証済みの Claims Set のほかに、GATES が持たない User と Team の情報が加わる
 - **Organization permissions、Account permissions、Enterprise permissions の発行**：手順 3 の権限の確認が変わる
 - **OIDC JWT の再利用の検出とレート制限**：処理フローに要求の履歴を照会して記録する手順が加わる

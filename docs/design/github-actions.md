@@ -379,5 +379,5 @@ GitHub と AWS の挙動に依存する事項は、許可オーナーのワー�
 
 [Scope](../spec/scope.md) が将来取り込むことを想定する機能を導入する場合、本ドキュメントには次の影響が及びます。
 
-- **細粒度の認可**：発行の可否の判定は Lambda 側が行うため、利用者が指定する入力が増えない限り、Docker Action は変わらない
+- **チームに応じた認可**：発行の可否の判定は Lambda 側が行うため、利用者が指定する入力が増えない限り、Docker Action は変わらない
 - **Organization permissions、Account permissions、Enterprise permissions の発行**：`permissions` 入力の値が変わる。許可条件の判定を Lambda の認可に委ねる方針は変わらない。これらの権限の対象を `repositories` 入力で表せないなら、入力も見直す
