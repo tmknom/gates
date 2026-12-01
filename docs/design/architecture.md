@@ -57,7 +57,7 @@ Docker Action は、AWS STS から AWS 一時認証情報を取得し、AWS Lamb
 | 接続情報（IAM Role ARN、Lambda 関数名、AWS リージョン、GATES 用 Audience） | GATES 運用者が GitHub の Secrets / Variables に用意 | Docker Action が AWS STS、Lambda Invoke、GATES 用 OIDC JWT の取得に使う |
 | AWS 用 OIDC JWT | GitHub OIDC Provider | AWS STS での一時認証情報の取得。Audience は `sts.amazonaws.com` |
 | AWS 一時認証情報 | AWS STS | Docker Action から Lambda Invoke を認証付きで実行 |
-| GATES 用 OIDC JWT | GitHub OIDC Provider | Lambda 内で Caller を確定し、ワークフロー起動属性を監査のために読み取る。GATES 用 Audience を使用 |
+| GATES 用 OIDC JWT | GitHub OIDC Provider | Lambda 内で Caller を確定し、ワークフロー起動属性を監査のために読み取る。署名を検証した Claims Set を、保護対象の一覧とリポジトリポリシーの許可 Caller の Claim の条件と照合する。GATES 用 Audience を使用 |
 | GitHub App JWT | Lambda が作成し、KMS が署名 | GitHub API の Installation 取得と、Installation Access Token とポリシー読み取りトークンの発行 |
 | Installation 情報 | GitHub API | 発行対象となる GitHub App のインストール先の確認 |
 | リポジトリポリシー | アクセスされる側のリポジトリ（既定ブランチの固定のパスのファイル） | リポジトリポリシーを適用するデプロイで、そのリポジトリへの要求を許す Caller と権限の上限を Lambda が読む |
