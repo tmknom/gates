@@ -4,9 +4,9 @@ import (
 	"github.com/tmknom/gates/internal/audit"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
-	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 // issuanceAuthorization は、一回の発行処理の Caller、文字列の Claim の集合、発行要求に、Handler の固定設定を添えて許可を確定する Authorization である。
@@ -14,7 +14,7 @@ import (
 type issuanceAuthorization struct {
 	handler      *Handler
 	caller       caller.Caller
-	claims       claimsset.StringClaims
+	claims       stringclaims.StringClaims
 	tokenRequest request.TokenRequest
 	record       *audit.Record
 }
@@ -24,7 +24,7 @@ func (a issuanceAuthorization) GrantPolicyRead(installation authz.Installation) 
 	// 拒否しても、Installation の解決には成功しているため、判定の前に詰める
 	a.record.SetInstallation(installation)
 	h := a.handler
-	return authz.GrantPolicyRead(a.caller, a.tokenRequest, h.allowedOwner, h.issuablePermissions, h.protectedRepositories, h.enforcement, installation)
+	return authz.GrantPolicyRead(a.caller, a.claims, a.tokenRequest, h.allowedOwner, h.issuablePermissions, h.protectedRepositories, h.enforcement, installation)
 }
 
 // GrantWithRepositoryPolicies は、取得したリポジトリポリシーで発行許可を確定する。
@@ -40,5 +40,5 @@ func (a issuanceAuthorization) Grant(installation authz.Installation) (authz.Tok
 	// 拒否しても、Installation の解決には成功しているため、判定の前に詰める
 	a.record.SetInstallation(installation)
 	h := a.handler
-	return authz.Grant(a.caller, a.tokenRequest, h.allowedOwner, h.issuablePermissions, h.protectedRepositories, h.enforcement, installation)
+	return authz.Grant(a.caller, a.claims, a.tokenRequest, h.allowedOwner, h.issuablePermissions, h.protectedRepositories, h.enforcement, installation)
 }

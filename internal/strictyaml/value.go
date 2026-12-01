@@ -102,7 +102,7 @@ func readStringPairs(n Node, path string, c *Conditions) ([]stringPair, bool) {
 			continue
 		}
 		if !isString(pair.value) {
-			c.Add("%s has a value that is not a string", path)
+			c.Add("%s: entries[%d] has a value that is not a string", path, pair.index)
 			complete = false
 			continue
 		}

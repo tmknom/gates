@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
-	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/revocation"
@@ -126,7 +125,7 @@ func TestHandle_MissingRepositoryPolicyIssuesNoToken(t *testing.T) {
 //
 //trace:checks AC-AUTHZ-016
 func TestHandle_ProtectedRepositoryAllowedOnlyByProtectedRepositoriesIsDenied(t *testing.T) {
-	protectedRepositories := mustParseProtectedRepositories(t, "repositories:\n  - id: \"1234567891\"\n    name: repo-b\n    callers:\n      - repository_id: \"1234567890\"\n        repository_name: example-repo\n        permissions:\n          contents: read\n")
+	protectedRepositories := mustParseProtectedRepositories(t, "repositories:\n  - repository:\n      id: \"1234567891\"\n      name: repo-b\n    policy:\n      - claims:\n          repository_id: \"1234567890\"\n          repository: "+allowedOwnerName+"/example-repo\n        permissions:\n          contents: read\n")
 	tokenIssuer, issuanceBody := newEnforcedTokenIssuer(t, protectedRepositories, enforcedGitHub{
 		policyReadIssuance: recordedPolicyReadIssuance(),
 		issuance:           recordedIssuance(),
@@ -370,10 +369,4 @@ func repositoryPolicyOf(allowedCallers ...string) string {
 // callerAllowedCaller は、callerClaimsSet の repository_id、repository、ref の Claim を条件に持ち、contents:read までを許す許可 Caller に、extraClaims の Claim の条件の行を加える。
 func callerAllowedCaller(extraClaims string) string {
 	return "  - claims:\n      repository_id: \"1234567890\"\n      repository: " + allowedOwnerName + "/example-repo\n      ref: refs/heads/main\n" + extraClaims + "    permissions:\n      contents: read\n"
-}
-
-// callerClaimsSet は、verifiedCaller を確定した JWT の署名検証済みの Claims Set である。値が数値の exp を持つ。
-func callerClaimsSet(t *testing.T) claimsset.SignatureVerified {
-	t.Helper()
-	return claimsSetOf(t, `{"repository_id":"1234567890","repository":"`+allowedOwnerName+`/example-repo","ref":"refs/heads/main","exp":1700000300}`)
 }

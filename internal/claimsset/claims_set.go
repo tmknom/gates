@@ -5,6 +5,8 @@ package claimsset
 import (
 	"encoding/json/jsontext"
 	"errors"
+
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 // SignatureVerified は、署名検証済みの Claims Set である。
@@ -12,7 +14,7 @@ import (
 // 認証とワークフロー起動属性の判断に使わないことは型では守れず、この package を import できる package を限って守る。
 type SignatureVerified struct {
 	json         string
-	stringClaims StringClaims
+	stringClaims stringclaims.StringClaims
 }
 
 // ErrInvalidClaimsSet は、RFC 7493 の JSON オブジェクトでない Payload から署名検証済みの Claims Set を作ろうとしたことを表す。
@@ -41,7 +43,7 @@ func (s SignatureVerified) IsZero() bool {
 }
 
 // StringClaims は、許可 Caller の Claim の条件との照合に使う文字列の Claim の集合を返す。ゼロ値からは、どの Claim も持たない値を返す。
-func (s SignatureVerified) StringClaims() StringClaims {
+func (s SignatureVerified) StringClaims() stringclaims.StringClaims {
 	return s.stringClaims
 }
 

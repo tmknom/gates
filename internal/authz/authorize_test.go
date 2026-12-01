@@ -9,6 +9,8 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/protected"
+	"github.com/tmknom/gates/internal/repositorypolicy"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 //trace:checks AC-ISSUANCE-002 AC-AUTHZ-009
@@ -31,7 +33,7 @@ func TestAuthorize(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			if err := authz.Authorize(caller, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced); err != nil {
+			if err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced); err != nil {
 				t.Errorf("Authorize() returned error: %v", err)
 			}
 		})
@@ -60,7 +62,7 @@ func TestAuthorize_Denied(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			caller := mustNewCaller(t, tt.callerOwnerID)
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			err := authz.Authorize(caller, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
+			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
 			if !errors.Is(err, authz.ErrAuthorizationDenied) {
 				t.Fatalf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
 			}
@@ -74,7 +76,7 @@ func TestAuthorize_Denied(t *testing.T) {
 // ゼロ値どうしは Owner ID が一致してしまうため、形式検証を通った要求がほかの条件で拒否されることを確かめる。
 func TestAuthorize_ZeroValueOwnerAndCallerAreDenied(t *testing.T) {
 	req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
-	err := authz.Authorize(caller.Caller{}, req, authz.AllowedOwner{}, mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
+	err := authz.Authorize(caller.Caller{}, callerClaims, req, authz.AllowedOwner{}, mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
 	if !errors.Is(err, authz.ErrAuthorizationDenied) {
 		t.Errorf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
 	}
@@ -97,7 +99,7 @@ func TestAuthorize_ProtectedRepositories(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			if err := authz.Authorize(caller, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced); err != nil {
+			if err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced); err != nil {
 				t.Errorf("Authorize() returned error: %v", err)
 			}
 		})
@@ -111,58 +113,53 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 	// protectedRepositoriesReason は、保護対象の条件による拒否の文言のうち、ほかの条件の文言と見分けられる部分である
 	const protectedRepositoriesReason = "matches protected repositories["
 	tests := []struct {
-		name               string
-		callerRepositoryID int64
-		callerName         string
-		repositories       []string
-		permissions        map[string]string
-		wantReason         string
+		name         string
+		claims       map[string]string
+		repositories []string
+		permissions  map[string]string
+		wantReason   string
 	}{
 		{
-			name:               "caller matching the allowed caller id but not the name is denied by the protected repository condition",
-			callerRepositoryID: callerRepositoryID, callerName: "renamed-tools",
+			name:         "claims set matching the allowed caller repository_id but not the repository is denied by the protected repository condition",
+			claims:       map[string]string{"repository": allowedOwnerName + "/renamed-tools"},
 			repositories: []string{"Example-Org/app"}, permissions: contentsRead,
 			wantReason: protectedRepositoriesReason,
 		},
 		{
-			name:               "permission within issuable permissions but outside the permission limit is denied by the protected repository condition",
-			callerRepositoryID: callerRepositoryID, callerName: callerRepositoryName,
+			name:         "permission within issuable permissions but outside the permission limit is denied by the protected repository condition",
 			repositories: []string{"Example-Org/app"}, permissions: map[string]string{"issues": "write"},
 			wantReason: protectedRepositoriesReason,
 		},
 		{
-			name:               "permission within the permission limit but outside issuable permissions is denied by issuable permissions",
-			callerRepositoryID: callerRepositoryID, callerName: callerRepositoryName,
+			name:         "permission within the permission limit but outside issuable permissions is denied by issuable permissions",
 			repositories: []string{"Example-Org/app"}, permissions: map[string]string{"pull_requests": "write"},
 			wantReason: "issuable permissions",
 		},
 		{
-			name:               "permission outside issuable permissions and the permission limit is denied by issuable permissions",
-			callerRepositoryID: callerRepositoryID, callerName: callerRepositoryName,
+			name:         "permission outside issuable permissions and the permission limit is denied by issuable permissions",
 			repositories: []string{"Example-Org/app"}, permissions: map[string]string{"deployments": "read"},
 			wantReason: "issuable permissions",
 		},
 		{
-			name:               "request failing the owner name and the protected repository condition is denied by the owner name",
-			callerRepositoryID: 9009, callerName: "other",
+			name:         "request failing the owner name and the protected repository condition is denied by the owner name",
+			claims:       map[string]string{"repository_id": "9009", "repository": allowedOwnerName + "/other"},
 			repositories: []string{"other-org/app"}, permissions: contentsRead,
 			wantReason: "repositories[0] owner name",
 		},
 		{
-			name:               "protected repository after an unprotected one is denied with its position",
-			callerRepositoryID: callerRepositoryID, callerName: callerRepositoryName,
+			name:         "protected repository after an unprotected one is denied with its position",
 			repositories: []string{"Example-Org/lib", "Example-Org/vault"}, permissions: contentsRead,
 			wantReason: "repositories[1] " + protectedRepositoriesReason,
 		},
 	}
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
+	caller := mustNewCaller(t, allowedOwnerID)
 	issuablePermissions := mustNewIssuablePermissions(t, issuablePermissionNotations...)
 	protectedRepositories := mustParseProtectedRepositories(t, protectedRepositoriesDocument)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			caller := mustNewCallerOf(t, tt.callerRepositoryID, tt.callerName)
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			err := authz.Authorize(caller, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced)
+			err := authz.Authorize(caller, callerClaimsWith(tt.claims), req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced)
 			if !errors.Is(err, authz.ErrAuthorizationDenied) {
 				t.Fatalf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
 			}
@@ -176,7 +173,7 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 // ゼロ値の一覧を保護対象なしと読むと、初期化の漏れで保護が外れるため、保護対象を含まない要求も拒否されることを確かめる。
 func TestAuthorize_ZeroProtectedRepositoriesAreDenied(t *testing.T) {
 	req := mustTokenRequest(t, []string{"Example-Org/lib"}, contentsRead)
-	err := authz.Authorize(mustNewCaller(t, allowedOwnerID), req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), protected.Repositories{}, authz.RepositoryPolicyNotEnforced)
+	err := authz.Authorize(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), protected.Repositories{}, authz.RepositoryPolicyNotEnforced)
 	if !errors.Is(err, authz.ErrAuthorizationDenied) {
 		t.Errorf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
 	}
@@ -198,7 +195,7 @@ func TestAuthorize_RepositoryCountLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, contentsRead)
-			if err := authz.Authorize(caller, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement); err != nil {
+			if err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement); err != nil {
 				t.Errorf("Authorize() returned error: %v", err)
 			}
 		})
@@ -244,7 +241,7 @@ func TestAuthorize_RepositoryCountLimitDenied(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, contentsRead)
-			err := authz.Authorize(caller, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement)
+			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement)
 			if !errors.Is(err, authz.ErrAuthorizationDenied) {
 				t.Fatalf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
 			}
@@ -273,7 +270,7 @@ func TestAuthorize_ErrorDoesNotContainValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			caller := mustNewCaller(t, tt.callerOwnerID)
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			err := authz.Authorize(caller, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
+			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
 			if err == nil {
 				t.Fatal("Authorize() returned no error")
 			}
@@ -281,6 +278,50 @@ func TestAuthorize_ErrorDoesNotContainValues(t *testing.T) {
 				if strings.Contains(err.Error(), s) {
 					t.Errorf("error %q contains value %q", err, s)
 				}
+			}
+		})
+	}
+}
+
+// ポリシー読み取り許可の確定と発行許可の確定は、渡した文字列の Claim の集合を事前認可と同じ保護対象の条件の判定に渡す（RULE-015）。
+// Caller は同じまま、Claim の集合だけで許可と拒否が分かれることを確かめる。事前認可そのものは TestAuthorize_ProtectedRepositories と TestAuthorize_ProtectedRepositoriesDenied が確かめる。
+//
+//trace:checks AC-AUTHZ-011
+func TestAuthorizations_JudgeProtectedRepositoriesWithTheGivenClaims(t *testing.T) {
+	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
+	issuablePermissions := mustNewIssuablePermissions(t, issuablePermissionNotations...)
+	protectedRepositories := mustParseProtectedRepositories(t, protectedRepositoriesDocument)
+	req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
+	installation := mustNewInstallation(t, allowedOwnerID, false)
+	allowing := []repositorypolicy.FetchResult{repositoryPolicyAllowing(callerRepositoryID, callerRepository, contentsRead)}
+	authorizations := []struct {
+		name      string
+		authorize func(c caller.Caller, claims stringclaims.StringClaims) error
+	}{
+		{name: "GrantPolicyRead", authorize: func(c caller.Caller, claims stringclaims.StringClaims) error {
+			_, err := authz.GrantPolicyRead(c, claims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced, installation)
+			return err
+		}},
+		{name: "Grant", authorize: func(c caller.Caller, claims stringclaims.StringClaims) error {
+			_, err := authz.Grant(c, claims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced, installation)
+			return err
+		}},
+		{name: "GrantWithRepositoryPolicies", authorize: func(c caller.Caller, claims stringclaims.StringClaims) error {
+			_, err := authz.GrantWithRepositoryPolicies(c, claims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced, installation, allowing)
+			return err
+		}},
+	}
+	c := mustNewCaller(t, allowedOwnerID)
+	for _, a := range authorizations {
+		t.Run(a.name+" allows claims matching the allowed caller", func(t *testing.T) {
+			if err := a.authorize(c, callerClaims); err != nil {
+				t.Errorf("%s returned error: %v", a.name, err)
+			}
+		})
+		t.Run(a.name+" denies claims matching only the repository_id of the allowed caller", func(t *testing.T) {
+			err := a.authorize(c, callerClaimsWith(map[string]string{"repository": allowedOwnerName + "/renamed-tools"}))
+			if !errors.Is(err, authz.ErrAuthorizationDenied) || !strings.Contains(err.Error(), "matches protected repositories[") {
+				t.Errorf("%s error = %v, want a protected repository denial", a.name, err)
 			}
 		})
 	}

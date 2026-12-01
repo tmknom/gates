@@ -42,7 +42,7 @@ const (
 	repositoryPolicyMarker  = "repository-policy-marker"
 	allowedCallerNameMarker = "allowed-caller-marker"
 	allowedCallerIDMarker   = "987654321098"
-	// claimConditionNameMarker と claimConditionValueMarker は、リポジトリポリシーの Claim の条件の名前と値で、JWT の Claims Set にない。応答と監査記録に現れないことを確かめる目印である。
+	// claimConditionNameMarker と claimConditionValueMarker は、リポジトリポリシーと保護対象の一覧の Claim の条件の名前と値で、JWT の Claims Set にない。応答と監査記録に現れないことを確かめる目印である。
 	claimConditionNameMarker  = "claim_condition_name_marker"
 	claimConditionValueMarker = "claim-condition-value-marker"
 )
@@ -91,7 +91,7 @@ func (a notEnforcedAuthorization) GrantWithRepositoryPolicies(authz.Installation
 }
 
 func (a notEnforcedAuthorization) Grant(installation authz.Installation) (authz.TokenGrant, error) {
-	return authz.Grant(verifiedCaller(a.t), tokenRequest(a.t), allowedOwner(a.t), mustNewIssuablePermissions(a.t, "contents:read"), noProtectedRepositories(a.t), authz.RepositoryPolicyNotEnforced, installation)
+	return authz.Grant(verifiedCaller(a.t), callerClaimsSet(a.t).StringClaims(), tokenRequest(a.t), allowedOwner(a.t), mustNewIssuablePermissions(a.t, "contents:read"), noProtectedRepositories(a.t), authz.RepositoryPolicyNotEnforced, installation)
 }
 
 // signerStub は KMS Signer のテストダブルである。
@@ -128,6 +128,12 @@ func newTokenIssuerRecordingIssuance(t *testing.T, protectedRepositories protect
 	mux.HandleFunc("DELETE /installation/token", respond(t, revocationStatus, nil))
 	client := newGitHubClient(t, mux)
 	return tokenissuer.NewTokenIssuer(signerStub{}, client, allowedOwner(t), protectedRepositories, authz.RepositoryPolicyNotEnforced, func() time.Time { return now }), &issuanceBody
+}
+
+// callerClaimsSet は、verifiedCaller を確定した JWT の署名検証済みの Claims Set である。値が数値の exp を持つ。
+func callerClaimsSet(t *testing.T) claimsset.SignatureVerified {
+	t.Helper()
+	return claimsSetOf(t, `{"repository_id":"1234567890","repository":"`+allowedOwnerName+`/example-repo","ref":"refs/heads/main","exp":1700000300}`)
 }
 
 // claimsSetOf は、payload の JSON オブジェクトから署名検証済みの Claims Set を作る。
@@ -215,7 +221,7 @@ func verifiedCaller(t *testing.T) caller.Caller {
 
 func callerOf(t *testing.T, ownerID int64) caller.Caller {
 	t.Helper()
-	c, err := caller.NewCaller(ownerID, 1234567890, "example-repo", 4004, 1, caller.WorkflowTriggerAttributes{})
+	c, err := caller.NewCaller(ownerID, 1234567890, 4004, 1, caller.WorkflowTriggerAttributes{})
 	if err != nil {
 		t.Fatalf("NewCaller returned error: %v", err)
 	}

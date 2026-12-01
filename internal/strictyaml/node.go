@@ -12,8 +12,9 @@ type Node struct {
 	node *yaml.Node
 }
 
-// keyValue は、対応の中の、文字列のキーとその値の節の組である。
+// keyValue は、対応の中の、文字列のキーとその値の節の組である。index は、読めないキーの組も数えた、対応の中の書かれた順の位置である。
 type keyValue struct {
+	index int
 	key   string
 	value Node
 }
@@ -87,7 +88,7 @@ func readMapping(n Node, path string, c *Conditions) (pairs []keyValue, complete
 			c.Add("%s has a key that is not a string", label(path))
 			complete = false
 		default:
-			pairs = append(pairs, keyValue{key: key.node.Value, value: value})
+			pairs = append(pairs, keyValue{index: i / 2, key: key.node.Value, value: value})
 		}
 	}
 	return pairs, complete, true

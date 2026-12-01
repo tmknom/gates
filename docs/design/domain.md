@@ -124,7 +124,7 @@ Issuer、API Host、リポジトリポリシーのパスは GATES 自身が固�
 | **Caller** | Caller | 値 | 検証済み GATES 用 OIDC JWT から確定した呼び出し元。不変 Owner ID と Repository ID で識別する。ワークフロー実行 ID と試行番号、およびワークフロー起動属性を監査のためだけに添える | 事実：Requirements FR-AUTHN-001 |
 | **ワークフロー起動属性** | Workflow Trigger Attributes | 値 | ワークフロー実行の起動と、GATES 用 OIDC JWT を取得したジョブを示す属性の組。誰が起動したか（行為者の名前と ID）、どのイベントか、どの ref とコミットか、どのワークフロー定義か、どの environment か。どれも欠落し得る | 事実：GitHub Actions OIDC Constraints、OIDC JWT Claims の Claim Summary |
 | **署名検証済みの Claims Set** | Signature-Verified Claims Set | 値 | 署名検証を通った GATES 用 OIDC JWT の Claims Set の JSON オブジェクト全体。Claim の分類によらずすべての Claim を含み、署名を含まない。監査記録に調査用に残し、許可 Caller の Claim の条件との照合には、その文字列の Claim の集合を使う。Caller にもワークフロー起動属性にも含めない | 事実：Requirements FR-OPS-003、FR-AUTHZ-009、FR-AUTHZ-011 |
-| **文字列の Claim の集合** | String Claims | 値 | 署名検証済みの Claims Set のうち、値が JSON の文字列である Claim の、名前から値への対応。名前も値も JSON のエスケープを解いた後の文字列で、文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）を含まない。署名検証済みの Claims Set からだけ作る。許可 Caller の Claim の条件との照合で、Authorization が受け取る値 | 事実：Lambda Design §2、OIDC JWT Claims の GOJ-CLAIM-CONDITION。語は候補 |
+| **文字列の Claim の集合** | String Claims | 値 | 署名検証済みの Claims Set のうち、値が JSON の文字列である Claim の、名前から値への対応。名前も値も JSON のエスケープを解いた後の文字列で、文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）を含まない。署名検証済みの Claims Set からだけ作る。許可 Caller の Claim の条件との照合で、Authorization が受け取る値。Claim を持たない集合は、どの許可 Caller にも当たらない | 事実：Lambda Design §2、OIDC JWT Claims の GOJ-CLAIM-CONDITION。Claim を持たない集合が当たらないのは推論：RULE-017 の照合は、Claims Set に同じ名前の Claim があることを求めるため |
 | **発行許可** | Token Grant | 値 | Installation ID、対象の完全名の列、発行要求の Permissions。認可が成立した結果であり、利用者に返すトークンの発行 API の呼び出しの内容を定める | 事実：Security Design §3.1 |
 | **ポリシー読み取り許可** | Policy Read Grant | 値 | Installation ID、対象の完全名の列、`single_file:read` だけからなる Permissions。リポジトリポリシーを適用するデプロイで、リポジトリポリシーの条件を除く認可が成立した結果であり、ポリシー読み取りトークンの発行 API の呼び出しの内容を定める | 事実：Requirements FR-ISSUANCE-002、FR-ISSUANCE-007、Security Design §3.7。語は候補 |
 
@@ -157,7 +157,7 @@ GATES は署名検証済みの Claims Set を、監査記録に書き写すこ�
 評価しなくてよいのは、Claim の条件が必ず `repository_id` と `repository` を含み、条件を加えても許可 Caller の当たる範囲が狭まるだけだからです（推論：RULE-017 の成立条件から）。
 どの Claim が制限として効くかの判断は、Claim の条件を書く主体に委ねます（事実：Security Design §3.6）。
 
-発行許可は、Caller、発行要求、固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）、取得した Installation がそろい、[RULE-010 認可条件](#rule-010-認可条件)、[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)、[RULE-011 Installation の有効性](#rule-011-installation-の有効性)をすべて満たしたときにだけ作られます。
+発行許可は、Caller、文字列の Claim の集合、発行要求、固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）、取得した Installation がそろい、[RULE-010 認可条件](#rule-010-認可条件)、[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)、[RULE-011 Installation の有効性](#rule-011-installation-の有効性)をすべて満たしたときにだけ作られます。
 リポジトリポリシーを適用するデプロイでは、さらに、各対象のリポジトリポリシーを読み、[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)を満たすことを要します。
 発行許可があって初めて GitHub API へ利用者に返すトークンの発行を要求できる、という順序がこの概念の役割です。
 
@@ -189,7 +189,7 @@ GATES 運用者は、固定設定で指定したリポジトリについて、�
 | **許可 Caller** | Allowed Caller | 値 | 保護対象への要求か、リポジトリポリシーを置いたリポジトリへの要求を許す Caller の条件と、その条件に当たる Caller に許す権限の組。Claim の条件と権限の上限を持つ。保護対象の一覧とリポジトリポリシーの両方に、同じ形と同じ照合の規則で現れる | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011 |
 | **Claim の条件** | Claim Condition | 値 | 許可 Caller が当たる Caller の条件。Claim の名前から文字列の値への対応で、`repository_id` と `repository` の名前を必ず含む。署名検証済みの Claims Set がすべての組と一致するときに満たされる（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）。名前と値の文字種、長さ、形式を問わない | 事実：Requirements FR-AUTHZ-009 |
 | **権限の上限** | Permission Limit | 値 | 許可 Caller に許す Permission Entry の上限。Permissions と同じく権限名ごとに水準を一つ持ち、要求の Permission Entry を[水準の包含](#permission-levels)で照合する | 事実：Requirements FR-AUTHZ-009 |
-| **許可 Caller の集合** | Allowed Caller Set | 値 | 一つの保護対象か一つのリポジトリポリシーが持つ許可 Caller の集まり。空でもよい。集合の中で Claim の条件がまったく同じ許可 Caller は重複しない。Caller が許可 Caller に当たるかと、要求が権限の上限の和に含まれるかを判定する単位 | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011。重複しないことは INV-016、INV-017。語は候補 |
+| **許可 Caller の集合** | Allowed Caller Set | 値 | 一つの保護対象か一つのリポジトリポリシーが持つ許可 Caller の集まり。空でもよい。集合の中で Claim の条件がまったく同じ許可 Caller は重複しない。Caller が許可 Caller に当たるかと、要求が権限の上限の和に含まれるかを判定する単位 | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011。重複しないことは INV-016、INV-017 |
 | **保護対象の一覧** | Protected Repositories | 値 | 保護対象の集合。固定設定の値で、空でもよい | 事実：Requirements FR-AUTHZ-009、FR-OPS-001 |
 
 保護対象の同一性は Repository ID です（事実：Requirements FR-AUTHZ-010）。
@@ -209,8 +209,8 @@ Claim の条件に `repository_id` と `repository` を必ず含めるのは、�
 `repository_id` だけを照合すれば、ID を書き誤った許可 Caller は、名前の示すリポジトリとは別のリポジトリを許可したまま誰にも気付かれません（推論）。
 両方を求めれば、どちらを書き誤っても、その許可 Caller はどの Caller にも当たらなくなり、拒否に倒れます（推論：GitHub が JWT に現在の完全名を入れる場合。GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-NAME-OBSERVED の観測による）。
 
-文字列の Claim の集合と要求の Permissions を許可 Caller の集合に当てはめた結果を、**許可 Caller の判定結果**（Allowed Caller Verdict）と呼びます（語は候補）。
-判定結果は次のどれか一つで、許すのは最初の結果だけです（語と区分は候補。拒否の理由の文言と優先の順は Lambda Design §6 が定める）。
+文字列の Claim の集合と要求の Permissions を許可 Caller の集合に当てはめた結果を、**許可 Caller の判定結果**（Allowed Caller Verdict）と呼びます。
+判定結果は次のどれか一つで、許すのは最初の結果だけです（拒否の理由の文言と優先の順は Lambda Design §6 が定める）。
 
 - **許す**：Caller が当たる許可 Caller があり、要求の Permissions がそれらの権限の上限の和に[水準の包含](#permission-levels)で含まれる
 - **許可 Caller がない**：許可 Caller の集合が空である
@@ -425,16 +425,16 @@ flowchart LR
 | 操作 | 英語名 | 入力 | 結果 | 根拠 |
 |---|---|---|---|---|
 | 形式検証 | Validate | Invoke Payload | 発行要求と未検証の GATES 用 OIDC JWT を取り出す、または入力不正 | 事実：Request and Response §2.2 |
-| 認証 | Authenticate | 未検証の GATES 用 OIDC JWT、固定設定の Issuer と Audience、Issuer の公開鍵、現在時刻 | Caller を確定する、または拒否 | 事実：Requirements FR-AUTHN-001 |
-| 事前認可 | Authorize | Caller、発行要求、許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用 | 外部呼び出しに進める、または認可拒否。リポジトリポリシーの条件は判定しない。適用するデプロイでは、対象の件数の上限を判定する | 事実：Lambda Design §3 手順 3。保護対象の一覧は Requirements FR-AUTHZ-009。リポジトリポリシーの条件を判定しないのは Security Design §3.1。対象の件数の上限は Request and Response §2.2 |
+| 認証 | Authenticate | 未検証の GATES 用 OIDC JWT、固定設定の Issuer と Audience、Issuer の公開鍵、現在時刻 | Caller と署名検証済みの Claims Set を確定する、または拒否 | 事実：Requirements FR-AUTHN-001 |
+| 事前認可 | Authorize | Caller、文字列の Claim の集合、発行要求、許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用 | 外部呼び出しに進める、または認可拒否。リポジトリポリシーの条件は判定しない。適用するデプロイでは、対象の件数の上限を判定する | 事実：Lambda Design §3 手順 3。保護対象の一覧は Requirements FR-AUTHZ-009。リポジトリポリシーの条件を判定しないのは Security Design §3.1。対象の件数の上限は Request and Response §2.2 |
 | 署名 | Sign | 固定設定の Client ID と KMS Key ARN、現在時刻 | GitHub App JWT、または拒否 | 事実：Requirements FR-ISSUANCE-001、Lambda Design §2 |
 | Installation の解決 | Resolve Installation | GitHub App JWT、許可オーナーの名前と種別 | 取得した Installation、または拒否 | 事実：Request and Response §3.2、Lambda Design §4.3 |
-| ポリシー読み取り許可の確定（適用時） | Grant Policy Read | Caller、発行要求、許可オーナー、発行上限、保護対象の一覧、取得した Installation | ポリシー読み取り許可、または拒否 | 事実：Requirements FR-ISSUANCE-002、Security Design §3.7 |
+| ポリシー読み取り許可の確定（適用時） | Grant Policy Read | Caller、文字列の Claim の集合、発行要求、許可オーナー、発行上限、保護対象の一覧、取得した Installation | ポリシー読み取り許可、または拒否 | 事実：Requirements FR-ISSUANCE-002、Security Design §3.7 |
 | ポリシー読み取りトークンの発行（適用時） | Issue Policy Read Token | ポリシー読み取り許可、GitHub App JWT | 発行結果、または拒否 | 事実：Requirements FR-ISSUANCE-003、FR-ISSUANCE-007 |
 | ポリシー読み取りトークンの照合（適用時） | Verify Policy Read Token | 発行結果、ポリシー読み取り許可、許可オーナー、保護対象の一覧、リポジトリポリシーのパス、現在時刻 | 照合済みのポリシー読み取りトークン、または照合失敗 | 事実：Requirements FR-ISSUANCE-004、Security Design §3.4 |
 | リポジトリポリシーの取得（適用時） | Fetch Repository Policy | 照合済みのポリシー読み取りトークン、対象の完全名、リポジトリポリシーのパス | 対象ごとに、リポジトリポリシーの取得の結果、または取得できない | 事実：Requirements FR-AUTHZ-011、Security Design §3.7、Lambda Design §4.2 |
 | ポリシー読み取りトークンの失効（適用時） | Revoke Policy Read Token | 取得できたポリシー読み取りトークン | 成功または失敗。成否は発行処理の結果を変えない | 事実：Requirements FR-ISSUANCE-007。成否が結果を変えないのは推論：失効は使い終えたトークンに対する後始末で、発行処理の判定に使う値を変えないため |
-| 発行許可の確定 | Grant | Caller、発行要求、許可オーナー、発行上限、保護対象の一覧、取得した Installation、適用時は各対象のリポジトリポリシーの取得の結果 | 発行許可、または拒否 | 事実：Lambda Design §3、Security Design §3.1。保護対象の一覧は Requirements FR-AUTHZ-009。リポジトリポリシーは FR-AUTHZ-011 |
+| 発行許可の確定 | Grant | Caller、文字列の Claim の集合、発行要求、許可オーナー、発行上限、保護対象の一覧、取得した Installation、適用時は各対象のリポジトリポリシーの取得の結果 | 発行許可、または拒否 | 事実：Lambda Design §3、Security Design §3.1。保護対象の一覧は Requirements FR-AUTHZ-009。リポジトリポリシーは FR-AUTHZ-011 |
 | 発行 | Issue | 発行許可、GitHub App JWT | 発行結果、または拒否 | 事実：Requirements FR-ISSUANCE-002、FR-ISSUANCE-003 |
 | 発行結果の照合 | Verify | 発行結果、発行許可、許可オーナー、保護対象の一覧、適用時は照合済みのポリシー読み取りトークン、現在時刻 | 返却可能な発行結果、または照合失敗 | 事実：Requirements FR-ISSUANCE-004、FR-AUTHZ-010、FR-AUTHZ-012 |
 | 失効 | Revoke | 照合を通らなかった発行結果のトークン | 成功または失敗。成否にかかわらず照合失敗のまま終わる | 事実：Requirements FR-ISSUANCE-004、Request and Response §3.1 |

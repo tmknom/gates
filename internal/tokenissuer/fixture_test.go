@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
 	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 const (
@@ -151,7 +153,7 @@ func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 func grant(t *testing.T, installation authz.Installation, permissions map[string]string) (authz.TokenGrant, error) {
 	t.Helper()
 	inputs := newGrantInputs(t, permissions)
-	return authz.Grant(inputs.caller, inputs.request, allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, installation)
+	return authz.Grant(inputs.caller, callerClaims, inputs.request, allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, installation)
 }
 
 // policyReadGrant は、requestedRepositories を対象とするポリシー読み取り許可を作る。
@@ -168,12 +170,15 @@ func policyReadGrantOf(t *testing.T, repositories []string) authz.PolicyReadGran
 		t.Fatalf("NewInstallation returned error: %v", err)
 	}
 	inputs := newGrantInputsOf(t, repositories, contentsRead)
-	grant, err := authz.GrantPolicyRead(inputs.caller, inputs.request, allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced, installation)
+	grant, err := authz.GrantPolicyRead(inputs.caller, callerClaims, inputs.request, allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced, installation)
 	if err != nil {
 		t.Fatalf("GrantPolicyRead returned error: %v", err)
 	}
 	return grant
 }
+
+// callerClaims は、newGrantInputs の Caller（example-repo）を確定した JWT の文字列の Claim の集合である。
+var callerClaims = stringclaims.New(map[string]string{"repository_id": strconv.Itoa(repositoryIDA), "repository": allowedOwnerName + "/example-repo"})
 
 // grantInputs は、発行許可とポリシー読み取り許可の確定に渡す Caller、形式検証を通した発行要求、発行上限である。
 type grantInputs struct {
@@ -192,7 +197,7 @@ func newGrantInputs(t *testing.T, permissions map[string]string) grantInputs {
 // 発行上限は、認可を判定し直しても通るよう、要求の Permissions と同じ組にする。
 func newGrantInputsOf(t *testing.T, repositories []string, permissions map[string]string) grantInputs {
 	t.Helper()
-	c, err := caller.NewCaller(allowedOwnerID, repositoryIDA, "example-repo", 4004, 1, caller.WorkflowTriggerAttributes{})
+	c, err := caller.NewCaller(allowedOwnerID, repositoryIDA, 4004, 1, caller.WorkflowTriggerAttributes{})
 	if err != nil {
 		t.Fatalf("NewCaller returned error: %v", err)
 	}
@@ -249,7 +254,7 @@ func noProtectedRepositories(t *testing.T) protected.Repositories {
 // protectedRepositoriesOf は、許可 Caller のない保護対象を 1 つ持つ一覧を作る。発行後の照合は許可 Caller を見ないため。
 func protectedRepositoriesOf(t *testing.T, id, name string) protected.Repositories {
 	t.Helper()
-	return mustParseProtectedRepositories(t, "repositories:\n  - id: \""+id+"\"\n    name: "+name+"\n    callers: []\n")
+	return mustParseProtectedRepositories(t, "repositories:\n  - repository:\n      id: \""+id+"\"\n      name: "+name+"\n    policy: []\n")
 }
 
 // newTestTokenIssuer は、リポジトリポリシーを適用しないデプロイの Token Issuer を作る。

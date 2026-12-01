@@ -50,14 +50,9 @@ func NewLimit(written []LimitEntry) (Limit, error) {
 	return Limit{entries: entries}, nil
 }
 
-// Contains は、Permissions の Permission Entry がどれも権限の上限に水準の包含で含まれるかを返す。
-// 付随権限を足して照合しない理由は Security Design の「Permission Boundary」に記述する。
-func (l Limit) Contains(p Permissions) bool {
-	return containsByLevel(l.entries, p)
-}
-
 // UnionContains は、Permissions の Permission Entry がどれも、権限の上限のどれかに水準の包含で含まれるか（権限の上限の和に含まれるか）を返す。
 // 和を Limit にしないのは、和が同じ権限名に複数の水準を持ち得て、権限名ごとに水準を一つ持つ権限の上限の条件を満たさないため。
+// 付随権限を足して照合しない理由は Security Design の「Permission Boundary」に記述する。
 func UnionContains(limits []Limit, p Permissions) bool {
 	union := make(map[entry]bool)
 	for _, l := range limits {

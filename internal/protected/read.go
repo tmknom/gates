@@ -11,7 +11,8 @@ import (
 
 var (
 	documentKeys            = []string{"repositories"}
-	protectedRepositoryKeys = []string{"id", "name", "callers"}
+	protectedRepositoryKeys = []string{"repository", "policy"}
+	repositoryKeys          = []string{"id", "name"}
 )
 
 // readDocument は、書式の表に沿って構文木を固定の深さでたどり、INV-016 の条件とともに保護対象の一覧を読む。
@@ -27,16 +28,18 @@ func readDocument(root strictyaml.Node, c *strictyaml.Conditions) []protectedRep
 		if fields == nil {
 			continue
 		}
-		id, idOK := strictyaml.ReadRepositoryID(fields["id"], path+".id", c)
+		repositoryPath := path + ".repository"
+		repositoryFields := strictyaml.ReadFields(fields["repository"], repositoryPath, repositoryKeys, c)
+		id, idOK := strictyaml.ReadRepositoryID(repositoryFields["id"], repositoryPath+".id", c)
 		if idOK && slices.ContainsFunc(repositories, func(p protectedRepository) bool { return p.id == id }) {
-			c.Add("%s.id is a duplicate", path)
+			c.Add("%s.id is a duplicate", repositoryPath)
 		}
-		name, nameOK := strictyaml.ReadRepositoryName(fields["name"], path+".name", c)
+		name, nameOK := strictyaml.ReadRepositoryName(repositoryFields["name"], repositoryPath+".name", c)
 		if nameOK && slices.ContainsFunc(repositories, func(p protectedRepository) bool { return repository.EqualFoldASCII(p.name, name) }) {
-			c.Add("%s.name is a duplicate", path)
+			c.Add("%s.name is a duplicate", repositoryPath)
 		}
-		callers := allowedcaller.Read(fields["callers"], path+".callers", c)
-		repositories = append(repositories, protectedRepository{id: id, name: name, callers: callers})
+		allowedCallers := allowedcaller.Read(fields["policy"], path+".policy", c)
+		repositories = append(repositories, protectedRepository{id: id, name: name, allowedCallers: allowedCallers})
 	}
 	return repositories
 }

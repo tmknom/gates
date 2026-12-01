@@ -3,54 +3,66 @@ package allowedcaller
 import (
 	"testing"
 
-	"github.com/tmknom/gates/internal/githubid"
-	"github.com/tmknom/gates/internal/permission"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
-// authorizeDocument は、権限の上限の異なる 3 つの許可 Caller を並べる。
-const authorizeDocument = `callers:
-  - repository_id: "100"
-    repository_name: deploy-tools
-    permissions:
-      contents: write
-      pull_requests: read
-      repository_projects: admin
-  - repository_id: "300"
-    repository_name: release-tools
-    permissions:
-      contents: read
-  - repository_id: "400"
-    repository_name: metadata-tools
-    permissions:
-      contents: read
-      metadata: read
-`
+// callerClaims は、判定の基準にする Claims Set の Claim を返す。ケースは、ここから 1 か所だけ変えてから stringclaims.New に渡す。
+func callerClaims() map[string]string {
+	return map[string]string{"repository_id": "100", "repository": "tmknom/deploy-tools", "ref": "refs/heads/main", "environment": ""}
+}
 
-//trace:checks AC-AUTHZ-011
+//trace:checks AC-AUTHZ-011 AC-AUTHZ-018
 func TestSet_Authorize(t *testing.T) {
+	const (
+		required       = `repository_id: "100", repository: tmknom/deploy-tools`
+		idOnly         = `repository_id: "100", repository: tmknom/other`
+		repositoryOnly = `repository_id: "999", repository: tmknom/deploy-tools`
+		neither        = `repository_id: "999", repository: tmknom/other`
+	)
 	tests := []struct {
 		name        string
-		callerID    int64
-		callerName  string
+		policy      []string
+		claims      func(map[string]string)
 		levels      map[string]string
 		wantVerdict Verdict
 		wantIndex   int
 	}{
-		{name: "same level as the permission limit is allowed", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "write", "pull_requests": "read"}, wantVerdict: Allowed, wantIndex: 0},
-		{name: "allowed caller name differing only in case is allowed", callerID: 100, callerName: "Deploy-Tools", levels: map[string]string{"contents": "read"}, wantVerdict: Allowed, wantIndex: 0},
-		{name: "later allowed caller is allowed with its index", callerID: 300, callerName: "release-tools", levels: map[string]string{"contents": "read"}, wantVerdict: Allowed, wantIndex: 1},
-		{name: "explicit implied permission within the permission limit is allowed", callerID: 400, callerName: "metadata-tools", levels: map[string]string{"contents": "read", "metadata": "read"}, wantVerdict: Allowed, wantIndex: 2},
-		{name: "higher level than the permission limit exceeds it", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"pull_requests": "write"}, wantVerdict: ExceedsPermissionLimit, wantIndex: 0},
-		{name: "level outside allowed permissions exceeds the permission limit", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "admin"}, wantVerdict: ExceedsPermissionLimit, wantIndex: 0},
-		{name: "id only match is a name mismatch", callerID: 100, callerName: "renamed-tools", levels: map[string]string{"contents": "read"}, wantVerdict: NameMismatch, wantIndex: 0},
-		{name: "name only match is an id mismatch", callerID: 999, callerName: "release-tools", levels: map[string]string{"contents": "read"}, wantVerdict: IDMismatch, wantIndex: 1},
-		{name: "id only and name only matches are a name mismatch at the id match", callerID: 100, callerName: "release-tools", levels: map[string]string{"contents": "read"}, wantVerdict: NameMismatch, wantIndex: 0},
-		{name: "caller matching neither has no matching allowed caller", callerID: 999, callerName: "other", levels: map[string]string{"contents": "read"}, wantVerdict: NoMatchingAllowedCaller, wantIndex: -1},
+		{name: "allowed caller with only the required claims allows", policy: []string{required + "}, permissions: {contents: write"}, wantVerdict: VerdictAllowed, wantIndex: -1},
+		{name: "allowed caller with a matching other claim allows", policy: []string{required + ", ref: refs/heads/main}, permissions: {contents: write"}, wantVerdict: VerdictAllowed, wantIndex: -1},
+		{name: "empty string condition matches an empty string claim", policy: []string{required + `, environment: ""}, permissions: {contents: write`}, wantVerdict: VerdictAllowed, wantIndex: -1},
+		{name: "union of two matched permission limits allows what neither allows alone", policy: []string{required + "}, permissions: {contents: write", required + ", ref: refs/heads/main}, permissions: {issues: write"}, levels: map[string]string{"contents": "write", "issues": "write"}, wantVerdict: VerdictAllowed, wantIndex: -1},
+		{name: "permission outside the matched permission limits exceeds them", policy: []string{required + "}, permissions: {contents: read"}, wantVerdict: VerdictExceedsPermissionLimit, wantIndex: -1},
+		{name: "permission allowed only by an unmatched allowed caller exceeds the permission limit", policy: []string{required + "}, permissions: {contents: read", required + ", ref: refs/heads/dev}, permissions: {contents: write"}, wantVerdict: VerdictExceedsPermissionLimit, wantIndex: -1},
+		{name: "exceeding the permission limit precedes a repository_id only match", policy: []string{idOnly + "}, permissions: {contents: write", required + "}, permissions: {contents: read"}, wantVerdict: VerdictExceedsPermissionLimit, wantIndex: -1},
+		{name: "different value of an other claim does not meet other conditions", policy: []string{required + ", ref: refs/heads/dev}, permissions: {contents: write"}, wantVerdict: VerdictOtherConditionsUnmet, wantIndex: -1},
+		{name: "prefix of a claim value does not meet other conditions", policy: []string{required + ", ref: refs/heads/mai}, permissions: {contents: write"}, wantVerdict: VerdictOtherConditionsUnmet, wantIndex: -1},
+		{name: "claim missing from the claims set does not meet other conditions", policy: []string{required + ", run_attempt: \"1\"}, permissions: {contents: write"}, wantVerdict: VerdictOtherConditionsUnmet, wantIndex: -1},
+		{name: "empty string condition does not match a missing claim", policy: []string{required + `, environment: ""}, permissions: {contents: write`}, claims: func(c map[string]string) { delete(c, "environment") }, wantVerdict: VerdictOtherConditionsUnmet, wantIndex: -1},
+		{name: "other conditions unmet precedes a repository_id only match", policy: []string{idOnly + "}, permissions: {contents: write", required + ", ref: refs/heads/dev}, permissions: {contents: write"}, wantVerdict: VerdictOtherConditionsUnmet, wantIndex: -1},
+		{name: "repository_id only match returns its index", policy: []string{neither + "}, permissions: {contents: write", idOnly + "}, permissions: {contents: write"}, wantVerdict: VerdictRepositoryIDOnly, wantIndex: 1},
+		{name: "repository differing only in case is a repository_id only match", policy: []string{`repository_id: "100", repository: tmknom/Deploy-Tools}, permissions: {contents: write`}, wantVerdict: VerdictRepositoryIDOnly, wantIndex: 0},
+		{name: "repository_id only match ignores other claims", policy: []string{idOnly + ", ref: refs/heads/dev}, permissions: {contents: write"}, wantVerdict: VerdictRepositoryIDOnly, wantIndex: 0},
+		{name: "repository_id only match returns the first index", policy: []string{idOnly + "}, permissions: {contents: write", neither + "}, permissions: {contents: write", idOnly + ", ref: refs/heads/main}, permissions: {contents: write"}, wantVerdict: VerdictRepositoryIDOnly, wantIndex: 0},
+		{name: "repository_id only match precedes an earlier repository only match", policy: []string{repositoryOnly + "}, permissions: {contents: write", idOnly + "}, permissions: {contents: write"}, wantVerdict: VerdictRepositoryIDOnly, wantIndex: 1},
+		{name: "repository only match returns its index", policy: []string{neither + "}, permissions: {contents: write", repositoryOnly + "}, permissions: {contents: write"}, wantVerdict: VerdictRepositoryOnly, wantIndex: 1},
+		{name: "repository only match returns the first index", policy: []string{repositoryOnly + "}, permissions: {contents: write", repositoryOnly + ", ref: refs/heads/main}, permissions: {contents: write"}, wantVerdict: VerdictRepositoryOnly, wantIndex: 0},
+		{name: "allowed caller matching neither required claim", policy: []string{neither + "}, permissions: {contents: write"}, wantVerdict: VerdictNeitherMatches, wantIndex: -1},
 	}
-	set := mustRead(t, authorizeDocument)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			verdict, k := set.Authorize(mustRepositoryID(t, tt.callerID), tt.callerName, mustNewPermissions(t, tt.levels))
+			document := "policy:\n"
+			for _, caller := range tt.policy {
+				document += "  - {claims: {" + caller + "}}\n"
+			}
+			claims := callerClaims()
+			if tt.claims != nil {
+				tt.claims(claims)
+			}
+			levels := tt.levels
+			if levels == nil {
+				levels = map[string]string{"contents": "write"}
+			}
+			verdict, k := mustRead(t, document).Authorize(stringclaims.New(claims), mustNewPermissions(t, levels))
 			if verdict != tt.wantVerdict || k != tt.wantIndex {
 				t.Errorf("Authorize = %v at %d, want %v at %d", verdict, k, tt.wantVerdict, tt.wantIndex)
 			}
@@ -58,26 +70,52 @@ func TestSet_Authorize(t *testing.T) {
 	}
 }
 
-func TestSet_Authorize_ZeroValues(t *testing.T) {
+func TestSet_Authorize_NoAllowedCallers(t *testing.T) {
 	contentsRead := mustNewPermissions(t, map[string]string{"contents": "read"})
 	tests := []struct {
-		name        string
-		set         Set
-		callerID    githubid.RepositoryID
-		permissions permission.Permissions
-		wantVerdict Verdict
-		wantIndex   int
+		name string
+		set  Set
 	}{
-		{name: "empty set has no allowed callers", set: mustRead(t, "callers: []\n"), callerID: mustRepositoryID(t, 100), permissions: contentsRead, wantVerdict: NoAllowedCallers, wantIndex: -1},
-		{name: "zero set has no allowed callers", set: Set{}, callerID: mustRepositoryID(t, 100), permissions: contentsRead, wantVerdict: NoAllowedCallers, wantIndex: -1},
-		{name: "zero caller repository id matches no id", set: mustRead(t, authorizeDocument), permissions: contentsRead, wantVerdict: IDMismatch, wantIndex: 0},
-		{name: "zero permissions exceed the permission limit", set: mustRead(t, authorizeDocument), callerID: mustRepositoryID(t, 100), wantVerdict: ExceedsPermissionLimit, wantIndex: 0},
+		{name: "empty policy has no allowed callers", set: mustRead(t, "policy: []\n")},
+		{name: "zero set has no allowed callers", set: Set{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			verdict, k := tt.set.Authorize(tt.callerID, "deploy-tools", tt.permissions)
-			if verdict != tt.wantVerdict || k != tt.wantIndex {
-				t.Errorf("Authorize = %v at %d, want %v at %d", verdict, k, tt.wantVerdict, tt.wantIndex)
+			if verdict, k := tt.set.Authorize(stringclaims.New(callerClaims()), contentsRead); verdict != VerdictNoAllowedCallers || k != -1 {
+				t.Errorf("Authorize = %v at %d, want %v at -1", verdict, k, VerdictNoAllowedCallers)
+			}
+		})
+	}
+}
+
+// Claim の条件の組を一つ加えた許可 Caller の集合が許す要求は、加える前の集合も許す（RULE-017）。
+// 加えた側だけが拒否する入力と、両方が許す入力を並べ、どちらの向きでも加えた側だけが許す入力がないことを確かめる。
+//
+//trace:checks AC-AUTHZ-018
+func TestSet_Authorize_AddingAClaimConditionNeverWidens(t *testing.T) {
+	const before = "policy:\n  - {claims: {repository_id: \"100\", repository: tmknom/deploy-tools}, permissions: {contents: write}}\n"
+	tests := []struct {
+		name   string
+		after  string
+		claims func(map[string]string)
+	}{
+		{name: "matching added claim", after: "ref: refs/heads/main"},
+		{name: "different added claim", after: "ref: refs/heads/dev"},
+		{name: "added claim missing from the claims set", after: "workflow_ref: w"},
+		{name: "added claim with a changed claims set", after: "ref: refs/heads/main", claims: func(c map[string]string) { c["repository"] = "tmknom/other" }},
+	}
+	contentsWrite := mustNewPermissions(t, map[string]string{"contents": "write"})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claims := callerClaims()
+			if tt.claims != nil {
+				tt.claims(claims)
+			}
+			after := "policy:\n  - {claims: {repository_id: \"100\", repository: tmknom/deploy-tools, " + tt.after + "}, permissions: {contents: write}}\n"
+			beforeVerdict, _ := mustRead(t, before).Authorize(stringclaims.New(claims), contentsWrite)
+			afterVerdict, _ := mustRead(t, after).Authorize(stringclaims.New(claims), contentsWrite)
+			if afterVerdict == VerdictAllowed && beforeVerdict != VerdictAllowed {
+				t.Errorf("after adding a claim condition Authorize = %v, but before = %v", afterVerdict, beforeVerdict)
 			}
 		})
 	}

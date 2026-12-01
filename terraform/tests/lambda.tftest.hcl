@@ -61,18 +61,22 @@ variables {
   accepted_protected_repositories = <<-EOT
     repositories:
       # 共通基盤
-      - id: "200"
-        name: platform-infra
-        callers:
-          - repository_id: "100"
-            repository_name: deploy-tools
+      - repository:
+          id: "200"
+          name: platform-infra
+        policy:
+          - claims:
+              repository_id: "100"
+              repository: example-owner/deploy-tools
+              ref: refs/heads/main
             permissions:
               contents: write
               pull_requests: read
       # どの Caller にも許可しない
-      - id: "201"
-        name: audit-records
-        callers: []
+      - repository:
+          id: "201"
+          name: audit-records
+        policy: []
   EOT
 }
 
@@ -534,20 +538,59 @@ run "protected_repositories_is_passed_as_written" {
   }
 
   assert {
-    condition     = aws_lambda_function.gates.environment[0].variables["GATES_PROTECTED_REPOSITORIES"] == "repositories:\n  # 共通基盤\n  - id: \"200\"\n    name: platform-infra\n    callers:\n      - repository_id: \"100\"\n        repository_name: deploy-tools\n        permissions:\n          contents: write\n          pull_requests: read\n  # どの Caller にも許可しない\n  - id: \"201\"\n    name: audit-records\n    callers: []\n"
+    condition     = aws_lambda_function.gates.environment[0].variables["GATES_PROTECTED_REPOSITORIES"] == "repositories:\n  # 共通基盤\n  - repository:\n      id: \"200\"\n      name: platform-infra\n    policy:\n      - claims:\n          repository_id: \"100\"\n          repository: example-owner/deploy-tools\n          ref: refs/heads/main\n        permissions:\n          contents: write\n          pull_requests: read\n  # どの Caller にも許可しない\n  - repository:\n      id: \"201\"\n      name: audit-records\n    policy: []\n"
     error_message = "the protected repositories must be passed to the function as written, including the comments"
   }
 }
 
-run "accepts_same_caller_for_different_protected_repositories" {
+run "accepts_same_claims_for_different_protected_repositories" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "    callers: []\n", "    callers:\n      - repository_id: \"100\"\n        repository_name: deploy-tools\n        permissions:\n          contents: read\n")
+    protected_repositories = replace(var.accepted_protected_repositories, "    policy: []\n", "    policy:\n      - claims:\n          repository_id: \"100\"\n          repository: example-owner/deploy-tools\n          ref: refs/heads/main\n        permissions:\n          contents: read\n")
   }
 
   assert {
     condition     = strcontains(aws_lambda_function.gates.environment[0].variables["GATES_PROTECTED_REPOSITORIES"], "contents: read")
+    error_message = "the protected repositories must be passed to the function"
+  }
+}
+
+run "accepts_claims_that_differ_only_in_one_value_in_policy" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "          pull_requests: read\n", "          pull_requests: read\n      - claims:\n          repository_id: \"100\"\n          repository: example-owner/deploy-tools\n          ref: refs/heads/release\n        permissions:\n          contents: read\n")
+  }
+
+  assert {
+    condition     = strcontains(aws_lambda_function.gates.environment[0].variables["GATES_PROTECTED_REPOSITORIES"], "refs/heads/release")
+    error_message = "the protected repositories must be passed to the function"
+  }
+}
+
+run "accepts_claims_with_only_the_required_claims" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "          ref: refs/heads/main\n", "")
+  }
+
+  assert {
+    condition     = !strcontains(aws_lambda_function.gates.environment[0].variables["GATES_PROTECTED_REPOSITORIES"], "ref:")
+    error_message = "the protected repositories must be passed to the function"
+  }
+}
+
+run "accepts_quoted_claim_values_that_yamldecode_would_not_decode_as_strings" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "ref: refs/heads/main", "ref: \"yes\"\n          run_attempt: \"1\"")
+  }
+
+  assert {
+    condition     = strcontains(aws_lambda_function.gates.environment[0].variables["GATES_PROTECTED_REPOSITORIES"], "run_attempt: \"1\"")
     error_message = "the protected repositories must be passed to the function"
   }
 }
@@ -570,7 +613,7 @@ run "rejects_protected_repositories_that_is_not_yaml" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "callers: []", "callers: [")
+    protected_repositories = replace(var.accepted_protected_repositories, "policy: []", "policy: [")
   }
 
   expect_failures = [var.protected_repositories]
@@ -596,11 +639,11 @@ run "rejects_protected_repositories_with_two_documents" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_protected_repositories_with_unknown_top_level_key" {
+run "rejects_protected_repositories_with_version" {
   command = plan
 
   variables {
-    protected_repositories = "version: \"1\"\n${var.accepted_protected_repositories}"
+    protected_repositories = "version: v1alpha1\n${var.accepted_protected_repositories}"
   }
 
   expect_failures = [var.protected_repositories]
@@ -616,11 +659,31 @@ run "rejects_protected_repositories_that_is_a_mapping" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_protected_repository_without_name" {
+run "rejects_protected_repositories_of_the_format_with_callers" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "    name: audit-records\n", "")
+    protected_repositories = "repositories:\n  - id: \"200\"\n    name: platform-infra\n    callers:\n      - repository_id: \"100\"\n        repository_name: deploy-tools\n        permissions:\n          contents: write\n"
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_protected_repository_without_repository" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "  - repository:\n      id: \"201\"\n      name: audit-records\n    policy: []\n", "  - policy: []\n")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_protected_repository_without_policy" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "    policy: []\n", "")
   }
 
   expect_failures = [var.protected_repositories]
@@ -630,23 +693,73 @@ run "rejects_protected_repository_with_unknown_key" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "    name: audit-records\n", "    name: audit-records\n    owner: example-owner\n")
+    protected_repositories = replace(var.accepted_protected_repositories, "    policy: []\n", "    policy: []\n    owner: example-owner\n")
   }
 
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_callers_that_is_a_mapping" {
+run "rejects_repository_without_name" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "callers: []", "callers: {}")
+    protected_repositories = replace(var.accepted_protected_repositories, "      name: audit-records\n", "")
   }
 
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_caller_without_permissions" {
+run "rejects_repository_with_unknown_key" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "      name: audit-records\n", "      name: audit-records\n      owner: example-owner\n")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_policy_that_is_a_mapping" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "policy: []", "policy: {}")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_allowed_caller_with_unknown_key" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "          pull_requests: read\n", "          pull_requests: read\n        note: deploy\n")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_allowed_caller_without_claims" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "      - claims:\n          repository_id: \"100\"\n          repository: example-owner/deploy-tools\n          ref: refs/heads/main\n        permissions:\n", "      - permissions:\n")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_claims_that_is_a_sequence" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "      - claims:\n          repository_id: \"100\"\n          repository: example-owner/deploy-tools\n          ref: refs/heads/main\n", "      - claims:\n          - repository_id: \"100\"\n          - repository: example-owner/deploy-tools\n")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_allowed_caller_without_permissions" {
   command = plan
 
   variables {
@@ -656,7 +769,7 @@ run "rejects_caller_without_permissions" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_caller_with_empty_permissions" {
+run "rejects_allowed_caller_with_empty_permissions" {
   command = plan
 
   variables {
@@ -666,7 +779,7 @@ run "rejects_caller_with_empty_permissions" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_zero_protected_repository_id" {
+run "rejects_zero_repository_id" {
   command = plan
 
   variables {
@@ -676,7 +789,7 @@ run "rejects_zero_protected_repository_id" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_protected_repository_id_with_leading_zero" {
+run "rejects_repository_id_with_leading_zero" {
   command = plan
 
   variables {
@@ -686,17 +799,17 @@ run "rejects_protected_repository_id_with_leading_zero" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_caller_repository_id_that_may_overflow_int64" {
+run "rejects_repository_id_that_may_overflow_int64" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "\"100\"", "\"1000000000000000000\"")
+    protected_repositories = replace(var.accepted_protected_repositories, "\"201\"", "\"1000000000000000000\"")
   }
 
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_unquoted_protected_repository_id" {
+run "rejects_unquoted_repository_id" {
   command = plan
 
   variables {
@@ -706,7 +819,7 @@ run "rejects_unquoted_protected_repository_id" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_protected_repository_name_with_owner_name" {
+run "rejects_repository_name_with_owner_name" {
   command = plan
 
   variables {
@@ -716,11 +829,52 @@ run "rejects_protected_repository_name_with_owner_name" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_too_long_caller_repository_name" {
+run "rejects_too_long_repository_name" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "deploy-tools", join("", [for i in range(101) : "a"]))
+    protected_repositories = replace(var.accepted_protected_repositories, "audit-records", join("", [for i in range(101) : "a"]))
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_claims_without_repository_id" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "          repository_id: \"100\"\n", "")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_claims_without_repository" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "          repository: example-owner/deploy-tools\n", "")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+run "rejects_unquoted_numeric_claim_value" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "repository_id: \"100\"", "repository_id: 100")
+  }
+
+  expect_failures = [var.protected_repositories]
+}
+
+# Lambda は YAML 1.2.2 の Core Schema で yes を文字列として受け付けるが、yamldecode は真偽値に復号する
+run "rejects_unquoted_claim_value_that_yamldecode_decodes_as_boolean" {
+  command = plan
+
+  variables {
+    protected_repositories = replace(var.accepted_protected_repositories, "ref: refs/heads/main", "ref: yes")
   }
 
   expect_failures = [var.protected_repositories]
@@ -746,7 +900,7 @@ run "rejects_permission_level_outside_character_set" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_duplicate_protected_repository_ids" {
+run "rejects_duplicate_repository_ids" {
   command = plan
 
   variables {
@@ -756,7 +910,7 @@ run "rejects_duplicate_protected_repository_ids" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_protected_repository_names_that_differ_only_in_case" {
+run "rejects_repository_names_that_differ_only_in_case" {
   command = plan
 
   variables {
@@ -766,21 +920,21 @@ run "rejects_protected_repository_names_that_differ_only_in_case" {
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_duplicate_caller_repository_ids_in_protected_repository" {
+run "rejects_same_claims_in_policy" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "          pull_requests: read\n", "          pull_requests: read\n      - repository_id: \"100\"\n        repository_name: release-tools\n        permissions:\n          contents: read\n")
+    protected_repositories = replace(var.accepted_protected_repositories, "          pull_requests: read\n", "          pull_requests: read\n      - claims:\n          repository_id: \"100\"\n          repository: example-owner/deploy-tools\n          ref: refs/heads/main\n        permissions:\n          contents: read\n")
   }
 
   expect_failures = [var.protected_repositories]
 }
 
-run "rejects_duplicate_caller_repository_names_in_protected_repository" {
+run "rejects_claims_that_differ_only_in_key_order_in_policy" {
   command = plan
 
   variables {
-    protected_repositories = replace(var.accepted_protected_repositories, "          pull_requests: read\n", "          pull_requests: read\n      - repository_id: \"101\"\n        repository_name: Deploy-Tools\n        permissions:\n          contents: read\n")
+    protected_repositories = replace(var.accepted_protected_repositories, "          pull_requests: read\n", "          pull_requests: read\n      - claims:\n          ref: refs/heads/main\n          repository: example-owner/deploy-tools\n          repository_id: \"100\"\n        permissions:\n          contents: read\n")
   }
 
   expect_failures = [var.protected_repositories]

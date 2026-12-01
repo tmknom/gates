@@ -13,18 +13,22 @@ import (
 // 拒否のテストは、この文書の 1 か所だけを replaceOnce で変えて作る。
 const validDocument = `repositories:
   # 共通基盤
-  - id: "200"
-    name: platform-infra
-    callers:
-      - repository_id: "100"
-        repository_name: deploy-tools
+  - repository:
+      id: "200"
+      name: platform-infra
+    policy:
+      - claims:
+          repository_id: "100"
+          repository: tmknom/deploy-tools
+          ref: refs/heads/main
         permissions:
           contents: write
           pull_requests: read
   # どの Caller にも許可しない
-  - id: "201"
-    name: audit-records
-    callers: []
+  - repository:
+      id: "201"
+      name: audit-records
+    policy: []
 `
 
 // replaceOnce は、document の old を 1 か所だけ new に置き換える。old がなければ、変えたつもりの条件が変わらないため失敗させる。

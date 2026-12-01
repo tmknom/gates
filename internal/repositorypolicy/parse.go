@@ -15,9 +15,9 @@ var documentKeys = []string{"version", "policy"}
 
 // parse は、文書から INV-017 を満たす許可 Caller の集合を作る。
 // 満たさなかった条件は位置と値を含み得るため捨て、一つの誤りだけを返す。理由は Lambda Design の「応答とエラー文言に出す情報」に記述する。
-func parse(document string) (allowedcaller.ClaimConditionSet, error) {
+func parse(document string) (allowedcaller.Set, error) {
 	if len(document) > MaxDocumentBytes {
-		return allowedcaller.ClaimConditionSet{}, errTooLarge
+		return allowedcaller.Set{}, errTooLarge
 	}
 	var c strictyaml.Conditions
 	// 読めない文書は Decode が条件を加えるため、下の条件の確認で拒否する
@@ -26,9 +26,9 @@ func parse(document string) (allowedcaller.ClaimConditionSet, error) {
 	if version, ok := strictyaml.ReadString(fields["version"], "version", &c); ok && version != formatVersion {
 		c.Add("version is not supported")
 	}
-	set := allowedcaller.ReadClaimConditionSet(fields["policy"], "policy", &c)
+	set := allowedcaller.Read(fields["policy"], "policy", &c)
 	if len(c.List()) > 0 {
-		return allowedcaller.ClaimConditionSet{}, errInvalid
+		return allowedcaller.Set{}, errInvalid
 	}
 	return set, nil
 }

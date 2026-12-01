@@ -15,22 +15,26 @@ protected_repositories = <<-EOT
   repositories: []
 EOT
 
-# 保護対象を置くときは、上の値を次の形に置き換える。ID は引用符で囲む
+# 保護対象を置くときは、上の値を次の形に置き換える。ID は引用符で囲み、claims の値は文字列で書く（数字だけの値や yes、on は引用符で囲む）
 # protected_repositories = <<-EOT
 #   repositories:
 #     # 共通基盤
-#     - id: "200"
-#       name: platform-infra
-#       callers:
-#         - repository_id: "100"
-#           repository_name: deploy-tools
+#     - repository:
+#         id: "200"
+#         name: platform-infra
+#       policy:
+#         - claims:
+#             repository_id: "100"
+#             repository: example-owner/deploy-tools
+#             ref: refs/heads/main
 #           permissions:
 #             contents: write
 #             pull_requests: read
 #     # どの Caller にも許可しない
-#     - id: "201"
-#       name: audit-records
-#       callers: []
+#     - repository:
+#         id: "201"
+#         name: audit-records
+#       policy: []
 # EOT
 
 # リポジトリポリシーの適用。true にするときは、GitHub App に Single file を Read-only で付与し、パスを gates.yaml だけにする
