@@ -3,6 +3,7 @@ package authz
 import (
 	"fmt"
 
+	"github.com/tmknom/gates/internal/allowedcaller"
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
@@ -29,7 +30,8 @@ func Grant(c caller.Caller, req request.TokenRequest, allowedOwner AllowedOwner,
 // GrantWithRepositoryPolicies は、リポジトリポリシーを適用するデプロイで、Grant の条件に加えて各対象のリポジトリポリシーの条件（RULE-016）を満たすときだけ TokenGrant を確定する。
 // fetchResults は要求の対象と同じ順に並べる。件数が違えば、判定していない対象が残るか、どの対象の結果かが分からないため拒否する。
 // 要求の対象の順で最初に満たさない対象の位置を返すのは、監査記録がその対象を示すためである（Lambda Design の「Processing Flow」）。
-func GrantWithRepositoryPolicies(c caller.Caller, req request.TokenRequest, allowedOwner AllowedOwner, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, enforcement RepositoryPolicyEnforcement, inst Installation, fetchResults []repositorypolicy.FetchResult) (TokenGrant, error) {
+// claims は、c を確定した JWT の署名検証済みの Claims Set の文字列の Claim の集合で、nil であってはならない。
+func GrantWithRepositoryPolicies(c caller.Caller, claims allowedcaller.StringClaims, req request.TokenRequest, allowedOwner AllowedOwner, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, enforcement RepositoryPolicyEnforcement, inst Installation, fetchResults []repositorypolicy.FetchResult) (TokenGrant, error) {
 	if err := Authorize(c, req, allowedOwner, issuablePermissions, protectedRepositories, enforcement); err != nil {
 		return TokenGrant{}, err
 	}
@@ -43,7 +45,7 @@ func GrantWithRepositoryPolicies(c caller.Caller, req request.TokenRequest, allo
 		return TokenGrant{}, fmt.Errorf("%w: repository policy fetch results count does not match repositories", ErrAuthorizationDenied)
 	}
 	for i, fetchResult := range fetchResults {
-		if err := fetchResult.Authorize(c.RepositoryID(), c.RepositoryName(), req.Permissions()); err != nil {
+		if err := fetchResult.Authorize(claims, req.Permissions()); err != nil {
 			return TokenGrant{}, fmt.Errorf("%w: repositories[%d]: %w", ErrAuthorizationDenied, i, err)
 		}
 	}

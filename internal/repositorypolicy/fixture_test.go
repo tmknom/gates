@@ -1,49 +1,38 @@
 package repositorypolicy
 
 import (
-	"strings"
+	"maps"
 	"testing"
 
-	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
 )
 
 // validDocument は、YAML Formats の書式の例と同じ形の、有効なリポジトリポリシーである。
-const validDocument = `callers:
+const validDocument = `version: v1alpha1
+policy:
   # 共通のビルド基盤
-  - repository_id: "100"
-    repository_name: deploy-tools
+  - claims:
+      repository_id: "100"
+      repository: octo/deploy-tools
+      ref: refs/heads/main
     permissions:
       contents: read
       pull_requests: write
 `
 
-// replaceOnce は、document の old を 1 か所だけ new に置き換える。old がなければ、変えたつもりの条件が変わらないため失敗させる。
-func replaceOnce(t *testing.T, document, old, new string) string {
-	t.Helper()
-	if !strings.Contains(document, old) {
-		t.Fatalf("document does not contain %q", old)
-	}
-	return strings.Replace(document, old, new, 1)
+// stringClaims は、Claim の名前から文字列の値を引く Claims Set の fake である。map にない名前は、Claims Set にない Claim と値が文字列でない Claim を表す。
+type stringClaims map[string]string
+
+func (s stringClaims) StringClaim(name string) (string, bool) {
+	value, ok := s[name]
+	return value, ok
 }
 
-// padded は、document の末尾にコメントの行を足し、ちょうど size バイトの文書にする。
-func padded(t *testing.T, document string, size int) string {
-	t.Helper()
-	padding := size - len(document) - len("#\n")
-	if padding < 0 {
-		t.Fatalf("document of %d bytes does not fit in %d bytes", len(document), size)
-	}
-	return document + "#" + strings.Repeat("x", padding) + "\n"
-}
-
-func mustRepositoryID(t *testing.T, value int64) githubid.RepositoryID {
-	t.Helper()
-	id, err := githubid.NewRepositoryID(value)
-	if err != nil {
-		t.Fatalf("NewRepositoryID(%d) returned error: %v", value, err)
-	}
-	return id
+// matchingClaims は、validDocument の許可 Caller の Claim の条件をすべて満たす Claims Set に、overrides の Claim を上書きした fake を返す。
+func matchingClaims(overrides map[string]string) stringClaims {
+	claims := stringClaims{"repository_id": "100", "repository": "octo/deploy-tools", "ref": "refs/heads/main", "event_name": "push"}
+	maps.Copy(claims, overrides)
+	return claims
 }
 
 func mustNewPermissions(t *testing.T, levels map[string]string) permission.Permissions {

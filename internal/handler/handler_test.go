@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -14,45 +13,13 @@ import (
 
 	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/authz"
-	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
-	"github.com/tmknom/gates/internal/request"
-	"github.com/tmknom/gates/internal/revocation"
 	"github.com/tmknom/gates/internal/signer"
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
-
-// verifierStub は OIDC Verifier のテストダブルである。
-type verifierStub struct {
-	caller    caller.Caller
-	claimsSet claimsset.SignatureVerified
-	err       error
-	panics    bool
-	calls     int
-}
-
-// tokenIssuerStub は Token Issuer のテストダブルである。
-// installation があれば、受け取った Authorization にそれを渡し、拒否すればその error を返す。
-// enforced なら GrantPolicyRead に、そうでなければ Grant に渡す。
-// 成功は照合を経た Token Issuer からしか起きないため、err も panics も持たない stub は、呼ばれないことを確かめる場合にだけ使う。成功は newTokenIssuer の Token Issuer で作る。
-type tokenIssuerStub struct {
-	installation         *authz.Installation
-	enforced             bool
-	policyReadRevocation revocation.Outcome
-	err                  error
-	panics               bool
-	calls                int
-	ctx                  context.Context
-}
-
-// invocation は、Handle の応答と、Handle が書いたログの行である。
-type invocation struct {
-	response map[string]any
-	logs     []map[string]any
-}
 
 //trace:checks AC-ISSUANCE-001 AC-OPS-004 AC-OPS-009
 func TestHandle_IssuesTokenAndWritesOneAuditRecordOfSuccess(t *testing.T) {
@@ -162,17 +129,22 @@ func TestHandle_AuthenticationFailureStopsBeforeAuthorization(t *testing.T) {
 }
 
 // 署名検証の後に認証が失敗すると、Caller は記録せず、署名検証済みの Claims Set を記録する。
+// Claims Set を許可 Caller の Claim の条件と照合する Token Issuer には進まない。
 //
 //trace:checks AC-OPS-009
 func TestHandle_AuthenticationFailureAfterSignatureVerificationWritesClaimsSet(t *testing.T) {
 	verifier := &verifierStub{claimsSet: signatureVerifiedClaimsSet(t), err: fmt.Errorf("%w: sub mismatch", authn.ErrAuthenticationFailure)}
+	tokenIssuer := &tokenIssuerStub{}
 
-	inv := handle(t, verifier, &tokenIssuerStub{}, validPayload(t))
+	inv := handleEnforced(t, verifier, tokenIssuer, validPayload(t))
 
 	record := inv.assertFailed(t, "invalid_id_token")
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "claims_set")...)
 	if want := map[string]any{"head_ref": claimsSetMarker}; !reflect.DeepEqual(record["claims_set"], want) {
 		t.Errorf("claims_set = %v, want %v", record["claims_set"], want)
+	}
+	if tokenIssuer.calls != 0 {
+		t.Errorf("Token Issuer calls = %d, want 0", tokenIssuer.calls)
 	}
 }
 
@@ -411,74 +383,6 @@ func TestNewHandler_ZeroRepositoryPolicyEnforcementPanics(t *testing.T) {
 	_ = NewHandler(&verifierStub{}, &tokenIssuerStub{}, allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), authz.RepositoryPolicyEnforcement{}, slog.New(slog.DiscardHandler))
 }
 
-func (v *verifierStub) Authenticate(context.Context, request.UnverifiedOIDCJWT) (caller.Caller, claimsset.SignatureVerified, error) {
-	v.calls++
-	if v.panics {
-		panicWithSecret()
-	}
-	return v.caller, v.claimsSet, v.err
-}
-
-func (i *tokenIssuerStub) IssueInstallationAccessToken(ctx context.Context, authorization tokenissuer.Authorization) (tokenissuer.ReturnableIssuanceResult, revocation.Outcome, error) {
-	i.calls++
-	i.ctx = ctx
-	if i.installation != nil {
-		if err := i.grant(authorization); err != nil {
-			return tokenissuer.ReturnableIssuanceResult{}, revocation.Outcome{}, err
-		}
-	}
-	if i.panics {
-		panicWithSecret()
-	}
-	return tokenissuer.ReturnableIssuanceResult{}, i.policyReadRevocation, i.err
-}
-
-func (i *tokenIssuerStub) grant(authorization tokenissuer.Authorization) error {
-	if i.enforced {
-		_, err := authorization.GrantPolicyRead(*i.installation)
-		return err
-	}
-	_, err := authorization.Grant(*i.installation)
-	return err
-}
-
-// auditRecord は、ログの行のうち、ただ 1 行の監査記録を返す。
-func (inv invocation) auditRecord(t *testing.T) map[string]any {
-	t.Helper()
-	var records []map[string]any
-	for _, record := range inv.logs {
-		if record["msg"] == "audit record" {
-			records = append(records, record)
-		}
-	}
-	if len(records) != 1 {
-		t.Fatalf("audit records = %v, want exactly one", records)
-	}
-	if records[0]["request_id"] != lambdaRequestID {
-		t.Errorf("audit record request_id = %v, want %q", records[0]["request_id"], lambdaRequestID)
-	}
-	return records[0]
-}
-
-// assertFailed は、失敗応答のエラーコードと相関 ID、監査記録の結果を確かめ、監査記録を返す。
-func (inv invocation) assertFailed(t *testing.T, code string) map[string]any {
-	t.Helper()
-	if inv.response["ok"] != false {
-		t.Errorf("ok = %v, want false", inv.response["ok"])
-	}
-	if got, _ := inv.response["error"].(map[string]any); got["code"] != code {
-		t.Errorf("error = %v, want code %q", inv.response["error"], code)
-	}
-	if inv.response["request_id"] != lambdaRequestID {
-		t.Errorf("request_id = %v, want %q", inv.response["request_id"], lambdaRequestID)
-	}
-	record := inv.auditRecord(t)
-	if record["result"] != code {
-		t.Errorf("audit record result = %v, want %q", record["result"], code)
-	}
-	return record
-}
-
 // secretMarker は、nonzero.Require の panic の値に型名として入る目印である。
 // panic の値が応答、監査記録、ログのどれにも現れないことを、この名前が現れないことで確かめる。
 // forbidigo がテストでも panic を禁じるため、目印を値に入れるのは nonzero.Require の文言に頼る。頼れることは TestPanicWithSecret_ValueContainsMarker が確かめる。
@@ -492,79 +396,7 @@ func panicWithSecret() {
 	nonzero.Require(secretMarker{})
 }
 
-// handle は、発行上限を `contents:read` にし、保護対象のない一覧を持つ Handler で handleWith を呼ぶ。
-func handle(t *testing.T, verifier oidcVerifier, tokenIssuer installationAccessTokenIssuer, payload []byte) invocation {
-	t.Helper()
-	return handleWith(t, mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), verifier, tokenIssuer, payload)
-}
-
-// handleWith は、リポジトリポリシーを適用しない Handler で handleUnder を呼ぶ。
-func handleWith(t *testing.T, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, verifier oidcVerifier, tokenIssuer installationAccessTokenIssuer, payload []byte) invocation {
-	t.Helper()
-	return handleUnder(t, authz.RepositoryPolicyNotEnforced, issuablePermissions, protectedRepositories, verifier, tokenIssuer, payload)
-}
-
-// handleUnder は Handle を呼び、応答とログの行を返す。
-// どのケースでも、資格情報、リポジトリポリシーの内容、panic の値が成功応答の token 以外に現れないことを確かめる。
-func handleUnder(t *testing.T, enforcement authz.RepositoryPolicyEnforcement, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, verifier oidcVerifier, tokenIssuer installationAccessTokenIssuer, payload []byte) invocation {
-	t.Helper()
-	var log bytes.Buffer
-	requestID, err := NewRequestID(lambdaRequestID)
-	if err != nil {
-		t.Fatalf("NewRequestID returned error: %v", err)
-	}
-	h := NewHandler(verifier, tokenIssuer, allowedOwner(t), issuablePermissions, protectedRepositories, enforcement, slog.New(slog.NewJSONHandler(&log, nil)))
-
-	b := h.Handle(t.Context(), requestID, payload)
-
-	decoded := decodeResponse(t, b)
-	withoutToken := map[string]any{}
-	for key, value := range decoded {
-		if key != "token" {
-			withoutToken[key] = value
-		}
-	}
-	for name, output := range map[string]string{"response": string(marshal(t, withoutToken)), "log": log.String()} {
-		for _, marker := range []string{oidcJWTMarker, tokenMarker, "secretMarker", policyReadTokenMarker, repositoryPolicyMarker, allowedCallerNameMarker, allowedCallerIDMarker} {
-			if strings.Contains(output, marker) {
-				t.Errorf("%s contains %q: %s", name, marker, output)
-			}
-		}
-	}
-	// 署名検証済みの Claims Set は監査記録にだけ書き、Caller への応答には出さない
-	if response := string(b); strings.Contains(response, claimsSetMarker) {
-		t.Errorf("response contains the signature-verified claims set: %s", response)
-	}
-	var logs []map[string]any
-	for line := range strings.Lines(log.String()) {
-		var record map[string]any
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
-			t.Fatalf("log line %q is not a JSON object: %v", line, err)
-		}
-		logs = append(logs, record)
-	}
-	return invocation{response: decoded, logs: logs}
-}
-
-// auditKeys は、常に記録する項目と slog のキーに、記録する条件を満たした項目のキーを加える。
-func auditKeys(keys ...string) []string {
-	return append([]string{"time", "level", "msg", "request_id", "result"}, keys...)
-}
-
-func installation(t *testing.T, installationOwnerID int64, suspended bool) *authz.Installation {
-	t.Helper()
-	inst, err := authz.NewInstallation(installationID, installationOwnerID, suspended)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
-	}
-	return &inst
-}
-
 func signatureVerifiedClaimsSet(t *testing.T) claimsset.SignatureVerified {
 	t.Helper()
-	c, err := claimsset.NewSignatureVerified([]byte(`{"head_ref":"` + claimsSetMarker + `"}`))
-	if err != nil {
-		t.Fatalf("NewSignatureVerified returned error: %v", err)
-	}
-	return c
+	return claimsSetOf(t, `{"head_ref":"`+claimsSetMarker+`"}`)
 }

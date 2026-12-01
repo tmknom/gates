@@ -200,7 +200,6 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/allowedcaller$
-            - github.com/tmknom/gates/internal/githubid$
             - github.com/tmknom/gates/internal/permission$
             - github.com/tmknom/gates/internal/strictyaml$
           deny:
@@ -339,8 +338,9 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/actions/issue-token/internal/credential
-        # 署名検証済みの Claims Set は監査記録のためだけの値で、認証、認可、ワークフロー起動属性の判断に使わない（FR-OPS-003）。
-        # 作る OIDC Verifier、運ぶ Lambda Handler、書く監査記録のほかは import できなくし、Authorization が受け取れないようにする
+        # 署名検証済みの Claims Set は、監査記録に書くことと許可 Caller の Claim の条件との照合にだけ使い、認証とワークフロー起動属性の判断に使わない（FR-OPS-003）。
+        # 作る OIDC Verifier、運ぶ Lambda Handler、書く監査記録のほかは import できなくする。
+        # Authorization は import せず、名前から文字列の値を引く操作だけで照合に使う値を受け取り、Claims Set の全体を受け取れないようにする
         claimsset-consumers:
           list-mode: lax
           files:

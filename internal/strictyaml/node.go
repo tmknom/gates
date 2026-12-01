@@ -93,8 +93,8 @@ func readMapping(n Node, path string, c *Conditions) (pairs []keyValue, complete
 	return pairs, complete, true
 }
 
-// readString は、文字列のスカラーの値を返す。引用符のないスカラーは、Core Schema で文字列に解決されるものに限る。
-func readString(n Node, path string, c *Conditions) (string, bool) {
+// ReadString は、文字列のスカラーの値を返す。引用符のないスカラーは、Core Schema で文字列に解決されるものに限る。
+func ReadString(n Node, path string, c *Conditions) (string, bool) {
 	if !accept(n, c) {
 		return "", false
 	}

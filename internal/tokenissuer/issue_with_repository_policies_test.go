@@ -393,7 +393,7 @@ func (g *repositoryPolicyGrantRecorder) GrantWithRepositoryPolicies(installation
 		return authz.TokenGrant{}, g.grantErr
 	}
 	inputs := newGrantInputs(g.t, contentsRead)
-	return authz.GrantWithRepositoryPolicies(inputs.caller, inputs.request, allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced, installation, fetchResults)
+	return authz.GrantWithRepositoryPolicies(inputs.caller, callerClaims, inputs.request, allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced, installation, fetchResults)
 }
 
 func (g *repositoryPolicyGrantRecorder) Grant(authz.Installation) (authz.TokenGrant, error) {
@@ -422,5 +422,16 @@ func policyReadIssuanceWithMarker() map[string]any {
 
 // allowingDocumentOf は、Caller（example-repo）の contents:read を許す、どの対象の文書かを見分けられるリポジトリポリシーの文書である。
 func allowingDocumentOf(repo string) string {
-	return fmt.Sprintf("callers:\n  - repository_id: \"%d\"\n    repository_name: example-repo\n    permissions:\n      contents: read\n# %s %s\n", repositoryIDA, documentMarker, repo)
+	return fmt.Sprintf("version: v1alpha1\npolicy:\n  - claims:\n      repository_id: \"%d\"\n      repository: %s/example-repo\n    permissions:\n      contents: read\n# %s %s\n", repositoryIDA, allowedOwnerName, documentMarker, repo)
+}
+
+// callerClaims は、newGrantInputs の Caller（example-repo）を確定した JWT の Claims Set の fake である。
+var callerClaims = stringClaims{"repository_id": fmt.Sprint(repositoryIDA), "repository": allowedOwnerName + "/example-repo"}
+
+// stringClaims は、Claim の名前から文字列の値を引く Claims Set の fake である。map にない名前は、Claims Set にない Claim と値が文字列でない Claim を表す。
+type stringClaims map[string]string
+
+func (s stringClaims) StringClaim(name string) (string, bool) {
+	value, ok := s[name]
+	return value, ok
 }

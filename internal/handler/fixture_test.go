@@ -1,10 +1,8 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json/v2"
 	"io"
 	"maps"
@@ -12,13 +10,13 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
@@ -44,6 +42,9 @@ const (
 	repositoryPolicyMarker  = "repository-policy-marker"
 	allowedCallerNameMarker = "allowed-caller-marker"
 	allowedCallerIDMarker   = "987654321098"
+	// claimConditionNameMarker と claimConditionValueMarker は、リポジトリポリシーの Claim の条件の名前と値で、JWT の Claims Set にない。応答と監査記録に現れないことを確かめる目印である。
+	claimConditionNameMarker  = "claim_condition_name_marker"
+	claimConditionValueMarker = "claim-condition-value-marker"
 )
 
 // lambdaRequestID は、Lambda の request ID の形をした相関 ID である。
@@ -129,88 +130,14 @@ func newTokenIssuerRecordingIssuance(t *testing.T, protectedRepositories protect
 	return tokenissuer.NewTokenIssuer(signerStub{}, client, allowedOwner(t), protectedRepositories, authz.RepositoryPolicyNotEnforced, func() time.Time { return now }), &issuanceBody
 }
 
-// enforcedGitHub は、リポジトリポリシーを適用するデプロイの Token Issuer が呼ぶ GitHub API の代わりのサーバーの応答である。
-// 発行の経路は、要求の本文が single_file の権限を含めばポリシー読み取りトークンの発行、含まなければ利用者に返すトークンの発行として応答する。
-type enforcedGitHub struct {
-	policyReadIssuance map[string]any
-	issuance           map[string]any
-	// policies は、リポジトリ名を小文字にした値から、Contents API の応答への対応である
-	policies map[string]http.HandlerFunc
-}
-
-// newEnforcedTokenIssuer は、リポジトリポリシーを適用する Token Issuer を作り、利用者に返すトークンの発行 API が受け取った本文の記録を返す。
-// 失効の要求には、どちらのトークンにも 204 で応答する。
-func newEnforcedTokenIssuer(t *testing.T, protectedRepositories protected.Repositories, gitHub enforcedGitHub) (*tokenissuer.TokenIssuer, *atomic.Pointer[[]byte]) {
+// claimsSetOf は、payload の JSON オブジェクトから署名検証済みの Claims Set を作る。
+func claimsSetOf(t *testing.T, payload string) claimsset.SignatureVerified {
 	t.Helper()
-	var issuanceBody atomic.Pointer[[]byte]
-	respondPolicyReadIssuance := respond(t, http.StatusCreated, gitHub.policyReadIssuance)
-	respondIssuance := respond(t, http.StatusCreated, gitHub.issuance)
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /users/"+allowedOwnerName+"/installation", respond(t, http.StatusOK, map[string]any{"id": installationID, "account": map[string]any{"id": allowedOwnerID}, "suspended_at": nil}))
-	mux.HandleFunc("POST /app/installations/12345678/access_tokens", func(w http.ResponseWriter, r *http.Request) {
-		b, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("reading the issuance request body returned error: %v", err)
-		}
-		if bytes.Contains(b, []byte(`"single_file"`)) {
-			respondPolicyReadIssuance(w, r)
-			return
-		}
-		issuanceBody.Store(&b)
-		respondIssuance(w, r)
-	})
-	mux.HandleFunc("GET /repos/"+allowedOwnerName+"/{repo}/contents/gates.yaml", func(w http.ResponseWriter, r *http.Request) {
-		policy, ok := gitHub.policies[strings.ToLower(r.PathValue("repo"))]
-		if !ok {
-			t.Errorf("repository policy of %q was read, but the test has no response for it", r.PathValue("repo"))
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		policy(w, r)
-	})
-	mux.HandleFunc("DELETE /installation/token", respond(t, http.StatusNoContent, nil))
-	client := newGitHubClient(t, mux)
-	return tokenissuer.NewTokenIssuer(signerStub{}, client, allowedOwner(t), protectedRepositories, authz.RepositoryPolicyEnforced, func() time.Time { return now }), &issuanceBody
-}
-
-// recordedPolicyReadIssuance は、ポリシー読み取りトークンの発行応答の形で、実効対象を recordedIssuance と同じにする。
-func recordedPolicyReadIssuance() map[string]any {
-	body := recordedIssuance()
-	body["token"] = policyReadTokenMarker
-	body["permissions"] = map[string]any{"single_file": "read", "metadata": "read"}
-	body["single_file"] = "gates.yaml"
-	body["has_multiple_single_files"] = false
-	body["single_file_paths"] = []any{"gates.yaml"}
-	return body
-}
-
-// repositoryPolicyFile は、Contents API のファイルの応答の形で document を返す。
-func repositoryPolicyFile(t *testing.T, document string) http.HandlerFunc {
-	t.Helper()
-	return respond(t, http.StatusOK, map[string]any{
-		"type":     "file",
-		"encoding": "base64",
-		"size":     len(document),
-		"name":     "gates.yaml",
-		"path":     "gates.yaml",
-		"content":  base64.StdEncoding.EncodeToString([]byte(document)),
-	})
-}
-
-// allowingRepositoryPolicy は、Caller に contents:read までを許すリポジトリポリシーの文書である。
-// 応答とログに内容が出ないことを確かめるため、ほかの許可 Caller とコメントに目印を置く。
-func allowingRepositoryPolicy() string {
-	return "callers:\n" +
-		"  - repository_id: \"1234567890\"\n    repository_name: example-repo\n    permissions:\n      contents: read\n" +
-		"  - repository_id: \"" + allowedCallerIDMarker + "\"\n    repository_name: " + allowedCallerNameMarker + "\n    permissions:\n      contents: read\n" +
-		"# " + repositoryPolicyMarker + "\n"
-}
-
-// denyingRepositoryPolicy は、Caller を許さないリポジトリポリシーの文書である。
-func denyingRepositoryPolicy() string {
-	return "callers:\n" +
-		"  - repository_id: \"" + allowedCallerIDMarker + "\"\n    repository_name: " + allowedCallerNameMarker + "\n    permissions:\n      contents: read\n" +
-		"# " + repositoryPolicyMarker + "\n"
+	c, err := claimsset.NewSignatureVerified([]byte(payload))
+	if err != nil {
+		t.Fatalf("NewSignatureVerified returned error: %v", err)
+	}
+	return c
 }
 
 // newGitHubClient は、mux で応答するサーバーに接続する GitHub Client を作る。
@@ -329,4 +256,13 @@ func assertKeys(t *testing.T, name string, object map[string]any, want ...string
 	if got := slices.Sorted(maps.Keys(object)); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
 		t.Errorf("%s keys = %q, want %q", name, got, want)
 	}
+}
+
+func installation(t *testing.T, installationOwnerID int64, suspended bool) *authz.Installation {
+	t.Helper()
+	inst, err := authz.NewInstallation(installationID, installationOwnerID, suspended)
+	if err != nil {
+		t.Fatalf("NewInstallation returned error: %v", err)
+	}
+	return &inst
 }

@@ -33,7 +33,7 @@ func ReadRepositoryID(n Node, path string, c *Conditions) (githubid.RepositoryID
 
 // ReadRepositoryName は、オーナー名を含まないリポジトリ名を読む。
 func ReadRepositoryName(n Node, path string, c *Conditions) (string, bool) {
-	s, ok := readString(n, path, c)
+	s, ok := ReadString(n, path, c)
 	if !ok {
 		return "", false
 	}

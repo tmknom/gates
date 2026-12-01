@@ -2,6 +2,9 @@ package authz_test
 
 import (
 	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -201,9 +204,9 @@ var policyAllowedPermissions = map[string]string{"contents": "write", "pull_requ
 func TestGrantWithRepositoryPolicies(t *testing.T) {
 	requested := map[string]string{"contents": "write"}
 	req := mustTokenRequest(t, []string{"Example-Org/App", "example-org/lib"}, requested)
-	allowing := repositoryPolicyAllowing(callerRepositoryID, callerRepositoryName, policyAllowedPermissions)
+	allowing := repositoryPolicyAllowing(callerRepositoryID, callerRepository, policyAllowedPermissions)
 
-	grant, err := authz.GrantWithRepositoryPolicies(mustNewCaller(t, allowedOwnerID), req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false), repeatFetchResult(2, allowing))
+	grant, err := authz.GrantWithRepositoryPolicies(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false), repeatFetchResult(2, allowing))
 	if err != nil {
 		t.Fatalf("GrantWithRepositoryPolicies() returned error: %v", err)
 	}
@@ -225,9 +228,9 @@ func TestGrantWithRepositoryPolicies(t *testing.T) {
 //trace:checks AC-AUTHZ-014
 func TestGrantWithRepositoryPolicies_CallerOwnRepository(t *testing.T) {
 	req := mustTokenRequest(t, []string{"Example-Org/" + callerRepositoryName}, contentsRead)
-	allowing := repositoryPolicyAllowing(callerRepositoryID, callerRepositoryName, policyAllowedPermissions)
+	allowing := repositoryPolicyAllowing(callerRepositoryID, callerRepository, policyAllowedPermissions)
 
-	grant, err := authz.GrantWithRepositoryPolicies(mustNewCaller(t, allowedOwnerID), req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false), repeatFetchResult(1, allowing))
+	grant, err := authz.GrantWithRepositoryPolicies(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false), repeatFetchResult(1, allowing))
 	if err != nil {
 		t.Fatalf("GrantWithRepositoryPolicies() returned error: %v", err)
 	}
@@ -238,8 +241,8 @@ func TestGrantWithRepositoryPolicies_CallerOwnRepository(t *testing.T) {
 //
 //trace:checks AC-AUTHZ-014 AC-AUTHZ-015 AC-AUTHZ-016
 func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
-	allowing := repositoryPolicyAllowing(callerRepositoryID, callerRepositoryName, policyAllowedPermissions)
-	notMatching := repositoryPolicyAllowing(9009, "other-tools", policyAllowedPermissions)
+	allowing := repositoryPolicyAllowing(callerRepositoryID, callerRepository, policyAllowedPermissions)
+	notMatching := repositoryPolicyAllowing(9009, "Example-Org/other-tools", policyAllowedPermissions)
 	tests := []struct {
 		name         string
 		repositories []string
@@ -322,7 +325,7 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 			repositories: []string{"Example-Org/app"}, permissions: map[string]string{"issues": "write"},
 			enforcement:  authz.RepositoryPolicyEnforced,
 			fetchResults: []repositorypolicy.FetchResult{allowing},
-			wantReason:   "authorization denied: repositories[0]: permissions are not within the permission limit of the repository policy",
+			wantReason:   "authorization denied: repositories[0]: repository policy has allowed callers matching all claim conditions, but permissions are not within",
 		},
 		{
 			name:         "permission within the permission limit of the policy but outside issuable permissions is denied by issuable permissions",
@@ -393,7 +396,7 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 				want, notWant = authz.ErrAuthorizationDenied, authz.ErrInstallationUnavailable
 			}
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			grant, err := authz.GrantWithRepositoryPolicies(mustNewCaller(t, allowedOwnerID), req, owner, issuablePermissions, protectedRepositories, tt.enforcement, mustNewInstallation(t, allowedOwnerID, tt.suspended), tt.fetchResults)
+			grant, err := authz.GrantWithRepositoryPolicies(mustNewCaller(t, allowedOwnerID), callerClaims, req, owner, issuablePermissions, protectedRepositories, tt.enforcement, mustNewInstallation(t, allowedOwnerID, tt.suspended), tt.fetchResults)
 			if !errors.Is(err, want) {
 				t.Fatalf("GrantWithRepositoryPolicies() error = %v, want %v", err, want)
 			}
@@ -423,13 +426,14 @@ func TestGrantWithRepositoryPolicies_ErrorDoesNotContainValues(t *testing.T) {
 		name        string
 		fetchResult repositorypolicy.FetchResult
 	}{
-		{name: "policy without matching allowed caller does not reveal the policy and the caller", fetchResult: repositoryPolicyAllowing(secretAllowedCallerID, secretAllowedCaller, contentsRead)},
+		{name: "policy without matching allowed caller does not reveal the policy and the claims", fetchResult: repositoryPolicyAllowing(secretAllowedCallerID, "Example-Org/"+secretAllowedCaller, contentsRead)},
 		{name: "invalid policy does not reveal the document", fetchResult: repositorypolicy.Document("callers: " + secretDocumentContents + "\n")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, []string{secretTarget}, contentsRead)
-			_, err := authz.GrantWithRepositoryPolicies(mustNewCallerOf(t, secretCallerID, secretCallerName), req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false), []repositorypolicy.FetchResult{tt.fetchResult})
+			claims := stringClaims{"repository_id": strconv.Itoa(secretCallerID), "repository": "Example-Org/" + secretCallerName}
+			_, err := authz.GrantWithRepositoryPolicies(mustNewCallerOf(t, secretCallerID, secretCallerName), claims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false), []repositorypolicy.FetchResult{tt.fetchResult})
 			if err == nil {
 				t.Fatal("GrantWithRepositoryPolicies() returned no error")
 			}
@@ -440,4 +444,24 @@ func TestGrantWithRepositoryPolicies_ErrorDoesNotContainValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// repositoryPolicyAllowing は、repository_id と repository の Claim の条件だけを持つ許可 Caller を 1 つ持つリポジトリポリシーを取得できた結果を作る。
+// 権限名を並べ替えて書くのは、map の順序によらず同じ文書にするため。
+func repositoryPolicyAllowing(repositoryID int64, repository string, permissions map[string]string) repositorypolicy.FetchResult {
+	var b strings.Builder
+	fmt.Fprintf(&b, "version: v1alpha1\npolicy:\n  - claims:\n      repository_id: \"%d\"\n      repository: %s\n    permissions:\n", repositoryID, repository)
+	for _, name := range slices.Sorted(maps.Keys(permissions)) {
+		fmt.Fprintf(&b, "      %s: %s\n", name, permissions[name])
+	}
+	return repositorypolicy.Document(b.String())
+}
+
+// repeatFetchResult は、n 件の対象のすべてに同じ取得の結果を並べる。
+func repeatFetchResult(n int, result repositorypolicy.FetchResult) []repositorypolicy.FetchResult {
+	results := make([]repositorypolicy.FetchResult, n)
+	for i := range results {
+		results[i] = result
+	}
+	return results
 }
