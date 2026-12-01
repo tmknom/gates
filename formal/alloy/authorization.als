@@ -3,9 +3,10 @@ module gates/authorization
 // GATES authorization model, Current Scope.
 // Source of truth: FR-AUTHZ-001..012, FR-ISSUANCE-002, FR-ISSUANCE-003, FR-ISSUANCE-004,
 // FR-ISSUANCE-005, FR-ISSUANCE-007, FR-OPS-001,
-// RULE-010, RULE-011, RULE-015, RULE-016, INV-002, INV-011, INV-012, INV-015, INV-016,
+// RULE-010, RULE-011, RULE-015, RULE-016, RULE-017, INV-002, INV-011, INV-012, INV-015, INV-016,
 // INV-017, INV-019, INV-020;
-// docs/design/security.md 3.1..3.7; docs/design/domain.md Permission Levels,
+// docs/design/security.md 3.1..3.7; docs/design/oidc-jwt-claims.md GOJ-CLAIM-CONDITION;
+// docs/design/domain.md Permission Levels,
 // Protected Repositories and Repository Policies.
 // This is a finite structural abstraction, NOT the complete GATES implementation.
 // Cryptographic verification, HTTP outcomes, time, revocation, retry and
@@ -21,13 +22,28 @@ sig OwnerName {}
 sig RepositoryName {}
 sig FullName { ownerName: one OwnerName, repositoryName: one RepositoryName }
 // `fullName` is the current name on GitHub. It is a field of one instance, so
-// the protected repositories and the allowed callers can hold an ID with a
-// name other than its current one (a rename) and a name whose current
-// repository has another ID (a re-creation or a mistyped ID). Two repositories
+// the protected repositories can hold an ID with a name other than its
+// current one (a rename) and a name whose current repository has another ID
+// (a re-creation or a mistyped ID). Two repositories
 // can share a full name: one of them stands for a repository deleted and
 // re-created under the same name between two reads.
 // `policy` is the Repository Policy on its default branch when GATES reads it.
-sig Repository { owner: one Owner, fullName: one FullName, policy: one PolicyState }
+// `idValue` is the string the `repository_id` Claim holds for the repository.
+sig Repository { owner: one Owner, fullName: one FullName, policy: one PolicyState, idValue: one ClaimValue }
+
+// The names and string values of the Claims of a signature-verified Claims
+// Set, after JSON and YAML escapes are removed. One atom stands for one string,
+// so two values are equal only when they are the same atom: no pattern, no
+// prefix, no case folding. `repository_id` and `repository` are the two
+// Claims every Claim Condition holds; the other names are left free.
+sig ClaimName {}
+one sig RepositoryIdClaim, RepositoryClaim extends ClaimName {}
+sig ClaimValue {}
+
+// Different Repository IDs are different decimal strings (GOJ-ID-FORMAT).
+fact RepositoryIdValuesAreDistinct {
+  all disj x, y: Repository | x.idValue != y.idValue
+}
 
 // What reading the Repository Policy of a repository yields when the read
 // itself succeeds: no file, an invalid document (not a file, too large, a
@@ -142,10 +158,12 @@ one sig Selected, AllRepositories extends RepositorySelection {}
 abstract sig Answer {}
 one sig Yes, No extends Answer {}
 
-// `repositoryName` is the name paired with the Repository ID in `sub`. GitHub
-// does not guarantee that it equals the current name of `repository`, so the
-// two are left independent.
-sig Caller { owner: one Owner, repository: one Repository, repositoryName: one RepositoryName }
+// `claims` is the signature-verified Claims Set of the JWT that established
+// the Caller: a name maps to at most one string value. A missing Claim and a
+// Claim whose value is not a string have no value. The `repository` Claim is
+// left independent of the current full name on GitHub, which GitHub does not
+// guarantee to match.
+sig Caller { owner: one Owner, repository: one Repository, claims: ClaimName -> lone ClaimValue }
 
 sig Installation {
   installationOwner: one Owner,
@@ -154,12 +172,11 @@ sig Installation {
   installedPermissions: set PermissionEntry
 }
 
-// An Allowed Caller: the Repository ID and the Repository Name of a Caller,
-// and its Permission Limit. Neither needs to match the current state of
+// An Allowed Caller: its Claim Condition, a name mapped to one string value,
+// and its Permission Limit. The values need not match the current state of
 // GitHub, so a mistyped ID or name, a rename, and a re-creation can appear.
 sig AllowedCaller {
-  repository: one Repository,
-  repositoryName: one RepositoryName,
+  claimCondition: ClaimName -> lone ClaimValue,
   permissionLimit: some PermissionEntry
 }
 
@@ -273,8 +290,8 @@ sig ReturnableIssuanceResult { result: one IssuanceResult }
 // are part of the allowed permissions (INV-015, checked when the configuration
 // is read), that invariant together with the allowed permissions check, the
 // issuable permissions check of authorization, one return-time check, one
-// check on the protected repositories, or one check on the Repository Policies
-// and the Policy Read Token.
+// check on the protected repositories, one rule of the Claim Conditions, or
+// one check on the Repository Policies and the Policy Read Token.
 // They are counterfactual verification models, not GATES configurations.
 abstract sig VerificationPolicy {}
 one sig Baseline, WithoutAllowedPermissionCheck, WithoutInclusionAllowedCondition,
@@ -284,9 +301,11 @@ one sig Baseline, WithoutAllowedPermissionCheck, WithoutInclusionAllowedConditio
         WithoutOwnerCheck, WithoutNameCheck,
         WithoutExcessPermissionCheck, WithoutMissingPermissionCheck,
         WithoutCountCheck,
-        WithoutProtectedNameCheck, WithoutAllowedCallerNameCheck,
+        WithoutProtectedNameCheck, WithoutRequiredRepositoryClaim,
         WithoutPermissionLimitCheck, WithoutProtectedIdCheck,
-        WithoutAllowedCallerIdCheck, WithoutRepositoryPolicyCheck,
+        WithoutRequiredRepositoryIdClaim, WithoutConditionConjunction,
+        WithoutMissingClaimRejection, WithoutMatchedLimitsOnly,
+        WithoutRepositoryPolicyCheck,
         WithoutPolicyAllTargets, WithoutPolicyPermissionLimitCheck,
         WithoutEnforcementSwitch, WithoutProtectedCheckWhenEnforced,
         WithoutPolicyRepositoryIdCheck, WithoutPolicyReadPermissionCheck,
@@ -332,42 +351,48 @@ fact IssuablePermissionsInvariant {
     Config.issuablePermissions in allowedPermissions
 }
 
+// The conditions INV-016 and INV-017 share for one Allowed Caller: its Claim
+// Condition holds `repository_id` and `repository`, and its Permission Limit
+// is a non-empty Permissions within the allowed permissions, which need not
+// be within the issuable permissions. Two variants drop one required Claim.
+pred allowedCallerInvariant[a: AllowedCaller] {
+  (ModelConfiguration.policy != WithoutRequiredRepositoryIdClaim) implies
+    RepositoryIdClaim in a.claimCondition.ClaimValue
+  (ModelConfiguration.policy != WithoutRequiredRepositoryClaim) implies
+    RepositoryClaim in a.claimCondition.ClaimValue
+  oneLevelPerName[a.permissionLimit] and a.permissionLimit in allowedPermissions
+}
+
 // INV-016: the protected repositories share no Repository ID and no
-// Repository Name, and neither do the allowed callers of one protected
-// repository. A Permission Limit is a non-empty Permissions within the
-// allowed permissions, and need not be within the issuable permissions.
-// Allowed callers of different protected repositories may share an ID with
-// different names: that combination is not excluded.
+// Repository Name. The allowed callers of one protected repository share no
+// identical Claim Condition; they may hold the same `repository_id` with
+// other conditions.
 // trace:formalizes INV-016
 fact ProtectedRepositoriesInvariant {
   all disj x, y: Config.protectedRepositories |
     x.repository != y.repository and x.repositoryName != y.repositoryName
   all p: Config.protectedRepositories | all disj x, y: p.allowedCallers |
-    x.repository != y.repository and x.repositoryName != y.repositoryName
-  all a: Config.protectedRepositories.allowedCallers |
-    oneLevelPerName[a.permissionLimit] and a.permissionLimit in allowedPermissions
+    x.claimCondition != y.claimCondition
+  all a: Config.protectedRepositories.allowedCallers | allowedCallerInvariant[a]
 }
 
-// INV-017: the allowed callers of a Repository Policy share no Repository ID
-// and no Repository Name, and each Permission Limit is a non-empty Permissions
-// within the allowed permissions, as for INV-016. A document breaking this is
-// not a ValidPolicy but an InvalidPolicy. A ValidPolicy can have no allowed
-// callers. An Allowed Caller atom can appear in both a Repository Policy and
-// the protected repositories.
+// INV-017: the allowed callers of a Repository Policy share no identical Claim
+// Condition and meet `allowedCallerInvariant`, as for INV-016. A document
+// breaking this is not a ValidPolicy but an InvalidPolicy. A ValidPolicy can
+// have no allowed callers. An Allowed Caller atom can appear in both a
+// Repository Policy and the protected repositories.
 // trace:formalizes INV-017
 fact RepositoryPoliciesInvariant {
   all p: ValidPolicy | all disj x, y: p.allowedCallers |
-    x.repository != y.repository and x.repositoryName != y.repositoryName
-  all a: ValidPolicy.allowedCallers |
-    oneLevelPerName[a.permissionLimit] and a.permissionLimit in allowedPermissions
+    x.claimCondition != y.claimCondition
+  all a: ValidPolicy.allowedCallers | allowedCallerInvariant[a]
 }
 
 // Identity consistency comes from successful OIDC verification; it is not
-// checked again by authorization. The caller's repository is an ACL key for
-// the protected repositories and, under Repository Policy Enforcement, for
-// every target.
+// checked again by authorization. The `repository_id` Claim of the Claims Set
+// is the Caller's Repository ID (GOJ-ID-MATCH).
 fact VerifiedCallerRepository {
-  all c: Caller | c.repository.owner = c.owner
+  all c: Caller | c.repository.owner = c.owner and c.claims[RepositoryIdClaim] = c.repository.idValue
 }
 
 // The installation is derived from the fixed GitHub App and the allowed owner,
@@ -385,27 +410,54 @@ fun targetedProtectedRepositories[r: TokenRequest]: set ProtectedRepository {
   { p: Config.protectedRepositories | p.repositoryName in r.repositories.repositoryName }
 }
 
-// A Caller is an Allowed Caller when both its Repository ID and its Repository
-// Name equal those of the Allowed Caller. The protected repositories and the
-// Repository Policies share this condition.
+// RULE-017: a Caller is an Allowed Caller when its Claims Set holds every pair
+// of the Claim Condition: a missing Claim and a Claim without a string value
+// meet no pair. The protected repositories and the Repository Policies share
+// this condition. Two variants match when some pair holds, or when every pair
+// holds or its Claim is missing.
+// trace:formalizes RULE-017 GOJ-CLAIM-CONDITION
 pred isAllowedCaller[c: Caller, a: AllowedCaller] {
-  (ModelConfiguration.policy != WithoutAllowedCallerIdCheck) implies
-    a.repository = c.repository
-  (ModelConfiguration.policy != WithoutAllowedCallerNameCheck) implies
-    a.repositoryName = c.repositoryName
+  (ModelConfiguration.policy = WithoutConditionConjunction) =>
+    some a.claimCondition & c.claims
+  else (ModelConfiguration.policy = WithoutMissingClaimRejection) =>
+    (all n: a.claimCondition.ClaimValue | no c.claims[n] or c.claims[n] = a.claimCondition[n])
+  else a.claimCondition in c.claims
+}
+
+fun matchedAllowedCallers[c: Caller, s: set AllowedCaller]: set AllowedCaller {
+  { a: s | isAllowedCaller[c, a] }
+}
+
+// The Permission Limits a request is judged against: the union of those of
+// the matched Allowed Callers. A variant takes every Allowed Caller of the set
+// once one matches.
+fun matchedPermissionLimits[c: Caller, s: set AllowedCaller]: set PermissionEntry {
+  (ModelConfiguration.policy = WithoutMatchedLimitsOnly and some matchedAllowedCallers[c, s])
+    => s.permissionLimit
+    else matchedAllowedCallers[c, s].permissionLimit
+}
+
+// RULE-017: a set of Allowed Callers allows the request when the Caller
+// matches one of them and every requested entry is included, by Level
+// Inclusion, in the union of the Permission Limits of those it matches.
+// trace:formalizes RULE-017
+pred allowedCallersAuthorize[c: Caller, r: TokenRequest, s: set AllowedCaller] {
+  some matchedAllowedCallers[c, s]
+  r.permissions in levelInclusion[matchedPermissionLimits[c, s]]
 }
 
 // RULE-015: every targeted protected repository has an Allowed Caller that the
-// Caller is, and whose Permission Limit includes every requested entry by
-// Level Inclusion. A protected repository without Allowed Callers fails for
-// every Caller; a request targeting none is not restricted.
+// Caller matches, and the union of the Permission Limits of the matched ones
+// includes every requested entry by Level Inclusion. A protected repository
+// without Allowed Callers fails for every Caller; a request targeting none is
+// not restricted.
 // trace:formalizes RULE-015 FR-AUTHZ-009 FR-AUTHZ-010
 pred protectedRepositoriesAuthorized[c: Caller, r: TokenRequest] {
   (ModelConfiguration.policy != WithoutProtectedNameCheck) implies
-    (all p: targetedProtectedRepositories[r] | some a: p.allowedCallers |
-      isAllowedCaller[c, a] and
+    (all p: targetedProtectedRepositories[r] |
+      some matchedAllowedCallers[c, p.allowedCallers] and
       ((ModelConfiguration.policy != WithoutPermissionLimitCheck) implies
-        r.permissions in levelInclusion[a.permissionLimit]))
+        r.permissions in levelInclusion[matchedPermissionLimits[c, p.allowedCallers]]))
 }
 
 // RULE-010 and RULE-011: the owner, the allowed permissions, the issuable
@@ -439,10 +491,10 @@ pred grantable[c: Caller, r: TokenRequest, i: Installation] {
 // InvalidPolicy and a ValidPolicy without allowed callers all fail, because
 // only a ValidPolicy has allowed callers.
 pred targetAllowedByPolicy[c: Caller, r: TokenRequest, t: VerifiedPolicyReadToken, n: FullName] {
-  some f: fetchesOf[t, n], a: f.readRepository.policy.allowedCallers |
-    isAllowedCaller[c, a] and
+  some f: fetchesOf[t, n] |
+    some matchedAllowedCallers[c, f.readRepository.policy.allowedCallers] and
     ((ModelConfiguration.policy != WithoutPolicyPermissionLimitCheck) implies
-      r.permissions in levelInclusion[a.permissionLimit])
+      r.permissions in levelInclusion[matchedPermissionLimits[c, f.readRepository.policy.allowedCallers]])
 }
 
 // RULE-016: every requested name, protected or not and the Caller's own
@@ -725,29 +777,38 @@ assert ReturnedResultsHaveValidTokenAndExpiry {
     t.result.nonemptyToken = Yes and t.result.futureExpiry = Yes
 }
 
+// The Caller holds the `repository_id` and `repository` values of the Claim
+// Condition: it comes from the repository the `repository_id` names, and its
+// `repository` Claim is the full name written there.
+pred matchesRequiredClaims[c: Caller, a: AllowedCaller] {
+  a.claimCondition[RepositoryIdClaim] = c.repository.idValue
+  some a.claimCondition[RepositoryClaim]
+  a.claimCondition[RepositoryClaim] = c.claims[RepositoryClaim]
+}
+
 // A returned token for a repository whose ID is a protected repository's ID
-// goes only to a Caller matching both the ID and the name of an Allowed Caller
-// of that protected repository. A Caller matching only one of them, of every
-// Allowed Caller, receives none.
+// goes only to a Caller matching an Allowed Caller of that protected
+// repository, and every Allowed Caller it matches names the Caller's
+// repository by `repository_id` and its `repository` Claim.
 pred protectedTokensOnlyToAllowedCallers {
   all t: ReturnableIssuanceResult, p: Config.protectedRepositories |
     p.repository in t.result.effectiveRepositories.repository implies
-      (some a: p.allowedCallers |
-        a.repository = t.result.call.grant.caller.repository and
-        a.repositoryName = t.result.call.grant.caller.repositoryName)
+      (some matchedAllowedCallers[t.result.call.grant.caller, p.allowedCallers] and
+       all a: matchedAllowedCallers[t.result.call.grant.caller, p.allowedCallers] |
+         matchesRequiredClaims[t.result.call.grant.caller, a])
 }
-assert ProtectedTokenNeedsIdAndNameOfAllowedCaller {
+assert ProtectedTokenOnlyToAllowedCallerRepository {
   baseline implies protectedTokensOnlyToAllowedCallers
 }
-// The returned permissions for a protected repository are those the
-// Permission Limit of that Allowed Caller includes, and the implied ones.
+// The returned permissions for a protected repository are those the union of
+// the Permission Limits of the matched Allowed Callers includes, and the
+// implied ones. Unmatched Allowed Callers add nothing.
 pred protectedTokensWithinPermissionLimit {
   all t: ReturnableIssuanceResult, p: Config.protectedRepositories |
     p.repository in t.result.effectiveRepositories.repository implies
-      (some a: p.allowedCallers |
-        a.repository = t.result.call.grant.caller.repository and
-        a.repositoryName = t.result.call.grant.caller.repositoryName and
-        t.result.effectivePermissions in (levelInclusion[a.permissionLimit] + impliedPermissions))
+      t.result.effectivePermissions in
+        (levelInclusion[matchedAllowedCallers[t.result.call.grant.caller, p.allowedCallers].permissionLimit] +
+         impliedPermissions)
 }
 assert ProtectedTokenWithinPermissionLimit {
   baseline implies protectedTokensWithinPermissionLimit
@@ -835,28 +896,76 @@ assert EveryTargetAllowedByPolicy {
 }
 
 // The granted Permissions lie within the allowed permissions, the issuable
-// permissions, and the Permission Limit of an allowed caller the Caller
-// matches in the Repository Policy of every requested name.
+// permissions, and the union of the Permission Limits of the allowed callers
+// the Caller matches in the Repository Policy of every requested name.
 pred grantsWithinEveryPolicyLimit {
   all g: TokenGrant |
     g.permissions in (allowedPermissions & levelInclusion[Config.issuablePermissions]) and
     (enforced implies (all n: g.repositories |
-      some f: fetchesOf[g.policyToken, n], a: f.readRepository.policy.allowedCallers |
-        isAllowedCaller[g.caller, a] and g.permissions in levelInclusion[a.permissionLimit]))
+      some f: fetchesOf[g.policyToken, n] |
+        some matchedAllowedCallers[g.caller, f.readRepository.policy.allowedCallers] and
+        g.permissions in
+          levelInclusion[matchedAllowedCallers[g.caller, f.readRepository.policy.allowedCallers].permissionLimit]))
 }
 assert GrantWithinEveryPermissionLimit {
   baseline implies grantsWithinEveryPolicyLimit
 }
 
-// A Caller matching only the Repository ID or only the Repository Name of
-// every allowed caller of a Repository Policy gets no grant for that name.
-pred policyGrantsNeedIdAndName {
+// With enforcement, a grant goes only to a Caller matching an allowed caller
+// of the Repository Policy of every requested name, and every allowed caller
+// it matches there names the Caller's repository by `repository_id` and its
+// `repository` Claim.
+pred policyGrantsNeedRequiredClaims {
   enforced implies (all g: TokenGrant, n: g.repositories |
-    some f: fetchesOf[g.policyToken, n], a: f.readRepository.policy.allowedCallers |
-      a.repository = g.caller.repository and a.repositoryName = g.caller.repositoryName)
+    some f: fetchesOf[g.policyToken, n] |
+      some matchedAllowedCallers[g.caller, f.readRepository.policy.allowedCallers] and
+      all a: matchedAllowedCallers[g.caller, f.readRepository.policy.allowedCallers] |
+        matchesRequiredClaims[g.caller, a])
 }
-assert PolicyAllowedCallerNeedsIdAndName {
-  baseline implies policyGrantsNeedIdAndName
+assert PolicyGrantOnlyToAllowedCallerRepository {
+  baseline implies policyGrantsNeedRequiredClaims
+}
+
+// Adding a pair to the Claim Condition of an Allowed Caller never widens what
+// the set allows: a request allowed after `a` is replaced by `b`, whose
+// condition holds that of `a` and whose Permission Limit is the same, is
+// allowed before. Checked on the sets of the protected repositories and of
+// the valid Repository Policies.
+pred conditionAddedTo[a, b: AllowedCaller] {
+  a.claimCondition in b.claimCondition
+  a.permissionLimit = b.permissionLimit
+}
+pred addingConditionNeverWidens[s: set AllowedCaller] {
+  all c: Caller, r: TokenRequest, a: s, b: AllowedCaller |
+    (conditionAddedTo[a, b] and allowedCallersAuthorize[c, r, s - a + b]) implies
+      allowedCallersAuthorize[c, r, s]
+}
+assert AddingClaimConditionNeverWidensProtected {
+  baseline implies (all p: Config.protectedRepositories | addingConditionNeverWidens[p.allowedCallers])
+}
+assert AddingClaimConditionNeverWidensPolicy {
+  baseline implies (all v: ValidPolicy | addingConditionNeverWidens[v.allowedCallers])
+}
+
+// A Claim Condition naming a Claim the Claims Set lacks, or holds without a
+// string value, matches no Caller.
+pred missingClaimMatchesNothing {
+  all c: Caller, a: AllowedCaller |
+    (some a.claimCondition.ClaimValue - c.claims.ClaimValue) implies not isAllowedCaller[c, a]
+}
+assert MissingClaimNeverMatches {
+  baseline implies missingClaimMatchesNothing
+}
+
+// The Permission Limits of the Allowed Callers the Caller does not match do
+// not change the decision: a set allows what its matched part allows.
+pred unmatchedLimitsAddNothing {
+  all c: Caller, r: TokenRequest, p: ProtectedRepository |
+    allowedCallersAuthorize[c, r, p.allowedCallers] iff
+      allowedCallersAuthorize[c, r, matchedAllowedCallers[c, p.allowedCallers]]
+}
+assert UnmatchedAllowedCallersAddNothing {
+  baseline implies unmatchedLimitsAddNothing
 }
 
 // FR-AUTHZ-012: every effective repository of a returned token is a
@@ -878,25 +987,24 @@ pred returnedRepositoriesAllowedByOwnPolicy {
   enforced implies (all t: ReturnableIssuanceResult |
     (all f: t.result.call.grant.policyToken.~token | fetchReadsTokenRepository[f]) implies
       (all x: t.result.effectiveRepositories.repository |
-        some a: x.policy.allowedCallers |
-          isAllowedCaller[t.result.call.grant.caller, a] and
-          t.result.call.grant.request.permissions in levelInclusion[a.permissionLimit]))
+        allowedCallersAuthorize[t.result.call.grant.caller, t.result.call.grant.request, x.policy.allowedCallers]))
 }
 assert ReturnedRepositoriesAllowedByOwnPolicy {
   baseline implies returnedRepositoriesAllowedByOwnPolicy
 }
 
 // Unless a name changed its repository during the read, the returned
-// permissions for each effective repository are those the Permission Limit of
-// an Allowed Caller in its own Repository Policy includes, and the implied
-// ones.
+// permissions for each effective repository are those the union of the
+// Permission Limits of the matched Allowed Callers in its own Repository
+// Policy includes, and the implied ones.
 pred policyTokensWithinPermissionLimit {
   enforced implies (all t: ReturnableIssuanceResult |
     (all f: t.result.call.grant.policyToken.~token | fetchReadsTokenRepository[f]) implies
       (all x: t.result.effectiveRepositories.repository |
-        some a: x.policy.allowedCallers |
-          isAllowedCaller[t.result.call.grant.caller, a] and
-          t.result.effectivePermissions in (levelInclusion[a.permissionLimit] + impliedPermissions)))
+        some matchedAllowedCallers[t.result.call.grant.caller, x.policy.allowedCallers] and
+        t.result.effectivePermissions in
+          (levelInclusion[matchedAllowedCallers[t.result.call.grant.caller, x.policy.allowedCallers].permissionLimit] +
+           impliedPermissions)))
 }
 assert PolicyTokenWithinPermissionLimit {
   baseline implies policyTokensWithinPermissionLimit
@@ -979,15 +1087,33 @@ assert WithoutMissingPermissionCheckPreservesRequestedPermissions {
     (all t: ReturnableIssuanceResult |
       t.result.call.grant.request.permissions in t.result.effectivePermissions)
 }
-// Without the name check of Allowed Callers, the repository that a mistyped
-// ID points to receives a protected token under another name.
-assert WithoutAllowedCallerNameCheckPreservesAllowedCallers {
-  ModelConfiguration.policy = WithoutAllowedCallerNameCheck implies protectedTokensOnlyToAllowedCallers
+// Without the required `repository` Claim, a Caller whose `repository` Claim
+// is not the full name written for its repository receives a protected token.
+assert WithoutRequiredRepositoryClaimPreservesAllowedCallers {
+  ModelConfiguration.policy = WithoutRequiredRepositoryClaim implies protectedTokensOnlyToAllowedCallers
 }
-// Without the ID check of Allowed Callers, a Caller whose repository only has
-// the name of an Allowed Caller receives a protected token.
-assert WithoutAllowedCallerIdCheckPreservesAllowedCallers {
-  ModelConfiguration.policy = WithoutAllowedCallerIdCheck implies protectedTokensOnlyToAllowedCallers
+// Without the required `repository_id` Claim, a Caller of another repository
+// meeting the other pairs receives a protected token.
+assert WithoutRequiredRepositoryIdClaimPreservesAllowedCallers {
+  ModelConfiguration.policy = WithoutRequiredRepositoryIdClaim implies protectedTokensOnlyToAllowedCallers
+}
+// Matching on one pair instead of every pair lets an added pair widen what is
+// allowed.
+assert WithoutConditionConjunctionNeverWidens {
+  ModelConfiguration.policy = WithoutConditionConjunction implies
+    (all p: Config.protectedRepositories | addingConditionNeverWidens[p.allowedCallers])
+}
+// Treating a missing Claim as met lets a condition on that Claim match.
+assert WithoutMissingClaimRejectionMatchesNothing {
+  ModelConfiguration.policy = WithoutMissingClaimRejection implies missingClaimMatchesNothing
+}
+// Taking the Permission Limits of unmatched Allowed Callers returns a token
+// beyond those of the matched ones.
+assert WithoutMatchedLimitsOnlyKeepsLimit {
+  ModelConfiguration.policy = WithoutMatchedLimitsOnly implies protectedTokensWithinPermissionLimit
+}
+assert WithoutMatchedLimitsOnlyAddsNothing {
+  ModelConfiguration.policy = WithoutMatchedLimitsOnly implies unmatchedLimitsAddNothing
 }
 // Without the name check before issuance, a Caller that is no Allowed Caller
 // receives a token for a protected repository whose ID and name match the list.
@@ -1050,13 +1176,14 @@ assert WithoutPolicyPermissionLimitCheckKeepsLimit {
 assert WithoutPolicyPermissionLimitCheckKeepsReturnedLimit {
   ModelConfiguration.policy = WithoutPolicyPermissionLimitCheck implies policyTokensWithinPermissionLimit
 }
-// Dropping either half of the shared Allowed Caller condition lets a Caller
-// matching only the other half be granted under a Repository Policy.
-assert WithoutAllowedCallerNameCheckNeedsIdAndName {
-  ModelConfiguration.policy = WithoutAllowedCallerNameCheck implies policyGrantsNeedIdAndName
+// Dropping either required Claim of the shared Allowed Caller invariant lets
+// a Caller that the other pairs alone match be granted under a Repository
+// Policy.
+assert WithoutRequiredRepositoryClaimNeedsRequiredClaims {
+  ModelConfiguration.policy = WithoutRequiredRepositoryClaim implies policyGrantsNeedRequiredClaims
 }
-assert WithoutAllowedCallerIdCheckNeedsIdAndName {
-  ModelConfiguration.policy = WithoutAllowedCallerIdCheck implies policyGrantsNeedIdAndName
+assert WithoutRequiredRepositoryIdClaimNeedsRequiredClaims {
+  ModelConfiguration.policy = WithoutRequiredRepositoryIdClaim implies policyGrantsNeedRequiredClaims
 }
 // Without the Repository ID check against the Policy Read Token, a token for
 // a repository re-created after the read is returned under the Repository
@@ -1269,7 +1396,7 @@ pred UnlistedRepositoryTokenToAnyCaller {
     githubResultRespectsInstallation[t.result] and
     (no t.result.effectiveRepositories.repository & Config.protectedRepositories.repository) and
     no a: Config.protectedRepositories.allowedCallers |
-      a.repository = t.result.call.grant.caller.repository
+      isAllowedCaller[t.result.call.grant.caller, a]
 }
 
 // A renamed protected repository requested by its new name passes the checks
@@ -1298,15 +1425,53 @@ pred MixedTargetsReturnedToAllowedCaller {
     x not in Config.protectedRepositories.repository
 }
 
-// INV-016 allows Allowed Callers of different protected repositories to share
-// an ID with different names. A token is still returned for one of them.
-pred SharedAllowedCallerIdWithDifferentNames {
+// An Allowed Caller with a Claim Condition beyond the two required Claims
+// matches the Caller, which receives a token for its protected repository.
+pred ClaimConditionMatchedProtectedToken {
   baseline
-  some disj p, q: Config.protectedRepositories, a: p.allowedCallers, b: q.allowedCallers,
-       t: ReturnableIssuanceResult |
-    a.repository = b.repository and a.repositoryName != b.repositoryName and
+  some t: ReturnableIssuanceResult, p: Config.protectedRepositories,
+       a: matchedAllowedCallers[t.result.call.grant.caller, p.allowedCallers] |
     githubResultRespectsInstallation[t.result] and
-    p.repository in t.result.effectiveRepositories.repository
+    p.repository in t.result.effectiveRepositories.repository and
+    some a.claimCondition.ClaimValue - RepositoryIdClaim - RepositoryClaim
+}
+
+// Two Allowed Callers of one protected repository with the same
+// `repository_id` and different Claim Conditions both match the Caller, and a
+// request that neither Permission Limit includes alone is returned under
+// their union.
+pred UnionOfAllowedCallersReturned {
+  baseline
+  some t: ReturnableIssuanceResult, p: Config.protectedRepositories,
+       disj a, b: matchedAllowedCallers[t.result.call.grant.caller, p.allowedCallers] |
+    githubResultRespectsInstallation[t.result] and
+    p.repository in t.result.effectiveRepositories.repository and
+    t.result.call.grant.permissions not in levelInclusion[a.permissionLimit] and
+    t.result.call.grant.permissions not in levelInclusion[b.permissionLimit]
+}
+
+// The same under a Repository Policy with enforcement.
+pred PolicyUnionOfAllowedCallersReturned {
+  baseline
+  enforced
+  some t: ReturnableIssuanceResult, x: t.result.effectiveRepositories.repository,
+       disj a, b: matchedAllowedCallers[t.result.call.grant.caller, x.policy.allowedCallers] |
+    githubResultRespectsInstallation[t.result] and
+    (all f: t.result.call.grant.policyToken.~token | fetchReadsTokenRepository[f]) and
+    t.result.call.grant.permissions not in levelInclusion[a.permissionLimit] and
+    t.result.call.grant.permissions not in levelInclusion[b.permissionLimit]
+}
+
+// A Caller from the repository of an Allowed Caller, meeting both required
+// Claims but not another pair, is denied for the protected repository.
+pred UnmetClaimConditionDenied {
+  baseline
+  some c: Caller, r: TokenRequest, p: targetedProtectedRepositories[r], a: p.allowedCallers |
+    matchesRequiredClaims[c, a] and
+    not isAllowedCaller[c, a] and
+    no matchedAllowedCallers[c, p.allowedCallers] and
+    not protectedRepositoriesAuthorized[c, r] and
+    no g: TokenGrant | g.caller = c and g.request = r
 }
 
 // With enforcement, a token is returned for a repository whose Repository
@@ -1378,164 +1543,186 @@ pred NotEnforcedTokenWithoutPolicy {
 // PermissionName is 5 and PermissionEntry is 10, so that every pair of the five
 // names and two levels exists. Besides the fixed Metadata and SingleFile, three
 // names can mix listed and unlisted ones.
-check NoForeignOwnerGrant for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check NoOtherInstallationGrant for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check OnlyAllowedPermissionsGranted for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check NoForeignOwnerGrant for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check NoOtherInstallationGrant for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check OnlyAllowedPermissionsGranted for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-008 RULE-010
-check OnlyIssuablePermissionsGranted for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check AllOrNothingGrant for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check AllIssueCallsExplicit for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check NoOverbroadTokenReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check NoNarrowedTokenReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check UnrequestedAllowedPermissionsNotReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check OnlyIssuablePermissionsGranted for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check AllOrNothingGrant for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check AllIssueCallsExplicit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check NoOverbroadTokenReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check NoNarrowedTokenReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check UnrequestedAllowedPermissionsNotReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-008 RULE-010
-check NoTokenBeyondIssuablePermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check NoTokenBeyondIssuablePermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-008 INV-011
-check ReturnedLevelsEqualRequestedLevels for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check ReturnedLevelsEqualRequestedLevels for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-006 FR-AUTHZ-008 RULE-010
-check IssuableWriteAdmitsNoReadOutsideAllowedPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check OnlyRepositoryPermissionsReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check ExactNamesReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check NoDuplicateEffectiveRepositoriesReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check ReturnedReposOwnedByAllowedOwner for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check CoverageHoldsWhenGitHubEnforces for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check RequestedPermissionsHeldWhenGitHubEnforces for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check ReturnedResultsHaveValidTokenAndExpiry for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-// trace:checks FR-AUTHZ-009 FR-AUTHZ-010 RULE-015 INV-012
-check ProtectedTokenNeedsIdAndNameOfAllowedCaller for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-// trace:checks FR-AUTHZ-009 FR-AUTHZ-010 RULE-015 INV-012
-check ProtectedTokenWithinPermissionLimit for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check IssuableWriteAdmitsNoReadOutsideAllowedPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check OnlyRepositoryPermissionsReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check ExactNamesReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check NoDuplicateEffectiveRepositoriesReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check ReturnedReposOwnedByAllowedOwner for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check CoverageHoldsWhenGitHubEnforces for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check RequestedPermissionsHeldWhenGitHubEnforces for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check ReturnedResultsHaveValidTokenAndExpiry for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-009 FR-AUTHZ-010 RULE-015 RULE-017 INV-012 INV-016
+check ProtectedTokenOnlyToAllowedCallerRepository for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-009 FR-AUTHZ-010 RULE-015 RULE-017 INV-012
+check ProtectedTokenWithinPermissionLimit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-010 INV-012
-check NoProtectedNameWithOtherIdReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check NoProtectedNameWithOtherIdReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-009 RULE-015 INV-012
-check ProtectedRepositoriesAddNothingWhenNotTargeted for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check ProtectedRepositoriesAddNothingWhenNotTargeted for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-009 INV-016
-check ProtectedRepositoriesKeepPermissionBoundary for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check ProtectedRepositoriesKeepPermissionBoundary for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-011 RULE-016 INV-011
-check RepositoryPoliciesOnlyAddConditions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check RepositoryPoliciesOnlyAddConditions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-011 FR-OPS-001 INV-011
-check NotEnforcedIgnoresRepositoryPolicies for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check NotEnforcedIgnoresRepositoryPolicies for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-011 RULE-016 INV-017
-check DefaultDenyWithoutValidPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check DefaultDenyWithoutValidPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-009 FR-AUTHZ-011 RULE-015 RULE-016
-check ProtectedRepositoriesNeedListAndPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check ProtectedRepositoriesNeedListAndPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-011 FR-AUTHZ-004 RULE-016
-check EveryTargetAllowedByPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-// trace:checks FR-AUTHZ-008 FR-AUTHZ-011 RULE-016 INV-011
-check GrantWithinEveryPermissionLimit for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-// trace:checks FR-AUTHZ-011 RULE-016
-check PolicyAllowedCallerNeedsIdAndName for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check EveryTargetAllowedByPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-008 FR-AUTHZ-011 RULE-016 RULE-017 INV-011
+check GrantWithinEveryPermissionLimit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-011 RULE-016 RULE-017 INV-017
+check PolicyGrantOnlyToAllowedCallerRepository for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-009 RULE-015 RULE-017 INV-016
+check AddingClaimConditionNeverWidensProtected for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-011 RULE-016 RULE-017 INV-017
+check AddingClaimConditionNeverWidensPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-009 FR-AUTHZ-011 RULE-017
+check MissingClaimNeverMatches for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-009 FR-AUTHZ-011 RULE-017
+check UnmatchedAllowedCallersAddNothing for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-012 INV-012
-check ReturnedRepositoriesArePolicyRepositories for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check ReturnedRepositoriesArePolicyRepositories for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-011 FR-AUTHZ-012 RULE-016 INV-012
-check ReturnedRepositoriesAllowedByOwnPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-// trace:checks FR-AUTHZ-011 FR-ISSUANCE-004 RULE-016 INV-012
-check PolicyTokenWithinPermissionLimit for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check ReturnedRepositoriesAllowedByOwnPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+// trace:checks FR-AUTHZ-011 FR-ISSUANCE-004 RULE-016 RULE-017 INV-012
+check PolicyTokenWithinPermissionLimit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-ISSUANCE-004 FR-ISSUANCE-007 INV-019
-check PolicyReadTokenOnlyReadsThePolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check PolicyReadTokenOnlyReadsThePolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-ISSUANCE-002 FR-ISSUANCE-007 INV-020
-check PolicyReadGrantMeetsOtherConditions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check PolicyReadGrantMeetsOtherConditions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 
 // These checks remove one of the two guards that keep returned tokens within
 // the allowed permissions, or INV-015 that is not one of them. No
 // counterexample is expected: a guard still holds.
-check WithoutAllowedPermissionCheckKeepsAllowedPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check WithoutInclusionAllowedConditionKeepsAllowedPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check WithoutIssuableSubsetInvariantKeepsAllowedPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
-check WithoutAllowedPermissionCheckAndIssuableSubsetInvariantKeepsAllowedPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check WithoutAllowedPermissionCheckKeepsAllowedPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check WithoutInclusionAllowedConditionKeepsAllowedPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check WithoutIssuableSubsetInvariantKeepsAllowedPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
+check WithoutAllowedPermissionCheckAndIssuableSubsetInvariantKeepsAllowedPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 // trace:checks FR-AUTHZ-011
-check WithoutEnforcementSwitchDeniesWithoutPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 0
+check WithoutEnforcementSwitchDeniesWithoutPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 0
 
 // These checks use a different verification policy from the baseline.
 // A counterexample is expected: it shows that the removed check matters.
-check WithoutBothAllowedPermissionGuardsPreservesAllowedPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-check WithoutIssuablePermissionCheckPreservesIssuablePermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-check WithoutOwnerCheckPreservesOwnerBoundary for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-check WithoutNameCheckPreservesExactNames for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-check WithoutExcessPermissionCheckPreservesPermissionBoundary for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-check WithoutMissingPermissionCheckPreservesRequestedPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-check WithoutCountCheckPreservesUniqueEffectiveRepositories for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-// trace:checks FR-AUTHZ-009 RULE-015
-check WithoutAllowedCallerNameCheckPreservesAllowedCallers for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-// trace:checks FR-AUTHZ-009 RULE-015
-check WithoutAllowedCallerIdCheckPreservesAllowedCallers for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutBothAllowedPermissionGuardsPreservesAllowedPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+check WithoutIssuablePermissionCheckPreservesIssuablePermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+check WithoutOwnerCheckPreservesOwnerBoundary for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+check WithoutNameCheckPreservesExactNames for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+check WithoutExcessPermissionCheckPreservesPermissionBoundary for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+check WithoutMissingPermissionCheckPreservesRequestedPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+check WithoutCountCheckPreservesUniqueEffectiveRepositories for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-015 INV-016
+check WithoutRequiredRepositoryClaimPreservesAllowedCallers for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-015 INV-016
+check WithoutRequiredRepositoryIdClaimPreservesAllowedCallers for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-017
+check WithoutConditionConjunctionNeverWidens for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-017
+check WithoutMissingClaimRejectionMatchesNothing for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-015 RULE-017
+check WithoutMatchedLimitsOnlyKeepsLimit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-017
+check WithoutMatchedLimitsOnlyAddsNothing for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 FR-AUTHZ-010 RULE-015
-check WithoutProtectedNameCheckPreservesAllowedCallers for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutProtectedNameCheckPreservesAllowedCallers for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-010 INV-012
-check WithoutProtectedIdCheckPreservesAllowedCallers for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutProtectedIdCheckPreservesAllowedCallers for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 RULE-015
-check WithoutPermissionLimitCheckPreservesPermissionLimit for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPermissionLimitCheckPreservesPermissionLimit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 RULE-016
-check WithoutProtectedCheckWhenEnforcedOnlyAddsConditions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutProtectedCheckWhenEnforcedOnlyAddsConditions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 FR-AUTHZ-011 RULE-015 RULE-016
-check WithoutProtectedCheckWhenEnforcedNeedsListAndPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutProtectedCheckWhenEnforcedNeedsListAndPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 FR-OPS-001
-check WithoutEnforcementSwitchIgnoresRepositoryPolicies for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutEnforcementSwitchIgnoresRepositoryPolicies for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 RULE-016
-check WithoutRepositoryPolicyCheckDeniesByDefault for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutRepositoryPolicyCheckDeniesByDefault for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 FR-AUTHZ-011 RULE-015 RULE-016
-check WithoutRepositoryPolicyCheckNeedsListAndPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutRepositoryPolicyCheckNeedsListAndPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 FR-AUTHZ-004 RULE-016
-check WithoutPolicyAllTargetsNeedsEveryTarget for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyAllTargetsNeedsEveryTarget for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 RULE-016
-check WithoutPolicyPermissionLimitCheckKeepsLimit for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyPermissionLimitCheckKeepsLimit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 RULE-016
-check WithoutPolicyPermissionLimitCheckKeepsReturnedLimit for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-// trace:checks FR-AUTHZ-011 RULE-016
-check WithoutAllowedCallerNameCheckNeedsIdAndName for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-// trace:checks FR-AUTHZ-011 RULE-016
-check WithoutAllowedCallerIdCheckNeedsIdAndName for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyPermissionLimitCheckKeepsReturnedLimit for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-011 RULE-016 INV-017
+check WithoutRequiredRepositoryClaimNeedsRequiredClaims for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-011 RULE-016 INV-017
+check WithoutRequiredRepositoryIdClaimNeedsRequiredClaims for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-012 INV-012
-check WithoutPolicyRepositoryIdCheckReturnsPolicyRepositories for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyRepositoryIdCheckReturnsPolicyRepositories for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-012 INV-012
-check WithoutPolicyRepositoryIdCheckAllowedByOwnPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyRepositoryIdCheckAllowedByOwnPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-ISSUANCE-007 INV-019
-check WithoutPolicyReadPermissionCheckOnlyReadsThePolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyReadPermissionCheckOnlyReadsThePolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-ISSUANCE-004 INV-019
-check WithoutPolicyReadPathCheckOnlyReadsThePolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyReadPathCheckOnlyReadsThePolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-ISSUANCE-002 INV-020
-check WithoutPolicyReadAuthorizationMeetsOtherConditions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+check WithoutPolicyReadAuthorizationMeetsOtherConditions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 
-run SuccessfulReturn for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run WriteAndMultiplePermissionsReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run IssuableNarrowerThanInstallation for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run SuccessfulReturn for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run WriteAndMultiplePermissionsReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run IssuableNarrowerThanInstallation for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-008 RULE-010
-run IssuableWriteAdmitsRead for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run ImpliedPermissionOutsideIssuableReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run ReturnWithoutAllowedPermissionCheck for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run ReturnWithoutInclusionAllowedCondition for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run ReturnWithoutIssuableSubsetInvariant for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run ReturnWithoutAllowedPermissionCheckAndIssuableSubsetInvariant for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run ReturnWithoutEnforcementSwitch for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run CrossRepositoryWithinOwner for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run IssueCallMayContainUncoveredNames for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run IssueCallMayContainUnheldPermissions for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run ResultWithoutUnheldPermissionNotReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run CoverageNotIndependentlyProved for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-run InvalidResultCanExist for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run IssuableWriteAdmitsRead for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run ImpliedPermissionOutsideIssuableReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run ReturnWithoutAllowedPermissionCheck for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run ReturnWithoutInclusionAllowedCondition for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run ReturnWithoutIssuableSubsetInvariant for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run ReturnWithoutAllowedPermissionCheckAndIssuableSubsetInvariant for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run ReturnWithoutEnforcementSwitch for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run CrossRepositoryWithinOwner for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run IssueCallMayContainUncoveredNames for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run IssueCallMayContainUnheldPermissions for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run ResultWithoutUnheldPermissionNotReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run CoverageNotIndependentlyProved for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+run InvalidResultCanExist for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 RULE-015
-run AllowedCallerReceivesProtectedToken for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run AllowedCallerReceivesProtectedToken for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 RULE-015
-run WriteLimitAdmitsReadToken for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run WriteLimitAdmitsReadToken for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 INV-016
-run PermissionLimitBeyondIssuableReturnsWithinIssuable for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run PermissionLimitBeyondIssuableReturnsWithinIssuable for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 RULE-015
-run UnlistedRepositoryTokenToAnyCaller for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run UnlistedRepositoryTokenToAnyCaller for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-010 INV-012
-run RenamedProtectedRepositoryIssuedButNotReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run RenamedProtectedRepositoryIssuedButNotReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 RULE-015
-run MixedTargetsReturnedToAllowedCaller for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
-// trace:checks FR-AUTHZ-009 INV-016
-run SharedAllowedCallerIdWithDifferentNames for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run MixedTargetsReturnedToAllowedCaller for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-017 AC-AUTHZ-018
+run ClaimConditionMatchedProtectedToken for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-017 AC-AUTHZ-018
+run UnionOfAllowedCallersReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-011 RULE-017 AC-AUTHZ-018
+run PolicyUnionOfAllowedCallersReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
+// trace:checks FR-AUTHZ-009 RULE-017 AC-AUTHZ-018
+run UnmetClaimConditionDenied for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 RULE-016
-run PolicyAllowedTokenReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run PolicyAllowedTokenReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-009 FR-AUTHZ-011 RULE-015 RULE-016
-run PolicyAllowedProtectedTokenReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run PolicyAllowedProtectedTokenReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011 RULE-016
-run OwnRepositoryNeedsPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run OwnRepositoryNeedsPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-012 INV-012
-run RecreatedTargetIssuedButNotReturned for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run RecreatedTargetIssuedButNotReturned for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-012 RULE-016
-run NameRaceDuringReadMayUseOtherPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run NameRaceDuringReadMayUseOtherPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
 // trace:checks FR-AUTHZ-011
-run NotEnforcedTokenWithoutPolicy for 3 but 26 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry expect 1
+run NotEnforcedTokenWithoutPolicy for 3 but 29 VerificationPolicy, 4 PolicyState, 2 Owner, 2 OwnerName, 4 PermissionCategory, 5 PermissionName, 10 PermissionEntry, 3 ClaimName, 5 ClaimValue expect 1
