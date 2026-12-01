@@ -1,0 +1,364 @@
+name: E2E Claim Conditions
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# 同じ Lambda を呼ぶ E2E テストを重ねない
+concurrency:
+  group: gates-e2e
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+# 検証環境の固定の保護対象の一覧と、対象に置いたリポジトリポリシーの Claim の条件で、許可と拒否を確かめる。
+# 条件の ref は、このワークフローを動かすブランチ（e2e/claim-conditions）である。
+# 条件と事例は docs/contributing/e2e-tests.md の Claim Conditions Cases にある
+jobs:
+  allow:
+    name: Allow (${{ matrix.case }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        # output は期待する Output の permissions
+        include:
+          # secondary の ref を条件にした許可 Caller だけが pull_requests:read を許す
+          - { case: ref-match, permissions: "pull_requests:read", output: "metadata:read,pull_requests:read" }
+          # contents:read は必須の Claim だけの許可 Caller、pull_requests:read は ref の許可 Caller だけが許す
+          - { case: union, permissions: "contents:read,pull_requests:read", output: "contents:read,metadata:read,pull_requests:read" }
+    steps:
+      - name: Issue token
+        id: gates
+        uses: tmknom/gates/actions/issue-token@8990cb90e2dea67260f1fb4da9372fc107d14b75
+        with:
+          repositories: ${{ vars.GATES_TARGET_SECONDARY }}
+          permissions: ${{ matrix.permissions }}
+          role-arn: arn:aws:iam::${{ secrets.GATES_AWS_ACCOUNT_ID }}:role/${{ vars.GATES_ROLE_NAME }}
+          function-name: ${{ vars.GATES_FUNCTION_NAME }}
+          aws-region: ${{ vars.GATES_AWS_REGION }}
+          audience: ${{ vars.GATES_AUDIENCE }}
+
+      # トークンから見える対象と Output を確かめる。トークンの値は出さない
+      - name: Check token scope
+        env:
+          GH_TOKEN: ${{ steps.gates.outputs.token }}
+          EXPECTED: ${{ vars.GATES_TARGET_SECONDARY }}
+          OUTPUT_REPOSITORIES: ${{ steps.gates.outputs.repositories }}
+          OUTPUT_PERMISSIONS: ${{ steps.gates.outputs.permissions }}
+          WANT_PERMISSIONS: ${{ matrix.output }}
+        run: |
+          set -euo pipefail
+          failed=0
+          fail() {
+            echo "::error::$1"
+            failed=1
+          }
+          if listing="$(gh api 'installation/repositories?per_page=100' 2> /dev/null)"; then
+            total="$(jq -r '.total_count' <<< "${listing}")"
+            visible="$(jq -r '.repositories[].full_name' <<< "${listing}" | sort | paste -sd ',')"
+            echo "visible repositories: total_count=${total} full_name=${visible}"
+            [[ "${visible}" == "${EXPECTED}" ]] || fail "the visible repositories do not match the requested repositories"
+          else
+            fail "cannot list the repositories of the token"
+          fi
+          echo "output repositories: ${OUTPUT_REPOSITORIES}"
+          echo "output permissions: ${OUTPUT_PERMISSIONS}"
+          [[ "${OUTPUT_REPOSITORIES}" == "${EXPECTED}" ]] || fail "the output repositories do not match the requested repositories"
+          [[ "${OUTPUT_PERMISSIONS}" == "${WANT_PERMISSIONS}" ]] || fail "the output permissions are not ${WANT_PERMISSIONS}"
+          exit "${failed}"
+
+  # GATES の認可を通り、GitHub App に付与していない actions:read のために GitHub の 422 で拒否される事例。
+  # 保護対象の一覧の Claim の条件で止まらなかったことを、github_issuance_rejected で区別する
+  reach-github:
+    name: Reach GitHub (${{ matrix.case }})
+    needs: allow
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          # primary の保護対象の一覧では、ref を条件にした許可 Caller だけが actions:read を許す
+          - { case: protected-ref-match, permissions: "actions:read" }
+          # contents:read は必須の Claim だけの許可 Caller、actions:read は ref の許可 Caller だけが許す
+          - { case: protected-union, permissions: "contents:read,actions:read" }
+    steps:
+      - name: Issue token
+        id: gates
+        continue-on-error: true
+        uses: tmknom/gates/actions/issue-token@8990cb90e2dea67260f1fb4da9372fc107d14b75
+        with:
+          repositories: ${{ vars.GATES_TARGET_PRIMARY }}
+          permissions: ${{ matrix.permissions }}
+          role-arn: arn:aws:iam::${{ secrets.GATES_AWS_ACCOUNT_ID }}:role/${{ vars.GATES_ROLE_NAME }}
+          function-name: ${{ vars.GATES_FUNCTION_NAME }}
+          aws-region: ${{ vars.GATES_AWS_REGION }}
+          audience: ${{ vars.GATES_AUDIENCE }}
+
+      # どの事例も Action が失敗し、Output が空であることを確かめる。値は出さず長さだけを出す
+      - name: Check result
+        env:
+          OUTCOME: ${{ steps.gates.outcome }}
+          GH_TOKEN: ${{ steps.gates.outputs.token }}
+          EXPIRES_AT: ${{ steps.gates.outputs.expires-at }}
+          OUTPUT_REPOSITORIES: ${{ steps.gates.outputs.repositories }}
+          OUTPUT_PERMISSIONS: ${{ steps.gates.outputs.permissions }}
+        run: |
+          set -euo pipefail
+          echo "outcome: ${OUTCOME}"
+          failed=0
+          fail() {
+            echo "::error::$1"
+            failed=1
+          }
+          [[ "${OUTCOME}" == "failure" ]] || fail "the Action did not fail"
+          for name in GH_TOKEN EXPIRES_AT OUTPUT_REPOSITORIES OUTPUT_PERMISSIONS; do
+            value="${!name}"
+            echo "${name} length: ${#value}"
+            [[ -z "${value}" ]] || fail "${name} is not empty"
+          done
+          exit "${failed}"
+
+  deny:
+    name: Deny (${{ matrix.case }})
+    needs: reach-github
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        # targets は対象。gates-e2e- で始まる名前は、保護対象の一覧にだけある実在しないリポジトリである
+        include:
+          # Reusable Workflow を通さないジョブ。ref の許可 Caller は当てはまるが、pull_requests は read までしか許さない
+          - { case: ref-match-above-limit, targets: "secondary", permissions: "pull_requests:write" }
+          # JWT にない Claim を条件にした許可 Caller だけが checks:read を許す。当てはまれば GitHub の 422 になる
+          - { case: policy-claim-missing, targets: "secondary", permissions: "checks:read" }
+          # 必須の Claim は一致し、存在しないブランチの ref の条件を満たさない
+          - { case: claim-mismatch, targets: "gates-e2e-claim-mismatch", permissions: "contents:read" }
+          # 必須の Claim は一致し、JWT にない Claim の条件を満たさない
+          - { case: claim-missing, targets: "gates-e2e-claim-missing", permissions: "contents:read" }
+    steps:
+      - name: Prepare repositories
+        id: input
+        env:
+          TARGETS: ${{ matrix.targets }}
+          SECONDARY: ${{ vars.GATES_TARGET_SECONDARY }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          case "${TARGETS}" in
+            secondary) repositories="${SECONDARY}" ;;
+            gates-e2e-*) repositories="${OWNER}/${TARGETS}" ;;
+            *) echo "::error::unknown target: ${TARGETS}"; exit 1 ;;
+          esac
+          echo "repositories=${repositories}" >> "${GITHUB_OUTPUT}"
+
+      - name: Issue token
+        id: gates
+        continue-on-error: true
+        uses: tmknom/gates/actions/issue-token@8990cb90e2dea67260f1fb4da9372fc107d14b75
+        with:
+          repositories: ${{ steps.input.outputs.repositories }}
+          permissions: ${{ matrix.permissions }}
+          role-arn: arn:aws:iam::${{ secrets.GATES_AWS_ACCOUNT_ID }}:role/${{ vars.GATES_ROLE_NAME }}
+          function-name: ${{ vars.GATES_FUNCTION_NAME }}
+          aws-region: ${{ vars.GATES_AWS_REGION }}
+          audience: ${{ vars.GATES_AUDIENCE }}
+
+      # どの事例も Action が失敗し、Output が空であることを確かめる。値は出さず長さだけを出す
+      - name: Check result
+        env:
+          OUTCOME: ${{ steps.gates.outcome }}
+          GH_TOKEN: ${{ steps.gates.outputs.token }}
+          EXPIRES_AT: ${{ steps.gates.outputs.expires-at }}
+          OUTPUT_REPOSITORIES: ${{ steps.gates.outputs.repositories }}
+          OUTPUT_PERMISSIONS: ${{ steps.gates.outputs.permissions }}
+        run: |
+          set -euo pipefail
+          echo "outcome: ${OUTCOME}"
+          failed=0
+          fail() {
+            echo "::error::$1"
+            failed=1
+          }
+          [[ "${OUTCOME}" == "failure" ]] || fail "the Action did not fail"
+          for name in GH_TOKEN EXPIRES_AT OUTPUT_REPOSITORIES OUTPUT_PERMISSIONS; do
+            value="${!name}"
+            echo "${name} length: ${#value}"
+            [[ -z "${value}" ]] || fail "${name} is not empty"
+          done
+          exit "${failed}"
+
+  # 2 つ目の対象が提供する Reusable Workflow を @main で呼ぶ。job_workflow_ref を条件にした許可 Caller だけが
+  # pull_requests:write を許す。uses は式を使えないため、写すときに OWNER/TARGET_SECONDARY を 2 つ目の対象の完全名に置き換える
+  reusable-workflow:
+    name: Reusable workflow
+    needs: deny
+    if: ${{ always() }}
+    permissions:
+      id-token: write
+    uses: OWNER/TARGET_SECONDARY/.github/workflows/_e2e-reusable-issue-token.yml@main
+    with:
+      repositories: ${{ vars.GATES_TARGET_SECONDARY }}
+      permissions: pull_requests:write
+    secrets:
+      GATES_AWS_ACCOUNT_ID: ${{ secrets.GATES_AWS_ACCOUNT_ID }}
+
+  reusable-workflow-result:
+    name: Check reusable workflow result
+    needs: reusable-workflow
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Check result
+        env:
+          OUTCOME: ${{ needs.reusable-workflow.outputs.outcome }}
+          EXPECTED: ${{ vars.GATES_TARGET_SECONDARY }}
+          OUTPUT_REPOSITORIES: ${{ needs.reusable-workflow.outputs.repositories }}
+          OUTPUT_PERMISSIONS: ${{ needs.reusable-workflow.outputs.permissions }}
+        run: |
+          set -euo pipefail
+          echo "outcome: ${OUTCOME}"
+          echo "output repositories: ${OUTPUT_REPOSITORIES}"
+          echo "output permissions: ${OUTPUT_PERMISSIONS}"
+          failed=0
+          fail() {
+            echo "::error::$1"
+            failed=1
+          }
+          [[ "${OUTCOME}" == "success" ]] || fail "the Action did not succeed"
+          [[ "${OUTPUT_REPOSITORIES}" == "${EXPECTED}" ]] || fail "the output repositories do not match the requested repositories"
+          [[ "${OUTPUT_PERMISSIONS}" == "metadata:read,pull_requests:write" ]] || fail "the output permissions are not metadata:read,pull_requests:write"
+          exit "${failed}"
+
+  # 許可の事例では post-entrypoint が失効させたこと、拒否の事例では注釈と、
+  # post-entrypoint が失効を試みずに終えたことを、ジョブのログで確かめる。一致した行は出さず、件数と GATES の request_id だけを出す
+  logs:
+    name: Check job logs
+    needs: [allow, reach-github, deny, reusable-workflow]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - name: Check annotations and post-entrypoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          # 失敗応答の固定の文言（docs/design/request-response.md）
+          denied='error code "authorization_denied", message "The requested token is not permitted\."'
+          rejected='error code "github_issuance_rejected", message "GitHub rejected the token issuance\."'
+
+          jobs_json="$(gh api --paginate "repos/${REPOSITORY}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs" --jq '.jobs[]')"
+
+          # ログは色付けのエスケープシーケンスを含み、gh api はその出力を拒否するため curl で取得する。
+          # ジョブの完了の直後はログを取得できないことがあるため、空でないログを得るまで待つ
+          fetch_log() {
+            local log
+            for _ in 1 2 3 4 5 6; do
+              if log="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+                "${GITHUB_API_URL}/repos/${REPOSITORY}/actions/jobs/$1/logs")" && [[ -n "${log}" ]]; then
+                printf '%s' "${log}"
+                return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          count() {
+            grep -c -E -e "$1" <<< "$2" || true
+          }
+
+          failed=0
+          report() {
+            echo "::error::$1"
+            failed=1
+          }
+          # kind は allow（発行して失効）、denied か rejected（失敗の注釈があり、失効を試みない）
+          check() {
+            local name="$1" kind="$2" job log invoking post revocation succeeded warning outcome request_id
+            job="$(jq -c --arg name "${name}" 'select(.name == $name)' <<< "${jobs_json}")"
+            if [[ -z "${job}" ]]; then
+              report "${name}: no job"
+              return
+            fi
+            if ! log="$(fetch_log "$(jq -r '.id' <<< "${job}")")"; then
+              report "${name}: cannot fetch the log"
+              return
+            fi
+
+            invoking="$(count 'Invoking the Lambda function at ' "${log}")"
+            post="$(count '--entrypoint "/revoke-token"' "${log}")"
+            revocation="$(count 'revocation (succeeded|failed)' "${log}")"
+            succeeded="$(count 'revocation succeeded: HTTP status 204' "${log}")"
+            warning="$(count '##\[warning\]' "${log}")"
+            outcome=0
+            case "${kind}" in
+              denied) outcome="$(count "##\[error\]GATES returned a failure response: ${denied}, request id \"[^\"]+\"" "${log}")" ;;
+              rejected) outcome="$(count "##\[error\]GATES returned a failure response: ${rejected}, request id \"[^\"]+\"" "${log}")" ;;
+              allow) outcome="$(count '##\[error\]GATES returned a failure response' "${log}")" ;;
+            esac
+            echo "${name}: outcome ${outcome}, invoking ${invoking}, post-entrypoint ${post}, revocation ${revocation}, succeeded ${succeeded}, warning ${warning}"
+            [[ "${invoking}" == 1 ]] || report "${name}: the Lambda function was not invoked once"
+            [[ "${post}" == 1 ]] || report "${name}: the post-entrypoint did not run"
+            [[ "${warning}" == 0 ]] || report "${name}: a warning was written"
+            if [[ "${kind}" == allow ]]; then
+              [[ "${outcome}" == 0 ]] || report "${name}: a failure annotation was written"
+              [[ "${revocation}" == 1 && "${succeeded}" == 1 ]] || report "${name}: the token was not revoked once"
+            else
+              [[ "${outcome}" -ge 1 ]] || report "${name}: the ${kind} annotation is missing"
+              [[ "${revocation}" == 0 ]] || report "${name}: a revocation was attempted"
+            fi
+
+            # GATES の request_id は資格情報ではなく、監査記録を引くために出す
+            request_id="$(grep -o -E 'request_id=[^ ]+|request id "[^"]+"' <<< "${log}" | head -n 1 || true)"
+            [[ -z "${request_id}" ]] || echo "${name}: ${request_id}"
+          }
+
+          for case in ref-match union; do
+            check "Allow (${case})" allow
+          done
+          for case in protected-ref-match protected-union; do
+            check "Reach GitHub (${case})" rejected
+          done
+          for case in ref-match-above-limit policy-claim-missing claim-mismatch claim-missing; do
+            check "Deny (${case})" denied
+          done
+          check "Reusable workflow / Issue token" allow
+          if [[ "${failed}" != 0 ]]; then
+            echo "::error::at least one case is not as expected"
+            exit 1
+          fi
+
+  credential-leak:
+    name: Credential leak
+    needs: [allow, reach-github, deny, reusable-workflow, reusable-workflow-result, logs]
+    if: ${{ always() }}
+    permissions:
+      actions: read
+    uses: ./.github/workflows/_e2e-reusable-credential-leak.yml

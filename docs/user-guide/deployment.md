@@ -197,55 +197,83 @@ EOT
 protected_repositories = <<-EOT
   repositories:
     # 共通基盤
-    - id: "200"
-      name: platform-infra
-      callers:
-        - repository_id: "100"
-          repository_name: deploy-tools
+    - repository:
+        id: "200"
+        name: platform-infra
+      policy:
+        - claims:
+            repository_id: "100"
+            repository: example-owner/deploy-tools
+            ref: refs/heads/main
           permissions:
             contents: write
             pull_requests: read
     # どの Caller にも許可しない
-    - id: "201"
-      name: audit-records
-      callers: []
+    - repository:
+        id: "201"
+        name: audit-records
+      policy: []
 EOT
 ```
 
 | キー | 書くもの |
 |---|---|
-| `id`、`name` | 保護対象の Repository ID と、オーナー名を含まないリポジトリ名 |
-| `callers` | 保護対象の許可 Caller の列。`[]` は、どの Caller にも許可しないことを示す |
-| `repository_id`、`repository_name` | 許可 Caller のリポジトリの Repository ID と、オーナー名を含まないリポジトリ名 |
+| `repository` | 保護対象。`id` に Repository ID を、`name` にオーナー名を含まないリポジトリ名を書く |
+| `policy` | 保護対象の許可 Caller の列。`[]` は、どの Caller にも許可しないことを示す |
+| `claims` | 許可 Caller の Claim の条件。`repository_id` に Caller のリポジトリの Repository ID を、`repository` にオーナー名を含む完全名を書き、要求を絞るならほかの Claim の条件を足す |
 | `permissions` | 許可 Caller の権限の上限。権限名をキー、許す最も高い水準を値にして、1 組以上書く。権限名と水準は「要求できる権限」にあるものにする |
 
-Repository ID と名前は、次のコマンドがこの順に出力します。
+`policy` の書き方は、リポジトリポリシーの `policy` と同じです。
+Claim の条件の意味と、どの Claim が制限として効くかは、[Repository Policy](repository-policy.md) にあります。
+保護対象の `repository` と、`claims` の `repository` は、指すリポジトリも比べ方も違います。
+
+- **保護対象の `repository`**：GATES が保護するリポジトリ。`name` はオーナー名を含まず、要求の名前と大文字小文字を区別せずに比べる
+- **`claims` の `repository`**：要求するワークフローのリポジトリ。オーナー名を含む完全名で、OIDC JWT の値と大文字小文字まで完全に一致する必要がある
+
+保護対象の一覧に書いた Claim の条件は、保護対象のリポジトリポリシーを書き換えられる人（`contents:write` を許された Caller を含む）にも外せません。
+その人たちにも越えさせたくない制限（main ブランチからしか書き込ませない、など）は、保護対象の一覧に書きます。
+
+Repository ID と、オーナー名を含む完全名は、次のコマンドがこの順に出力します。
 画面の表示や記憶から書かず、出力を写します。
 
 ```bash
-gh api repos/<オーナー名>/<リポジトリ名> --jq '[.id, .name] | @tsv'
+gh api repos/<オーナー名>/<リポジトリ名> --jq '[.id, .full_name] | @tsv'
 ```
 
 ```text
-1296269	Hello-World
+1296269	octocat/Hello-World
 ```
 
 書くときは、次を守ります。
 
 - **ID は引用符で囲む**：`id: 200` のように引用符がないと、`make tf-plan` が止まる
+- **Claim の値は文字列で書く**：`repository_id: 100` のような数字や、`yes`、`on`、`no`、`off` のような値は、引用符がないと `make tf-plan` が止まる。迷ったら囲む
 - **名前は、迷ったら引用符で囲む**：`123` や `true` のように、文字列以外に読める名前は、引用符がないと、適用した後に Lambda の関数が初期化に失敗する。`2001-12-14` のような日付の形の名前は、引用符がないと `make tf-plan` が止まる
-- **どの Caller にも許可しないなら `callers: []` にする**：許可 Caller の `permissions` を空にすると、`make tf-plan` が止まる
+- **どの Caller にも許可しないなら `policy: []` にする**：許可 Caller の `permissions` を空にすると、`make tf-plan` が止まる
 - **発行上限が許さない権限は、権限の上限に書いても発行されない**：保護対象への要求は、GitHub App の権限、発行上限、権限の上限のすべてが許す必要がある
 - **コメントも大きさに数える**：一覧はコメントを含めてそのまま Lambda の環境変数に入り、Plan の差分にも出る。環境変数の合計は 4096 バイトまでで、日本語は 1 文字 3 バイトになる。超えると、`make tf-plan` が `the environment variables of the Lambda function must total at most 4096 bytes as JSON` で始まるエラーで止まる
 
-`make tf-plan` が止めるのは、YAML として読めない値、構造の誤り（キーの欠落、未知のキー、`callers` を `- ` の並びでなく `キー: 値` で書くような値の形の誤り）、ID の表記の誤り、名前と権限の文字種の誤り、ID と名前の重複、空の `permissions`、環境変数の大きさの超過です。
+置ける保護対象の数は、名前の長さ、許可 Caller と Claim の条件の数、コメントで変わります。
+次の前提では 14 件ほどで、`ref` の条件を 1 行足すと 12 件ほどになります。
+
+- 保護対象の名前は 20 文字
+- 許可 Caller は保護対象ごとに 1 件で、`claims` は `repository_id` と `repository` だけ。完全名は 31 文字
+- 権限は 1 行で、コメントはない
+
+足りなくなったら、リポジトリポリシーを適用し、保護対象の一覧は、リポジトリポリシーを書き換えられる人にも越えさせたくない制限が要るリポジトリに絞ります。
+
+`make tf-plan` が止めるのは、YAML として読めない値、構造の誤り（キーの欠落、未知のキー、`policy` を `- ` の並びでなく `キー: 値` で書くような値の形の誤り）、ID の表記の誤り、保護対象の名前と権限の文字種の誤り、保護対象の ID と名前の重複、`repository_id` か `repository` のない `claims`、文字列でない Claim の値、同じ保護対象の中の `claims` がまったく同じ許可 Caller の重複、空の `permissions`、環境変数の大きさの超過です。
 **次の誤りは `make tf-plan` を通り、適用すると Lambda の関数が初期化に失敗して、どの要求にもトークンを返さなくなります。**
 
 - 権限の上限に、「要求できる権限」にない組がある（`members: read`、`contents: admin` など）
-- 同じまとまり（最上位、一つの保護対象、一つの許可 Caller、一つの `permissions`）の中に同じキーが 2 つある（`name` を 2 回書くなど）
+- 同じまとまり（最上位、一つの保護対象、一つの `repository`、一つの許可 Caller、一つの `claims`、一つの `permissions`）の中に同じキーが 2 つある（`name` を 2 回書くなど）
 - アンカー（`&`）、エイリアス（`*`）、マージキー（`<<`）、タグ（`!!str` など）、`%TAG` の行がある
 - 文字列以外に読める、引用符のない名前か権限がある（`name: 123`、`contents: true`）
+- `claims` に、引用符のない `1:` や `true:` のような、文字列以外に読めるキーがある
 - BOM か、NEL（U+0085）、LS（U+2028）、PS（U+2029）の文字がある
+
+書式としては正しい Claim の名前か値の誤り（`ref` を `refs` と書く、ブランチ名を誤るなど）は、`make tf-plan` も Lambda の関数の初期化も止めません。
+その許可 Caller がどの要求にも当てはまらなくなるだけのため、適用した後に、条件を満たすワークフローから発行されるかを確かめます。
 
 ### 4.6 Repository Policy Enforcement
 
@@ -393,12 +421,14 @@ gh variable set GATES_AUDIENCE --repo <オーナー名>/<リポジトリ名> --b
 
 リポジトリポリシーを適用したなら、`example-owner/repo-a` に置き換えたリポジトリの既定ブランチのリポジトリ直下に、リポジトリポリシー（`gates.yaml`）を置きます。
 許可 Caller にはワークフローを置くリポジトリを書き、権限の上限には要求する権限を書きます。
-ワークフローを置くリポジトリの Repository ID と名前は、§4.5 のコマンドで調べます。
+ワークフローを置くリポジトリの Repository ID と完全名は、§4.5 のコマンドで調べます。
 
 ```yaml
-callers:
-  - repository_id: "<ワークフローを置くリポジトリの Repository ID>"
-    repository_name: <ワークフローを置くリポジトリの名前>
+version: v1alpha1
+policy:
+  - claims:
+      repository_id: "<ワークフローを置くリポジトリの Repository ID>"
+      repository: <ワークフローを置くリポジトリの完全名>
     permissions:
       contents: read
 ```

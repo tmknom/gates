@@ -101,21 +101,22 @@ GitHub は最後の鍵を削除させないため、`Key pairs` に鍵が一つ�
 特定のリポジトリを許可 Caller のない保護対象にすると、そのリポジトリを含む要求はすべて拒否され、ほかのリポジトリへの発行は続きます。
 Terraform の適用を経るため、§2 より止まるまでに時間がかかります。
 
-`terraform/local/terraform.tfvars` の保護対象の一覧（`protected_repositories`）に、そのリポジトリを `callers: []` で加えます。
-すでに保護対象なら、その `callers` を `[]` にします。
+`terraform/local/terraform.tfvars` の保護対象の一覧（`protected_repositories`）に、そのリポジトリを `policy: []` で加えます。
+すでに保護対象なら、その `policy` を `[]` にします。
 Repository ID の調べ方と書き方は、[Deployment](deployment.md) の「Protected Repositories」にあります。
 
 ```yaml
-    - id: "<Repository ID>"
-      name: <リポジトリ名>
-      callers: []
+    - repository:
+        id: "<Repository ID>"
+        name: <リポジトリ名>
+      policy: []
 ```
 
 `make tf-plan` が、`aws_lambda_function.gates` の環境変数 `GATES_PROTECTED_REPOSITORIES` の変更だけを示すことを確かめ、`make tf-apply` で適用します。
 以後、そのリポジトリを含む要求は `error code "authorization_denied"` で失敗します。
 再開するときは、一覧を元に戻して、同じ手順で適用します。
 
-リポジトリポリシーを適用するデプロイでは、そのリポジトリの管理者がリポジトリポリシーを `callers: []` にしても、同じく止まります。
+リポジトリポリシーを適用するデプロイでは、そのリポジトリの管理者がリポジトリポリシーを `policy: []` にしても、同じく止まります。
 Terraform の適用を待たずに止まります。
 ただし、既定ブランチに書き込める人と、`contents:write` のトークンを持つ Caller が元に戻せるため、悪用を止めるには保護対象の一覧を使います。
 
