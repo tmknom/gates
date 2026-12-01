@@ -2,7 +2,7 @@
 
 本ドキュメントは、GATES 用 OIDC JWT の Claims Set に GATES が課す受理条件を定めます。
 GATES 用 OIDC JWT は GitHub Actions OIDC Provider が発行し、Lambda の OIDC Verifier が検証する JWT です。
-Caller の認証と監査（ワークフロー起動属性と、調査用に残す Claims Set の全体）に使い、GATES 固有の Audience を指定して取得します。
+Caller の認証、監査（ワークフロー起動属性と、調査用に残す Claims Set の全体）、許可 Caller の Claim の条件との照合に使い、GATES 固有の Audience を指定して取得します。
 同じジョブで取得する AWS 用 OIDC JWT とは Audience が異なる別の JWT です。
 
 Go のパッケージ構成、Discovery / JWKS の取得・キャッシュ、エラー応答、信頼境界と残留リスクはそれぞれのコンポーネント設計の責務です。
@@ -48,9 +48,12 @@ GH-OIDC-DISCOVERY-CLAIMS の `claims_supported` は、サポートする Claim �
 
 - **必須**：欠落、`null`、型の不一致、個別条件の不一致を拒否する。必須 Claim が成立しなければ Caller を生成しない。
 - **任意・検証**：欠落を許す。存在する場合は定めた型・値・時間条件を満たす必要がある。
-- **任意・監査**：欠落や型の不一致を許し、正しい型の値だけをワークフロー起動属性として監査に転送する。認可の根拠には使用しない。監査する値は構造化形式でエスケープして記録する。
-- **未使用**：Claim 自体の存在・値で追加の認可判断をしない。未知 Claim を含む JWT も、共通 JSON / 署名規則には従う。
+- **任意・監査**：欠落や型の不一致を許し、正しい型の値だけをワークフロー起動属性として監査に転送する。ワークフロー起動属性は認可の根拠には使用しない。監査する値は構造化形式でエスケープして記録する。
+- **未使用**：Claim 自体の存在・値を、受理と Caller の確定に使わない。未知 Claim を含む JWT も、共通 JSON / 署名規則には従う。
 - **拒否**：GATES 用 OIDC JWT の検証条件を満たさない場合は Caller を確定せず、認証失敗として扱う。鍵の取得や JWKS 全体の異常による失敗は、JWT 自体の検証失敗とは別の障害として扱う。
+
+分類は、Claim ごとの受理条件と、Caller とワークフロー起動属性への取り込み方を表します。
+署名検証を通った Claims Set のどの Claim も、分類によらず、許可 Caller の Claim の条件として照合され得ます（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。
 
 ## Roles in Standard Clauses
 
@@ -90,7 +93,7 @@ Condition を持たない OpenID Connect の条項（文字列の比較など）
 
 | ID | Claim | 受理の分類 | GATES での用途 |
 |---|---|---|---|
-| GOJ-SUB-FORMAT、GOJ-SUB-LENGTH | `sub` | 必須 | 不変形式を解析し ID Claim と照合。リポジトリ部の名前を Caller のリポジトリ名にする |
+| GOJ-SUB-FORMAT、GOJ-SUB-LENGTH | `sub` | 必須 | 不変形式を解析し ID Claim と照合 |
 | GOJ-AUD | `aud` | 必須 | GATES 用 Audience のみ |
 | GOJ-EXP | `exp` | 必須 | 期限切れ拒否、猶予なし |
 | GOJ-IAT | `iat` | 必須 | 未来時刻の上限を検証 |
@@ -100,7 +103,7 @@ Condition を持たない OpenID Connect の条項（文字列の比較など）
 | GOJ-REF | `ref` | 任意・監査 | ワークフロー起動属性 |
 | GOJ-SHA | `sha` | 任意・監査 | ワークフロー起動属性 |
 | GOJ-REPOSITORY | `repository` | 未使用 | なし |
-| GOJ-REPOSITORY-ID | `repository_id` | 必須 | `sub` と照合、Caller 識別・監査・許可 Caller の照合（保護対象とリポジトリポリシー） |
+| GOJ-REPOSITORY-ID | `repository_id` | 必須 | `sub` と照合、Caller 識別・監査 |
 | GOJ-REPOSITORY-OWNER | `repository_owner` | 未使用 | なし |
 | GOJ-REPOSITORY-OWNER-ID | `repository_owner_id` | 必須 | `sub` と照合、認可 |
 | GOJ-ENTERPRISE | `enterprise` | 未使用 | なし |
@@ -128,6 +131,7 @@ Condition を持たない OpenID Connect の条項（文字列の比較など）
 | GOJ-CHECK-RUN-ID | `check_run_id` | 未使用 | なし |
 
 表の必須・任意・未使用は GATES の設計分類であり、GitHub の発行保証ではありません。
+どの Claim も、表の用途とは別に、許可 Caller の Claim の条件として照合され得ます（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。
 
 この一覧は Discovery の取得時点の掲載名に限ります。Organization / Enterprise の設定に応じて追加される `repo_property_*` や、将来の未知 Claim はこの一覧に含みません。これらの追加 Claim の扱いは [GOJ-DYNAMIC-CLAIM](#goj-dynamic-claim-discovery-に掲載されない動的-claim) に定めます。
 
@@ -157,13 +161,10 @@ Condition を持たない OpenID Connect の条項（文字列の比較など）
 - `sub` は欠落不可の JSON 文字列である。`repo:` で始まり、以後の最初の `/` によってオーナー部とリポジトリ部を分ける。
 - リポジトリ部は最初の `:` までとし、`:` がなければ拒否する。オーナー部・リポジトリ部はそれぞれ非空の `NAME@ID` で、`@` は各部にちょうど1個とする。
 - 両方の ID は [GOJ-ID-FORMAT](#goj-id-format-id-の表記) の正の整数の文字列表現に合致する。`repository_owner_id`・`repository_id` との一致は [GOJ-ID-MATCH](#goj-id-match-subject-と識別子の一致) で判定する。
-- 名前部分は ID に代えて認可の根拠とせず、Claim の名前部分と他の名前の一致を認証条件にしない。`:` 以降のコンテキストは解釈・認可に使用しない。
-- リポジトリ部の名前部分は、Caller のリポジトリ名として取り出す。取り出しても受理条件は加わらず、文字種もリポジトリ名の規則で確かめない。Caller のリポジトリ名は、発行 Context が保護対象とリポジトリポリシーの認可で、Repository ID の一致に重ねて許可 Caller の名前と照合する（[Domain Model](domain.md) の RULE-015、RULE-016）。
+- 名前部分は ID に代えて認可の根拠とせず、Claim の名前部分と他の名前の一致を認証条件にしない。名前部分の文字種は確かめない。`:` 以降のコンテキストは解釈しない。
 
 **理由**：`sub` の名前部分だけを信頼すると、名前の再利用で別の主体を許す危険があります。不変 ID と個別 Claim の両方を確認し、主体の取り違えを防ぎます。`sub` はワークフロー実行 ID ではなく、Caller の不変な識別子を得るための根拠です。
-Caller のリポジトリ名を `sub` から得るのは、`sub` が署名と形式の検証を経ており、しかも同じ文字列の中で名前が Repository ID と組になっているためです。`repository` の Claim を使うと、`sub` との一致を別に確かめる受理条件が要ります。
-名前の文字種を確かめないのは、照合する相手である許可 Caller の名前が保護対象の一覧とリポジトリポリシーの不変条件で文字種を満たし、文字種の外の名前はどの許可 Caller にも当たらず拒否に倒れるためです。文字種の外の名前を認証で拒否すると、許可 Caller と照合しない要求まで認証失敗になり得ます。
-記録した JWT では、リポジトリ部の名前は REST API の `name` と大文字小文字まで一致し、改名の後は新しい名前でしたが（GH-OIDC-REPOSITORY-NAME-OBSERVED）、GitHub はこれを定めていません（GH-OIDC-REPOSITORY-NAME）。名前が GitHub 上の名前と異なっても、許可 Caller の照合が拒否に倒れるだけで、受理する JWT の範囲は変わりません。
+名前部分の文字種を確かめないのは、GATES が名前部分をどの値とも照合せず、文字種の外の名前を認証で拒否する理由がないためです。
 
 ### GOJ-SUB-LENGTH `sub` の文字種と長さ
 
@@ -265,7 +266,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-REF | なし |
 
-**GATES の設計**：任意・監査。存在し、JSON 文字列であればそのままワークフロー起動属性に保持します。欠落や文字列でない値は「記録なし」にし、認証・認可を拒否しません。ref 名をブランチポリシーやワークフローの信頼性の根拠として扱いません。
+**GATES の設計**：任意・監査。存在し、JSON 文字列であればそのままワークフロー起動属性に保持します。欠落や文字列でない値は「記録なし」にし、認証を拒否しません。GATES は ref 名をブランチポリシーやワークフローの信頼性の根拠として解釈しません。
 
 ### GOJ-SHA `sha`
 
@@ -281,7 +282,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-CLAIMS-TOKEN-TABLE | なし |
 
-**GATES の設計**：未使用。`repository_id` の代用として Caller を確定しません。名前変更・移管・再利用があり得る名前だけに基づく認可をしないためです。Caller のリポジトリ名は `sub` から得るため（[GOJ-SUB-FORMAT](#goj-sub-format-sub-の形式)）、この Claim は使いません。存在・値を検証する独立した要件は設けません。
+**GATES の設計**：未使用。`repository_id` の代用として Caller を確定しません。名前変更・移管・再利用があり得る名前だけに基づく認可をしないためです。存在・値を検証する独立した要件は設けず、`sub` のリポジトリ部との一致も確かめません。許可 Caller の Claim の条件は必ず `repository` を含み、この Claim の値と照合します（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。条件は必ず `repository_id` も含むため、この Claim だけで許可 Caller に当たることはありません。
 
 ### GOJ-REPOSITORY-ID `repository_id`
 
@@ -290,7 +291,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-REPOSITORY-ID | なし |
 | Possibly Rejects | GH-OIDC-CLAIM-PRESENCE | `repository_id` がない JWT を拒否する。`sub` の Repository ID と照合して Caller を確定するため |
 
-**GATES の受理条件**：必須。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の形式を満たす正の整数の **JSON 文字列**。`sub` 内の Repository ID と一致すること。Caller の識別・監査と、Caller が許可 Caller に当たるかの照合に用います。許可 Caller との照合は、保護対象への要求と、リポジトリポリシーを適用するデプロイでのすべての要求の認可で行います。リポジトリポリシーを適用しないデプロイでは、保護対象の一覧にないリポジトリへの要求の認可には使いません（[Requirements](../spec/requirements.md) の FR-AUTHN-001、FR-AUTHZ-009、FR-AUTHZ-011）。
+**GATES の受理条件**：必須。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の形式を満たす正の整数の **JSON 文字列**。`sub` 内の Repository ID と一致すること。Caller の識別と監査に用います（[Requirements](../spec/requirements.md) の FR-AUTHN-001）。許可 Caller の Claim の条件は必ず `repository_id` を含み、この Claim の値と照合します（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。`sub` との一致を確かめているため、照合で一致する値は Caller の Repository ID と同じです。
 
 ### GOJ-REPOSITORY-OWNER `repository_owner`
 
@@ -335,7 +336,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-RUN-ID-RERUN | 再実行で値が変わっても変わらなくても、形式の判定は変わらない |
 | Possibly Rejects | GH-OIDC-CLAIM-PRESENCE | `run_id` がない JWT を拒否する。監査記録からワークフロー実行を特定できるようにするため |
 
-**GATES の受理条件**：必須。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の正の整数文字列。監査上のワークフロー実行 ID に用い、発行認可には使用しません。`run_attempt` と組にして再実行の試行を区別します。
+**GATES の受理条件**：必須。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の正の整数文字列。監査上のワークフロー実行 ID に用い、ワークフロー実行 ID としては認可に使用しません。`run_attempt` と組にして再実行の試行を区別します。
 
 ### GOJ-RUN-NUMBER `run_number`
 
@@ -354,7 +355,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Possibly Rejects | GH-OIDC-CLAIM-PRESENCE | `run_attempt` がない JWT を拒否する。監査記録から再実行の試行を区別できるようにするため |
 | Possibly Rejects | GH-OIDC-RUN-ATTEMPT-VALUE | `"0"` の `run_attempt` を拒否する。初回を `"0"` とする発行があれば正当な JWT を拒否するが、GATES が対応する試行番号の形式を正の整数に限ることを優先する |
 
-**GATES の受理条件**：必須。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の正の整数文字列。`run_id` とともに監査に保持し、認可には使いません。`"0"` の拒否は、GitHub の保証や認可上の必要条件ではなく、GATES が対応する試行番号の形式を限定する判断です。
+**GATES の受理条件**：必須。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の正の整数文字列。`run_id` とともに監査に保持し、試行番号としては認可に使いません。`"0"` の拒否は、GitHub の保証や認可上の必要条件ではなく、GATES が対応する試行番号の形式を限定する判断です。
 
 ### GOJ-ACTOR `actor`
 
@@ -370,7 +371,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-ACTOR | なし |
 
-**GATES の設計**：任意・監査。JSON 文字列ならそのまま記録します。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の適用対象と異なり正の整数への変換を必須にせず、欠落・型違いを拒否しません。認可には使いません。
+**GATES の設計**：任意・監査。JSON 文字列ならそのまま記録します。[GOJ-ID-FORMAT](#goj-id-format-id-の表記) の適用対象と異なり正の整数への変換を必須にせず、欠落・型違いを拒否しません。ワークフロー起動属性としての値は認可に使いません。
 
 ### GOJ-WORKFLOW `workflow`
 
@@ -378,7 +379,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-CLAIMS-TOKEN-TABLE | なし |
 
-**GATES の設計**：未使用。名前で発行を制限しません。
+**GATES の設計**：未使用。GATES の規則としては、名前で発行を制限しません。
 
 ### GOJ-WORKFLOW-REF `workflow_ref`
 
@@ -387,7 +388,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-WORKFLOW-REF | なし |
 | Accepts | GH-OIDC-WORKFLOW-REF-OBSERVED | なし |
 
-**GATES の設計**：任意・監査。JSON 文字列を保存します。欠落・型違いは拒否せず、特定のワークフローファイルを要求する認可には使いません。`job_workflow_ref` と同一とは仮定しません。
+**GATES の設計**：任意・監査。JSON 文字列を保存します。欠落・型違いは拒否せず、GATES の規則としては特定のワークフローファイルを要求しません。`job_workflow_ref` と同一とは仮定しません。
 
 ### GOJ-WORKFLOW-SHA `workflow_sha`
 
@@ -395,7 +396,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-WORKFLOW-REF | なし |
 
-**GATES の設計**：未使用。`sha`、`job_workflow_sha` との一致は検証しません。コミットの信頼性や認可の根拠に使いません。
+**GATES の設計**：未使用。`sha`、`job_workflow_sha` との一致は検証しません。コミットの信頼性の根拠として解釈しません。
 
 ### GOJ-HEAD-REF `head_ref`
 
@@ -404,7 +405,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-CLAIM-PRESENCE-OBSERVED | 空文字列でも拒否しない |
 | Accepts | GH-OIDC-CLAIMS-TOKEN-TABLE | なし |
 
-**GATES の設計**：未使用。空文字列を欠落と同じとみなす独自の必須条件は設けず、値で発行可否を制限しません。
+**GATES の設計**：未使用。空文字列を欠落と同じとみなす独自の必須条件は設けず、GATES の規則としては値で発行可否を制限しません。
 
 ### GOJ-BASE-REF `base_ref`
 
@@ -413,7 +414,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-CLAIM-PRESENCE-OBSERVED | 空文字列でも拒否しない |
 | Accepts | GH-OIDC-CLAIMS-TOKEN-TABLE | なし |
 
-**GATES の設計**：未使用。`head_ref` と同様に、値の有無で認証・認可を変えません。
+**GATES の設計**：未使用。`head_ref` と同様に、値の有無で認証を変えず、GATES の規則としては値で発行可否を制限しません。
 
 ### GOJ-EVENT-NAME `event_name`
 
@@ -422,7 +423,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-EVENT-NAME | なし |
 | Accepts | GH-OIDC-EVENT-NAME-DEPENDABOT | なし |
 
-**GATES の設計**：任意・監査。JSON 文字列を保持し、`pull_request_target` 等を後から調査できるようにします。イベント種別で認可を拒否するポリシーは現時点で設けません。イベント名を見ただけでジョブ内のコードが信頼できるとは解釈しません。
+**GATES の設計**：任意・監査。JSON 文字列を保持し、`pull_request_target` 等を後から調査できるようにします。GATES の規則としては、イベント種別で拒否しません。イベント名を見ただけでジョブ内のコードが信頼できるとは解釈しません。
 
 ### GOJ-REF-TYPE `ref_type`
 
@@ -430,7 +431,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-CLAIMS-TOKEN-TABLE | なし |
 
-**GATES の設計**：未使用。`ref` との値の整合性を確認せず、認証・認可にも使用しません。
+**GATES の設計**：未使用。`ref` との値の整合性を確認せず、認証にも使用しません。
 
 ### GOJ-REF-PROTECTED `ref_protected`
 
@@ -439,7 +440,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-CLAIM-MEANING | 意味が定まっていなくても、判定に使わない |
 | Accepts | GH-OIDC-CLAIM-TYPE-OBSERVED | 真偽値でなく文字列の `"false"` でも拒否しない |
 
-**GATES の設計**：未使用。Claim 名から保護ブランチ判定の正確な意味を推定して認可に使いません。将来使用する場合は、名前だけでなく GitHub 公式の保証と発行条件を確認します。
+**GATES の設計**：未使用。Claim 名から保護ブランチ判定の正確な意味を推定しません。
 
 ### GOJ-ENVIRONMENT `environment`
 
@@ -457,7 +458,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-CLAIM-MEANING | 意味が定まっていなくても、判定に使わない |
 | Accepts | GH-OIDC-CLAIM-PRESENCE-OBSERVED | なくても拒否しない |
 
-**GATES の設計**：未使用。Environment の認可に使用せず、欠落を拒否しません。
+**GATES の設計**：未使用。GATES の規則としては Environment を確かめず、欠落を拒否しません。
 
 ### GOJ-JOB-WORKFLOW-REF `job_workflow_ref`
 
@@ -475,7 +476,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | Accepts | GH-OIDC-WORKFLOW-REF | なし |
 | Accepts | GH-OIDC-WORKFLOW-REF-OBSERVED | なし |
 
-**GATES の設計**：未使用。必須にもせず `sha` と照合しません。ワークフローの出自を認可に使う機能は現在のスコープ外です。
+**GATES の設計**：未使用。必須にもせず `sha` と照合しません。GATES の規則としては、ワークフローの出自を確かめません。
 
 ### GOJ-REPOSITORY-VISIBILITY `repository_visibility`
 
@@ -491,7 +492,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-CLAIMS-TOKEN-TABLE | なし |
 
-**GATES の設計**：未使用。GitHub-hosted かどうかでトークン発行を制限しません。ランナーが信頼できることの証明としては扱いません。
+**GATES の設計**：未使用。GATES の規則としては、GitHub-hosted かどうかでトークン発行を制限しません。ランナーが信頼できることの証明としては扱いません。
 
 ### GOJ-ISSUER-SCOPE `issuer_scope`
 
@@ -507,7 +508,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 |---|---|---|
 | Accepts | GH-OIDC-CLAIMS-TOKEN-TABLE | なし |
 
-**GATES の設計**：未使用。`run_id` や `run_attempt` の代用にせず、認証・認可・監査へ取り込みません。
+**GATES の設計**：未使用。`run_id` や `run_attempt` の代用にせず、Caller とワークフロー起動属性へ取り込みません。
 
 ## Time
 
@@ -633,7 +634,25 @@ Claims Set は UTF-8 の JSON オブジェクトとし、不正な UTF-8 と、�
 |---|---|---|
 | None | なし | Claims Set を記録するだけで、受理と拒否を決めない |
 
-署名検証を通った Claims Set は、Claim の分類によらずすべての Claim を、ワークフロー起動属性とは別に調査用として監査記録へ残します（[Requirements](../spec/requirements.md) の FR-OPS-003）。残した Claim は、認証、認可、ワークフロー起動属性のどれにも使いません。各 Claim の分類はこの記録によって変わりません。
+署名検証を通った Claims Set は、Claim の分類によらずすべての Claim を、ワークフロー起動属性とは別に調査用として監査記録へ残します（[Requirements](../spec/requirements.md) の FR-OPS-003）。残した Claim は、認証とワークフロー起動属性には使いません。認可に使うのは、[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合) の照合だけです。各 Claim の分類はこの記録によって変わりません。
+
+### GOJ-CLAIM-CONDITION 許可 Caller の Claim の条件との照合
+
+| Relation | Clause | Note |
+|---|---|---|
+| None | なし | JWT の受理と拒否を決めない。受理した JWT の Claims Set を、認可で許可 Caller の条件と照合するだけである |
+
+署名検証を通った Claims Set のどの Claim も、Claim の分類によらず、保護対象の一覧とリポジトリポリシーの許可 Caller の Claim の条件として照合され得ます（[Requirements](../spec/requirements.md) の FR-AUTHZ-009、FR-AUTHZ-011、[Domain Model](domain.md) の RULE-017）。
+照合は次の規則で行います。
+
+- Claim は、エスケープ解除後の名前の厳密一致で引く（[GOJ-CLAIM-NAME-MATCH](#goj-claim-name-match-claim-名の厳密一致) と同じ）
+- 値は、JSON のエスケープを解いた後の文字列と、条件の値の文字列を、コードポイント列の完全一致で比べる。パターン、前方一致、大文字小文字の同一視、Unicode 正規化を行わない
+- Claims Set にない Claim と、値が JSON の文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）は、どの条件の値とも一致しない
+- 照合に使う Claim の値に、文字種、形式、ほかの Claim との一致の検査を加えない。Claims Set 全体の検証（署名、JSON、UTF-8、Claim 名の重複と別名）は、照合の前に済んでいる
+
+照合は受理の条件ではなく、Claim ごとの受理の分類と受理条件を変えません。
+値を検証しないのは、条件が必ず `repository_id` と `repository` を含み、すべての組と一致するときだけ満たされるため、どの Claim を条件に加えても許す範囲が狭まるだけで、書き誤った条件も形のおかしい Claim も、一致しないだけで拒否の側に倒れるためです。
+文字列でない値を一致させないのは、数値や配列と条件の文字列の比べ方を決めないためです。
 
 ### GOJ-DYNAMIC-CLAIM Discovery に掲載されない動的 Claim
 
@@ -643,7 +662,8 @@ Claims Set は UTF-8 の JSON オブジェクトとし、不正な UTF-8 と、�
 | Accepts | GH-OIDC-REPO-PROPERTY-PRESENCE | なし |
 | Accepts | GH-OIDC-REPO-PROPERTY-VALUE | なし |
 
-**GATES の設計**：`repo_property_*` は現在すべて未使用です。存在・欠落・値・型を認証、認可、ワークフロー起動属性の根拠とせず、存在するだけで JWT を拒否しません。署名検証を通った Claims Set の一部として、調査用に監査記録へ残すだけです（[GOJ-VERIFIED-CLAIMS-SET](#goj-verified-claims-set-署名検証済みの-claims-set-の記録)）。例えば `repo_property_business_unit` や `repo_property_pci_compliant` を追加しても、必須 Claim の検証結果は変えません。将来 GitHub が追加する未知 Claim も同様です。ただし Claims Set 全体の JSON の妥当性、名前の重複、署名検証は引き続き必要です。将来この属性を認可に使うときは、意味・型・信頼性・変更権限を別途評価し、受理条件を改訂します。
+**GATES の設計**：`repo_property_*` は現在すべて未使用です。存在・欠落・値・型を認証とワークフロー起動属性の根拠とせず、存在するだけで JWT を拒否しません。署名検証を通った Claims Set の一部として、調査用に監査記録へ残します（[GOJ-VERIFIED-CLAIMS-SET](#goj-verified-claims-set-署名検証済みの-claims-set-の記録)）。例えば `repo_property_business_unit` や `repo_property_pci_compliant` を追加しても、必須 Claim の検証結果は変えません。将来 GitHub が追加する未知 Claim も同様です。ただし Claims Set 全体の JSON の妥当性、名前の重複、署名検証は引き続き必要です。
+`repo_property_*` も、ほかの Claim と同じく許可 Caller の Claim の条件に書けます（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。条件は必須の `repository_id` と `repository` に重ねるだけで、許す範囲を狭めるだけのため、属性の意味・信頼性・変更権限を GATES は評価せず、受理条件も変えません。複数選択の属性のように値が文字列でない Claim は、どの条件の値とも一致しません。
 
 ## Standard Clauses Not Applied
 
@@ -675,7 +695,8 @@ GATES の役割に当たる強い規範の条項のうち、Claims Set を扱い
 | 必須 Claim、Issuer、Audience、時間、ID の整合 | [Requirements](../spec/requirements.md) の FR-AUTHN-001、FR-AUTHN-002、[Domain Model](domain.md) の INV-009 |
 | Claim 名の別名の拒否と、時刻の値の表記 | [Requirements](../spec/requirements.md) の FR-AUTHN-004 |
 | 不変形式 `sub` | [Requirements](../spec/requirements.md) の FR-AUTHN-003、FR-OPS-002 |
-| Caller の Owner ID による認可、Repository ID の監査利用、保護対象とリポジトリポリシーの認可での Repository ID とリポジトリ名の利用 | [Requirements](../spec/requirements.md) の FR-AUTHN-001、FR-AUTHZ-001、FR-AUTHZ-009、FR-AUTHZ-011 |
+| Caller の Owner ID による認可、Repository ID の監査利用 | [Requirements](../spec/requirements.md) の FR-AUTHN-001、FR-AUTHZ-001 |
+| 署名検証を通った Claims Set と許可 Caller の Claim の条件の照合 | [Requirements](../spec/requirements.md) の FR-AUTHZ-009、FR-AUTHZ-011、FR-OPS-003、[Domain Model](domain.md) の RULE-017 |
 | ワークフロー起動属性のベストエフォート監査と、署名検証を通った Claims Set の調査用の記録 | [Requirements](../spec/requirements.md) の FR-OPS-003 |
 
 ## Verification Cases
@@ -691,6 +712,7 @@ GATES の役割に当たる強い規範の条項のうち、Claims Set を扱い
 | 任意・監査 | `environment` 欠落、監査 Claim の型違い、制御文字入りの文字列 | 認証は継続し、ログでは安全に記録 |
 | Claim 名の比較 | `iss`、`ISS`、`iſſ`、`iſS` のような混在、`iß`、`İss`、`ıss`、`\u0069ss`、同時存在 | 厳密一致。GOJ-CLAIM-NAME-ALIAS の 45 個の別名は拒否し、`iß`、`İss`、`ıss` は別名として扱わない。エスケープ解除後の重複は拒否 |
 | 動的 Claim | `repo_property_*` の文字列・複数選択・真偽値文字列、未知 Claim | 追加 Claim があっても、必須 Claim が成立すれば認証を妨げない |
+| Claim の条件との照合 | 条件と同じ値、大文字小文字だけ異なる値、欠落した Claim、数値・配列・真偽値の Claim、エスケープした文字を含む値、未知 Claim と `repo_property_*` | エスケープ解除後の文字列が完全に一致する組だけが条件を満たし、受理と拒否は変わらない |
 | Claims Set の記録 | 署名検証の前の拒否、署名検証の後の Claim の拒否、認証の成功、制御文字入りの値、未知 Claim | 署名検証を通った場合だけ、未知 Claim を含むすべての Claim を残し、制御文字はエスケープする |
 | JSON の曖昧さ | 重複 Claim 名、Unicode エスケープによる重複、不正 UTF-8 | 署名が正しくても拒否 |
 
