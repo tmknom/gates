@@ -23,7 +23,7 @@ Deployment の Repository permissions は、[E2E Tests](e2e-tests.md) の事例�
 | `Contents` | `Read and write` | `contents:read` の発行。書き込みは E2E テストでは使わず、Homebrew tap への Pull Request の作成の検証に使う |
 | `Issues` | `Read and write` | 書き込みの水準の発行、複数の権限の発行、水準の包含 |
 | `Commit statuses` | `Read-only` | GitHub App に付与されていて、発行上限に含まれない `statuses:read` の要求の拒否 |
-| `Pull requests` | `Read and write` | E2E テストでは使わず、Homebrew tap への Pull Request の作成の検証に使う |
+| `Pull requests` | `Read and write` | Claim の条件の事例の `pull_requests:read` と `pull_requests:write` の発行と拒否。Homebrew tap への Pull Request の作成の検証にも使う |
 | `Checks` | 付与しない | 発行上限に含まれて、付与されていない `checks:read` の要求の拒否 |
 | `Single file` | `Read-only`、パスは `gates.yaml` だけ | リポジトリポリシーの読み取り。`single_file:read` の要求がリポジトリポリシーだけで拒否されること |
 
@@ -33,8 +33,9 @@ Deployment の Repository permissions は、[E2E Tests](e2e-tests.md) の事例�
 書き込みは `Issues`、`Contents`、`Pull requests` だけにし、`Workflows`、`Administration`、`Secrets`、`Actions` の書き込みは付与しません。
 書き込みはコードやワークフロー、リポジトリの設定に作用するため、付与するものを検証に要るものだけに絞ります。
 検証環境はリポジトリポリシーを適用する設定に固定するので（§3）、書き込みを要求できるのは、インストール先のリポジトリポリシーが書き込みを許した Caller だけです。
-E2E テストの対象のリポジトリポリシーは、どれも `Contents` と `Pull requests` の書き込みを許しません。
-`Issues` の書き込みも、Issue のイベントで動くワークフローを起動できるため、インストール先のリポジトリにそのワークフローを置きません。
+E2E テストの対象のリポジトリポリシーは、どれも `Contents` の書き込みを許しません。
+`Pull requests` の書き込みは、2 つ目の対象のリポジトリポリシーが、2 つ目の対象の Reusable Workflow の `job_workflow_ref` を条件にした許可 Caller にだけ許します。
+`Issues` の書き込みは、Issue のイベントで動くワークフローを起動できるため、インストール先のリポジトリにそのワークフローを置きません。
 
 ## 2. Repositories to Install
 
@@ -67,72 +68,122 @@ issuable_permissions = [
 ```
 
 - **`issues:write`**：`issues` は `write` だけを含め、`issues:read` の要求が水準の包含で発行されることを確かめる
-- **`contents:write`、`pull_requests:write`**：Homebrew tap への Pull Request の作成の検証に使う。E2E テストは `contents:read` の要求だけを使う
+- **`contents:write`**：Homebrew tap への Pull Request の作成の検証に使う。E2E テストは `contents:read` の要求だけを使う
+- **`pull_requests:write`**：Claim の条件の事例で `read` と `write` の両方を使う。Homebrew tap への Pull Request の作成の検証にも使う
 - **`checks:read`**：GitHub App に付与しないが発行上限に含め、GATES の認可で止めずに GitHub に届け、GitHub App の権限による拒否を確かめる
 - GitHub App に付与した `statuses:read` は発行上限に含めず、発行上限による拒否を確かめる
 - **`single_file:read`**：保護対象の一覧は許し、1 つ目の対象のリポジトリポリシーは許さない権限として、リポジトリポリシーだけによる拒否を確かめる
-- **`actions:read`**：GitHub App に付与しないが発行上限に含め、1 つ目の対象のリポジトリポリシーは許し、保護対象の一覧は許さない権限として、保護対象の一覧だけによる拒否を確かめる。`actions` は `read` だけを含め、`actions:write` の要求が GitHub に届く前に拒否されることも確かめる
+- **`actions:read`**：GitHub App に付与しないが発行上限に含め、1 つ目の対象のリポジトリポリシーは許し、保護対象の一覧は `e2e/claim-conditions` のブランチの `ref` を条件にした許可 Caller だけが許す権限として、保護対象の一覧だけによる拒否と、その条件による認可の通過を確かめる。`actions` は `read` だけを含め、`actions:write` の要求が GitHub に届く前に拒否されることも確かめる
 
 保護対象の一覧は、1 つ目の対象を保護対象にして試験用のリポジトリを許可 Caller にし、ほかは一覧にだけある実在しないリポジトリの名前にします。
+`<試験用のリポジトリの完全名>` は、オーナー名を含み、大文字小文字も GitHub 上の表記のままにします。
 
 ```hcl
 protected_repositories = <<-EOT
   repositories:
-    - id: "<1 つ目の対象の Repository ID>"
-      name: <1 つ目の対象のリポジトリ名>
-      callers:
-        - repository_id: "<試験用のリポジトリの Repository ID>"
-          repository_name: <試験用のリポジトリのリポジトリ名>
+    - repository:
+        id: "<1 つ目の対象の Repository ID>"
+        name: <1 つ目の対象のリポジトリ名>
+      policy:
+        - claims:
+            repository_id: "<試験用のリポジトリの Repository ID>"
+            repository: <試験用のリポジトリの完全名>
           permissions:
             contents: read
             metadata: read
             issues: write
             checks: read
             single_file: read
-    - id: "9000000001"
-      name: gates-e2e-no-callers
-      callers: []
-    - id: "9000000002"
-      name: gates-e2e-other-caller
-      callers:
-        - repository_id: "9000000003"
-          repository_name: gates-e2e-other-caller-source
+        - claims:
+            repository_id: "<試験用のリポジトリの Repository ID>"
+            repository: <試験用のリポジトリの完全名>
+            ref: refs/heads/e2e/claim-conditions
+          permissions:
+            actions: read
+    - repository:
+        id: "9000000001"
+        name: gates-e2e-no-callers
+      policy: []
+    - repository:
+        id: "9000000002"
+        name: gates-e2e-other-caller
+      policy:
+        - claims:
+            repository_id: "9000000003"
+            repository: <オーナー名>/gates-e2e-other-caller-source
           permissions:
             contents: read
-    - id: "9000000004"
-      name: gates-e2e-caller-name-mismatch
-      callers:
-        - repository_id: "<試験用のリポジトリの Repository ID>"
-          repository_name: <試験用のリポジトリのリポジトリ名>-renamed
+    - repository:
+        id: "9000000004"
+        name: gates-e2e-caller-name-mismatch
+      policy:
+        - claims:
+            repository_id: "<試験用のリポジトリの Repository ID>"
+            repository: <試験用のリポジトリの完全名>-renamed
           permissions:
             contents: read
-    - id: "9000000005"
-      name: gates-e2e-caller-id-mismatch
-      callers:
-        - repository_id: "9000000006"
-          repository_name: <試験用のリポジトリのリポジトリ名>
+    - repository:
+        id: "9000000005"
+        name: gates-e2e-caller-id-mismatch
+      policy:
+        - claims:
+            repository_id: "9000000006"
+            repository: <試験用のリポジトリの完全名>
           permissions:
             contents: read
-    - id: "9000000007"
-      name: gates-e2e-read-only
-      callers:
-        - repository_id: "<試験用のリポジトリの Repository ID>"
-          repository_name: <試験用のリポジトリのリポジトリ名>
+    - repository:
+        id: "9000000007"
+        name: gates-e2e-read-only
+      policy:
+        - claims:
+            repository_id: "<試験用のリポジトリの Repository ID>"
+            repository: <試験用のリポジトリの完全名>
           permissions:
             contents: read
             issues: read
+    - repository:
+        id: "9000000008"
+        name: gates-e2e-caller-case-mismatch
+      policy:
+        - claims:
+            repository_id: "<試験用のリポジトリの Repository ID>"
+            repository: <試験用のリポジトリの完全名の、大文字小文字を 1 文字以上変えたもの>
+          permissions:
+            contents: read
+    - repository:
+        id: "9000000009"
+        name: gates-e2e-claim-mismatch
+      policy:
+        - claims:
+            repository_id: "<試験用のリポジトリの Repository ID>"
+            repository: <試験用のリポジトリの完全名>
+            ref: refs/heads/gates-e2e-nonexistent
+          permissions:
+            contents: read
+    - repository:
+        id: "9000000010"
+        name: gates-e2e-claim-missing
+      policy:
+        - claims:
+            repository_id: "<試験用のリポジトリの Repository ID>"
+            repository: <試験用のリポジトリの完全名>
+            gates_e2e_missing: gates-e2e
+          permissions:
+            contents: read
 EOT
 ```
 
-Repository ID は `gh api repos/<オーナー>/<リポジトリ> --jq .id` で調べ、引用符で囲みます。
+Repository ID と完全名は `gh api repos/<オーナー>/<リポジトリ> --jq '[.id, .full_name] | @tsv'` で調べ、Repository ID は引用符で囲みます。
 `gates-e2e-` で始まる名前のリポジトリは、許可オーナーに作りません。
 実在しない名前の保護対象への要求は、発行の前の認可で拒否され、GitHub 側にリポジトリが要らないためです。
-`9000000001` から `9000000007` の ID は、インストール先の 2 つのリポジトリと試験用のリポジトリの ID でなければ、どの値でも構いません。
+`9000000001` から `9000000010` の ID は、インストール先の 3 つのリポジトリと試験用のリポジトリの ID でなければ、どの値でも構いません。
+`gates_e2e_missing` は、OIDC JWT にない Claim の名前として置きます。
 
-1 つ目の対象の許可 Caller の上限には、E2E テストの事例が 1 つ目の対象に要求する権限をすべて含めます。
+1 つ目の対象の必須の Claim だけの許可 Caller の上限には、E2E テストの事例が 1 つ目の対象に要求する権限のうち、`actions:read` 以外をすべて含めます。
 上限から外れた権限を要求する事例は、保護対象の条件で拒否されて結果が変わるためです。
+`actions:read` は、`e2e/claim-conditions` のブランチの `ref` を条件にした許可 Caller だけが許し、Claim の条件による認可の通過と、ほかのブランチからの拒否を作ります。
 2 つ目の対象は保護対象にせず、保護対象でない対象への要求と、保護対象と混ぜた要求を確かめます。
-事例と一覧の対応は [E2E Tests](e2e-tests.md) の Success Cases と Protected Repositories Cases にあります。
+事例と一覧の対応は [E2E Tests](e2e-tests.md) の Success Cases、Protected Repositories Cases、Claim Conditions Cases にあります。
 
 リポジトリポリシーは適用する設定に固定します。
 
@@ -146,9 +197,11 @@ repository_policy_enforcement = true
 
 ```yaml
 # 1 つ目の対象
-callers:
-  - repository_id: "<試験用のリポジトリの Repository ID>"
-    repository_name: <試験用のリポジトリのリポジトリ名>
+version: v1alpha1
+policy:
+  - claims:
+      repository_id: "<試験用のリポジトリの Repository ID>"
+      repository: <試験用のリポジトリの完全名>
     permissions:
       contents: read
       metadata: read
@@ -159,19 +212,52 @@ callers:
 
 ```yaml
 # 2 つ目の対象
-callers:
-  - repository_id: "<試験用のリポジトリの Repository ID>"
-    repository_name: <試験用のリポジトリのリポジトリ名>
+version: v1alpha1
+policy:
+  - claims:
+      repository_id: "<試験用のリポジトリの Repository ID>"
+      repository: <試験用のリポジトリの完全名>
     permissions:
       contents: read
       metadata: read
       issues: read
+  - claims:
+      repository_id: "<試験用のリポジトリの Repository ID>"
+      repository: <試験用のリポジトリの完全名>
+      ref: refs/heads/e2e/claim-conditions
+    permissions:
+      pull_requests: read
+  - claims:
+      repository_id: "<試験用のリポジトリの Repository ID>"
+      repository: <試験用のリポジトリの完全名>
+      job_workflow_ref: <2 つ目の対象の完全名>/.github/workflows/_e2e-reusable-issue-token.yml@refs/heads/main
+    permissions:
+      pull_requests: write
+  - claims:
+      repository_id: "<試験用のリポジトリの Repository ID>"
+      repository: <試験用のリポジトリの完全名>
+      gates_e2e_missing: gates-e2e
+    permissions:
+      checks: read
 ```
 
 1 つ目の対象のリポジトリポリシーは、E2E テストの事例が 1 つ目の対象に要求する権限のうち、`single_file:read` 以外をすべて含めます。
 `checks:read` は、Payload の拒否の事例を GitHub の `422` まで届けるために要ります。
 2 つ目の対象の `issues` を `read` にするのは、`issues:write` の要求をリポジトリポリシーの権限の上限で拒否させるためです。
-事例とリポジトリポリシーの対応は [E2E Tests](e2e-tests.md) の Repository Policy Cases にあります。
+2 つ目の対象の `pull_requests` と `checks` は、必須の Claim のほかに Claim の条件を持つ許可 Caller だけが許し、許可 Caller に当たったかを発行の結果で区別します。
+事例とリポジトリポリシーの対応は [E2E Tests](e2e-tests.md) の Repository Policy Cases と Claim Conditions Cases にあります。
+
+2 つ目の対象の既定ブランチには、`.github/workflows/_e2e-reusable-issue-token.yml` を、本リポジトリの同じ名前のファイルから写して置きます。
+リポジトリポリシーの `job_workflow_ref` の条件が、このファイルを指します。
+Contents API で置くには、GitHub CLI の OAuth の認証に `workflow` のスコープが要り、ない場合は 2 つ目の対象を clone して push します。
+
+2 つ目の対象の Settings → Actions → General の Access を、`Accessible from repositories owned by '<ユーザー名>' user` にします。
+非公開のリポジトリの Reusable Workflow を、同じユーザーの非公開のリポジトリである試験用のリポジトリから呼ぶためです（[GitHub — Managing GitHub Actions settings for a repository](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#allowing-access-to-components-in-a-private-repository)）。
+REST API では次のコマンドで設定します。
+
+```bash
+gh api -X PUT repos/<2 つ目の対象の完全名>/actions/permissions/access -f access_level=user
+```
 
 接続情報のほかに E2E テストが使う Variables は、E2E Tests の Setup にあります。
 

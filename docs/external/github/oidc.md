@@ -14,6 +14,7 @@ Unconfirmed の条項には、確定に要る確認を Confirmation に書きま
 
 Observed の条項が根拠にする JWT は、どれも個人アカウントの private リポジトリで発行されたものです。
 [GitHub OIDC JWT](../../research/github/oidc-jwt.md) の 6 件は Audience を指定せずに取得し、起動イベント、再利用ワークフロー、Environment の条件を変えて記録しています。
+同じ文書のうち、別のリポジトリの再利用ワークフローを呼んだ 3 件は、GATES の Audience で取得し、GATES の監査記録に残った `claims_set` から、呼び出し元と呼ばれた再利用ワークフローを示す Claim だけを記録しています。
 [GitHub OIDC Custom Audience](../../research/github/custom-audience.md) の 2 件は、workflow_dispatch で起動したワークフローから、URL でない文字列を Audience に指定して取得し、値ではなく型だけを記録しています。
 [GitHub Repository Identity](../../research/github/repository-identity.md) は、push で起動したワークフローから、リポジトリの改名の前と後に取得した 2 件と、GATES の監査記録に残った 1 件について、リポジトリを示す Claim だけを記録しています。
 
@@ -393,6 +394,20 @@ Audience を指定した 2 件は、ここに挙げた Claim と `aud` の型だ
 - **Evidence**：Observed
 - **Source**：[GitHub OIDC JWT](../../research/github/oidc-jwt.md)
 - **Statement**：個人アカウントの private リポジトリで Audience を指定せずに発行された 6 件の JWT では、`job_workflow_ref` は再利用ワークフローを使わないジョブにも含まれ、値は `workflow_ref` と同じである。再利用ワークフローを使うジョブでは、`job_workflow_ref` は再利用ワークフローを指し、`workflow_ref` は呼び出し元のワークフローを指す。再利用ワークフローを別のコミットのコミット SHA で参照した 1 件では、`job_workflow_ref` の `@` の後がそのコミット SHA で、`job_workflow_sha` は `sha` とも `workflow_sha` とも異なる
+
+### GH-OIDC-REUSABLE-CALLER-CLAIMS 再利用ワークフローのジョブの呼び出し元の Claim
+
+- **Evidence**：Documented
+- **Source**：[Using OpenID Connect with reusable workflows — How the token works with reusable workflows](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-with-reusable-workflows#how-the-token-works-with-reusable-workflows)
+- **Statement**：再利用ワークフローのジョブの JWT では、`workflow`、`ref` などの標準の Claim（公式資料の「standard claims」）は呼び出し元のワークフローを示し、`job_workflow_ref` は呼ばれた再利用ワークフローを示す
+
+### GH-OIDC-REUSABLE-OTHER-REPOSITORY-OBSERVED 別のリポジトリの再利用ワークフローで記録した Claim
+
+- **Evidence**：Observed
+- **Source**：[GitHub OIDC JWT — Reusable Workflows in Another Repository](../../research/github/oidc-jwt.md#reusable-workflows-in-another-repository)
+- **Statement**：個人アカウントの private リポジトリの push で起動したジョブから、同じアカウントの別の private リポジトリの再利用ワークフローを呼んだ 3 件では、`repository`、`ref`、`sha`、`sub`、`workflow_ref`、`workflow_sha` は呼び出し元の値である。`job_workflow_ref` の `@` の後は、ブランチ名で呼べば `refs/heads/<ブランチ>`、タグ名で呼べば `refs/tags/<タグ>`、コミット SHA で呼べばその SHA である。3 件で `uses` に書いたブランチ、タグ、コミット SHA はどれも同じコミットを指し、`job_workflow_sha` は 3 件とも、そのコミットの SHA である
+
+`job_workflow_ref` の `@` の後は呼び出し元が `uses` に書いた値で決まるため、呼び出し元が `uses` に書く ref（ブランチ名、タグ名、コミット SHA の書き分けを含む）を限るには、`job_workflow_ref` を `@` の後まで含めて比べます。
 
 ### GH-OIDC-ORGANIZATION-JWT Organization が所有するリポジトリの JWT
 

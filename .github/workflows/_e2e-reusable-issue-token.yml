@@ -1,0 +1,56 @@
+name: E2E Reusable Issue Token
+on:
+  workflow_call:
+    inputs:
+      repositories:
+        description: The repositories input of the Action
+        type: string
+        required: true
+      permissions:
+        description: The permissions input of the Action
+        type: string
+        required: true
+    secrets:
+      GATES_AWS_ACCOUNT_ID:
+        required: true
+    outputs:
+      outcome:
+        description: The outcome of the Action step
+        value: ${{ jobs.issue.outputs.outcome }}
+      repositories:
+        description: The repositories output of the Action
+        value: ${{ jobs.issue.outputs.repositories }}
+      permissions:
+        description: The permissions output of the Action
+        value: ${{ jobs.issue.outputs.permissions }}
+
+permissions: {}
+
+# Claim の条件の E2E テストで、2 つ目の対象の既定ブランチに置く Reusable Workflow。
+# 呼び出し側のジョブの OIDC JWT の job_workflow_ref が、このファイルを指す。
+# GATES の Action を呼び、結果だけを返す。トークンは返さず、post-entrypoint が失効させる。
+# Variables は呼び出し側のリポジトリのものを使い、Secrets は呼び出し側が名前を指定して渡す。
+# 置き方は docs/contributing/e2e-tests.md の Setup にある
+jobs:
+  issue:
+    name: Issue token
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    outputs:
+      outcome: ${{ steps.gates.outcome }}
+      repositories: ${{ steps.gates.outputs.repositories }}
+      permissions: ${{ steps.gates.outputs.permissions }}
+    steps:
+      - name: Issue token
+        id: gates
+        continue-on-error: true
+        uses: tmknom/gates/actions/issue-token@8990cb90e2dea67260f1fb4da9372fc107d14b75
+        with:
+          repositories: ${{ inputs.repositories }}
+          permissions: ${{ inputs.permissions }}
+          role-arn: arn:aws:iam::${{ secrets.GATES_AWS_ACCOUNT_ID }}:role/${{ vars.GATES_ROLE_NAME }}
+          function-name: ${{ vars.GATES_FUNCTION_NAME }}
+          aws-region: ${{ vars.GATES_AWS_REGION }}
+          audience: ${{ vars.GATES_AUDIENCE }}

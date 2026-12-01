@@ -119,9 +119,13 @@ jobs:
           - { case: above-policy-limit, targets: "secondary", permissions: "issues:write" }
           # 2 つ目の対象だけが拒否し、要求の全体を拒否する
           - { case: mixed-above-policy-limit, targets: "primary,secondary", permissions: "issues:write" }
+          # secondary のリポジトリポリシーは、e2e/claim-conditions のブランチの ref を条件にした許可 Caller だけが pull_requests:read を許す。
+          # このワークフローは別のブランチで動くため、条件を満たさない
+          - { case: ref-mismatch, targets: "secondary", permissions: "pull_requests:read" }
           # 保護対象の一覧と発行上限は single_file:read を許し、primary のリポジトリポリシーだけが許さない
           - { case: policy-only, targets: "primary", permissions: "single_file:read" }
           # 発行上限と primary のリポジトリポリシーは actions:read を許し、保護対象の一覧だけが許さない。
+          # 保護対象の一覧は e2e/claim-conditions のブランチの ref を条件にして actions:read を許し、このワークフローは別のブランチで動く。
           # 保護対象の一覧で止まらなければ、GitHub App に付与していないため GitHub の 422 になる
           - { case: protected-only, targets: "primary", permissions: "actions:read" }
           # リポジトリポリシーのない対象は、どの Caller の要求も拒否する
@@ -274,7 +278,7 @@ jobs:
           for case in same-level lower-level multiple; do
             check "Allow (${case})" allow
           done
-          for case in above-policy-limit mixed-above-policy-limit policy-only protected-only \
+          for case in above-policy-limit mixed-above-policy-limit ref-mismatch policy-only protected-only \
             no-policy mixed-no-policy too-many-repositories; do
             check "Deny (${case})" deny
           done

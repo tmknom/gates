@@ -35,6 +35,8 @@ jobs:
           - { case: other-caller, targets: "gates-e2e-other-caller", permissions: "contents:read" }
           - { case: caller-name-mismatch, targets: "gates-e2e-caller-name-mismatch", permissions: "contents:read" }
           - { case: caller-id-mismatch, targets: "gates-e2e-caller-id-mismatch", permissions: "contents:read" }
+          # 許可 Caller の repository の条件が、試験用のリポジトリの完全名と大文字小文字だけ異なる
+          - { case: caller-case-mismatch, targets: "gates-e2e-caller-case-mismatch", permissions: "contents:read" }
           - { case: above-caller-limit, targets: "gates-e2e-read-only", permissions: "issues:write" }
           - { case: unlisted-permission, targets: "gates-e2e-read-only", permissions: "checks:read" }
           - { case: mixed-other-caller, targets: "primary,gates-e2e-other-caller", permissions: "contents:read" }
@@ -144,7 +146,7 @@ jobs:
             echo "::error::$1"
             failed=1
           }
-          for case in no-allowed-callers other-caller caller-name-mismatch caller-id-mismatch \
+          for case in no-allowed-callers other-caller caller-name-mismatch caller-id-mismatch caller-case-mismatch \
             above-caller-limit unlisted-permission mixed-other-caller mixed-above-caller-limit; do
             name="Case (${case})"
             job="$(jq -c --arg name "${name}" 'select(.name == $name)' <<< "${jobs_json}")"

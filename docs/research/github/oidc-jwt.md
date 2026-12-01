@@ -2,6 +2,7 @@
 
 本ドキュメントでは、GitHub OIDC が扱う JWT Claim を実際に取得し、その結果を記述します。
 GitHub Actions の実環境で実行し、ログへ出力した値を掲載しています。
+Reusable Workflows in Another Repository の節だけは、取得の方法、調査日、検証環境が違い、節の中に書いています。
 
 - 調査日: **2026/10/30〜2026/10/31**
 - 検証環境: 個人アカウントのプライベートリポジトリ
@@ -236,6 +237,50 @@ GitHub Actions の実環境で実行し、ログへ出力した値を掲載し�
 }
 ```
 
+## Reusable Workflows in Another Repository
+
+ほかのリポジトリが提供する Reusable Workflow を、ブランチ、タグ、コミット SHA で呼んだジョブの Claim です。
+GATES の Audience で取得した JWT の Claim のうち、呼び出し側と呼ばれる側を示すものだけを、GATES の監査記録の `claims_set`（署名を検証した Payload）から記録しました。
+
+- 調査日: **2026/12/01**
+- 検証環境: 同じ個人アカウントの 2 つのプライベートリポジトリ。呼ばれる側のリポジトリの Actions の Access を、同じ個人アカウントのリポジトリから呼べる設定にした
+
+### 起動条件
+
+- Trigger Event: push（呼び出し側のブランチ `research-branch`）
+- Reusable Workflows: `octocat/shared-workflows/.github/workflows/reusable.yml@<ref>`。`<ref>` は `main`、タグ `v1`、コミット SHA の 3 通りで、どれも同じコミットを指す
+- GitHub Environment: なし
+
+呼び出し側の別のブランチへの push で起動した、Reusable Workflow を通さないジョブの Claim も、同じ方法で記録しました。
+
+### Payload
+
+3 通りで値が同じ Claim は次のとおりです。
+`ref`、`sha`、`workflow_ref`、`workflow_sha`、`repository`、`sub` は、呼び出し側の値でした。
+
+```json
+{
+  "event_name": "push",
+  "job_workflow_sha": "557ca50fa5a17294d2950cb3992f14dc4d03090e",
+  "ref": "refs/heads/research-branch",
+  "repository": "octocat/example-repo",
+  "sha": "00661965ed8327bb0aba156ea4ef5bdc171e6fd8",
+  "sub": "repo:octocat@583231/example-repo@1234567890:ref:refs/heads/research-branch",
+  "workflow_ref": "octocat/example-repo/.github/workflows/oidc.yml@refs/heads/research-branch",
+  "workflow_sha": "00661965ed8327bb0aba156ea4ef5bdc171e6fd8"
+}
+```
+
+`job_workflow_ref` は、呼び出し方ごとに次の値でした。
+
+| 呼び出し | `job_workflow_ref` |
+|---|---|
+| `@main` | `octocat/shared-workflows/.github/workflows/reusable.yml@refs/heads/main` |
+| `@v1` | `octocat/shared-workflows/.github/workflows/reusable.yml@refs/tags/v1` |
+| `@557ca50fa5a17294d2950cb3992f14dc4d03090e` | `octocat/shared-workflows/.github/workflows/reusable.yml@557ca50fa5a17294d2950cb3992f14dc4d03090e` |
+
+Reusable Workflow を通さないジョブでは、`job_workflow_ref` と `job_workflow_sha` は `workflow_ref` と `workflow_sha` と同じ値で、`environment` の Claim はありませんでした。
+
 ## GitHub Environment
 
 ### 起動条件
@@ -286,7 +331,7 @@ GitHub Actions の実環境で実行し、ログへ出力した値を掲載し�
 
 ## Header
 
-Payload と異なり、Header はすべて共通でした。
+Payload と異なり、ログへ出力した JWT の Header はすべて共通でした。
 
 ```json
 {

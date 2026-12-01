@@ -17,6 +17,8 @@ E2E テストのワークフローは本リポジトリの `.github/workflows/` 
 | [_e2e-cancel.yml](../../.github/workflows/_e2e-cancel.yml) | 後続ステップが失敗したジョブと、後続ステップの実行中にキャンセルしたジョブで、post-entrypoint がトークンを失効させること。メインの処理の最中に SIGINT を受けた Action が、受けた時点に応じて終えること |
 | [_e2e-protected.yml](../../.github/workflows/_e2e-protected.yml) | 検証環境の固定の保護対象の一覧で、保護対象の条件を満たさない要求が、GitHub に届く前に認可拒否になり、Action の結果と注釈に表れること |
 | [_e2e-repository-policy.yml](../../.github/workflows/_e2e-repository-policy.yml) | 検証環境の対象に置いたリポジトリポリシーの内容の違いで、リポジトリポリシーが許す要求の発行と、リポジトリポリシーか保護対象の一覧の片方だけが許さない要求、リポジトリポリシーのない対象、対象の件数の上限による認可拒否 |
+| [_e2e-claim-conditions.yml](../../.github/workflows/_e2e-claim-conditions.yml) | 検証環境の固定の保護対象の一覧とリポジトリポリシーの Claim の条件で、条件を満たす許可 Caller の権限の上限の和に含まれる要求が認可を通ること、2 つ目の対象が提供する Reusable Workflow からの発行と、条件を満たさない要求の拒否 |
+| [_e2e-reusable-issue-token.yml](../../.github/workflows/_e2e-reusable-issue-token.yml) | 2 つ目の対象の既定ブランチに置き、`_e2e-claim-conditions.yml` から呼ばれる。Action でトークンを受け取り、結果だけを返す |
 | [_e2e-reusable-credential-leak.yml](../../.github/workflows/_e2e-reusable-credential-leak.yml) | ほかのワークフローから呼ばれ、同じワークフロー実行の完了したジョブのログ全体に、資格情報の文字列がないこと |
 
 ログの検索は、資格情報が漏れていないことを保証しません。
@@ -235,8 +237,9 @@ SIGINT が、Action がシグナルを扱い始める前に届いた可能性が
 | --- | --- | --- | --- |
 | `no-allowed-callers` | `gates-e2e-no-callers` | `contents:read` | 許可 Caller のない保護対象 |
 | `other-caller` | `gates-e2e-other-caller` | `contents:read` | 許可 Caller に当たらない Caller |
-| `caller-name-mismatch` | `gates-e2e-caller-name-mismatch` | `contents:read` | Repository ID が一致してリポジトリ名が一致しない Caller |
-| `caller-id-mismatch` | `gates-e2e-caller-id-mismatch` | `contents:read` | リポジトリ名が一致して Repository ID が一致しない Caller |
+| `caller-name-mismatch` | `gates-e2e-caller-name-mismatch` | `contents:read` | `repository_id` の条件が一致し、`repository` の条件が一致しない Caller |
+| `caller-id-mismatch` | `gates-e2e-caller-id-mismatch` | `contents:read` | `repository` の条件が一致し、`repository_id` の条件が一致しない Caller |
+| `caller-case-mismatch` | `gates-e2e-caller-case-mismatch` | `contents:read` | `repository` の条件が、Caller の完全名と大文字小文字だけ異なる Caller |
 | `above-caller-limit` | `gates-e2e-read-only` | `issues:write` | 許可 Caller の上限より高い水準 |
 | `unlisted-permission` | `gates-e2e-read-only` | `checks:read` | 許可 Caller の上限にない権限名 |
 | `mixed-other-caller` | 1 つ目の対象と `gates-e2e-other-caller` | `contents:read` | 許可される保護対象と、許可 Caller に当たらない Caller の保護対象を混ぜた要求の全体 |
@@ -260,11 +263,12 @@ SIGINT が、Action がシグナルを扱い始める前に届いた可能性が
 
 | 対象 | 保護対象 | リポジトリポリシーの権限の上限 |
 | --- | --- | --- |
-| 1 つ目の対象 | 保護対象（許可 Caller の上限は `contents:read`、`metadata:read`、`issues:write`、`checks:read`、`single_file:read`） | `contents:read`、`metadata:read`、`issues:write`、`checks:read`、`actions:read` |
-| 2 つ目の対象 | 保護対象でない | `contents:read`、`metadata:read`、`issues:read` |
+| 1 つ目の対象 | 保護対象（必須の Claim だけの許可 Caller の上限は `contents:read`、`metadata:read`、`issues:write`、`checks:read`、`single_file:read`。`e2e/claim-conditions` のブランチの `ref` を条件にした許可 Caller の上限は `actions:read`） | `contents:read`、`metadata:read`、`issues:write`、`checks:read`、`actions:read` |
+| 2 つ目の対象 | 保護対象でない | 必須の Claim だけの許可 Caller は `contents:read`、`metadata:read`、`issues:read`。ほかに Claim の条件を持つ許可 Caller（[Claim Conditions Cases](#claim-conditions-cases)） |
 | 3 つ目の対象 | 保護対象でない | リポジトリポリシーを置かない |
 
-どのリポジトリポリシーも、試験用のリポジトリだけを許可 Caller にします。
+どのリポジトリポリシーも、許可 Caller の `repository_id` と `repository` の条件を試験用のリポジトリにします。
+このワークフローの要求には、必須の Claim のほかに Claim の条件を持つ許可 Caller はどれも当たりません。`ref` を条件にした許可 Caller に当たらないのは、このワークフローが `e2e/claim-conditions` 以外のブランチで動くためです。
 
 | 事例 | 対象 | `permissions` の入力 | 期待する結果 |
 | --- | --- | --- | --- |
@@ -273,8 +277,9 @@ SIGINT が、Action がシグナルを扱い始める前に届いた可能性が
 | `multiple` | 1 つ目と 2 つ目の対象 | `contents:read` | 発行。保護対象と保護対象でない対象の両方のリポジトリポリシーが許す |
 | `above-policy-limit` | 2 つ目の対象 | `issues:write` | 認可拒否。発行上限は許し、リポジトリポリシーの権限の上限が許さない |
 | `mixed-above-policy-limit` | 1 つ目と 2 つ目の対象 | `issues:write` | 認可拒否。2 つ目の対象だけが許さず、要求の全体を拒否する |
+| `ref-mismatch` | 2 つ目の対象 | `pull_requests:read` | 認可拒否。リポジトリポリシーで `pull_requests:read` を許すのは `ref` を条件にした許可 Caller だけで、その条件を満たさない |
 | `policy-only` | 1 つ目の対象 | `single_file:read` | 認可拒否。発行上限と保護対象の一覧は許し、リポジトリポリシーだけが許さない |
-| `protected-only` | 1 つ目の対象 | `actions:read` | 認可拒否。発行上限とリポジトリポリシーは許し、保護対象の一覧だけが許さない |
+| `protected-only` | 1 つ目の対象 | `actions:read` | 認可拒否。発行上限とリポジトリポリシーは許し、保護対象の一覧だけが許さない。保護対象の一覧で `actions:read` を許すのは `ref` を条件にした許可 Caller だけで、その条件を満たさない |
 | `no-policy` | 3 つ目の対象 | `contents:read` | 認可拒否。リポジトリポリシーがない |
 | `mixed-no-policy` | 1 つ目と 3 つ目の対象 | `contents:read` | 認可拒否。リポジトリポリシーのない対象を含む要求の全体を拒否する |
 | `too-many-repositories` | 実在しない 11 件の名前 | `contents:read` | 認可拒否。適用するデプロイの対象の件数の上限（10 件）を超え、KMS と GitHub API に進まない |
@@ -293,9 +298,56 @@ SIGINT が、Action がシグナルを扱い始める前に届いた可能性が
 - **リポジトリポリシーを読んだ後の対象の作り直し**：Installation の対象を削除する必要がある
 - **リポジトリポリシーを適用しない設定のデプロイ**：検証環境の固定の設定を切り替える必要がある
 
+### Claim Conditions Cases
+
+`_e2e-claim-conditions.yml` は、[Testing Environment Setup](setup-environment.md) の保護対象の一覧とリポジトリポリシーの Claim の条件で、許可と拒否を確かめます。
+条件の `ref` は、このワークフローを動かす `e2e/claim-conditions` のブランチです。
+事例は設定を切り替えずに、許可 Caller の条件と権限の違いで作ります。
+必須の Claim のほかに Claim の条件を持つ許可 Caller の上限には、必須の Claim だけの許可 Caller が許さない権限を書き、当たったかを発行の結果で区別します。
+
+| 置き場所 | 許可 Caller の、必須の Claim のほかの条件 | 権限の上限 |
+| --- | --- | --- |
+| 1 つ目の対象の保護対象の一覧 | `ref: refs/heads/e2e/claim-conditions` | `actions:read` |
+| 2 つ目の対象のリポジトリポリシー | `ref: refs/heads/e2e/claim-conditions` | `pull_requests:read` |
+| 2 つ目の対象のリポジトリポリシー | `job_workflow_ref` が 2 つ目の対象の `_e2e-reusable-issue-token.yml@refs/heads/main` | `pull_requests:write` |
+| 2 つ目の対象のリポジトリポリシー | OIDC JWT にない Claim | `checks:read` |
+| `gates-e2e-claim-mismatch` の保護対象の一覧 | 存在しないブランチの `ref` | `contents:read` |
+| `gates-e2e-claim-missing` の保護対象の一覧 | OIDC JWT にない Claim | `contents:read` |
+
+`pull_requests` は、発行上限と GitHub App の権限にある権限です。
+`actions:read` と `checks:read` は、発行上限にあり GitHub App に付与していない権限で、GATES の認可を通れば GitHub の `422` になります。
+
+次の表では、`ref` を条件にした許可 Caller を「`ref` の許可 Caller」と書きます。
+
+| 事例 | Action を呼ぶ場所 | 対象 | `permissions` の入力 | 期待する結果 |
+| --- | --- | --- | --- | --- |
+| `ref-match` | 試験用のリポジトリのジョブ | 2 つ目の対象 | `pull_requests:read` | 発行。`ref` の許可 Caller が許す |
+| `union` | 試験用のリポジトリのジョブ | 2 つ目の対象 | `contents:read,pull_requests:read` | 発行。どの許可 Caller も単独では許さず、必須の Claim だけの許可 Caller と `ref` の許可 Caller の和が許す |
+| `protected-ref-match` | 試験用のリポジトリのジョブ | 1 つ目の対象 | `actions:read` | `github_issuance_rejected`。保護対象の一覧の `ref` の許可 Caller が許し、`actions:read` を GitHub App に付与していないため `422` になる |
+| `protected-union` | 試験用のリポジトリのジョブ | 1 つ目の対象 | `contents:read,actions:read` | `github_issuance_rejected`。保護対象の一覧の 2 つの許可 Caller の和が許す |
+| `ref-match-above-limit` | 試験用のリポジトリのジョブ | 2 つ目の対象 | `pull_requests:write` | 認可拒否。Reusable Workflow を通さないジョブで、`ref` の許可 Caller には当たるが、当たった許可 Caller の上限の和に含まれない |
+| `policy-claim-missing` | 試験用のリポジトリのジョブ | 2 つ目の対象 | `checks:read` | 認可拒否。OIDC JWT にない Claim を条件にした許可 Caller には当たらない |
+| `claim-mismatch` | 試験用のリポジトリのジョブ | `gates-e2e-claim-mismatch` | `contents:read` | 認可拒否。必須の Claim は一致し、ほかの条件を満たす許可 Caller がない |
+| `claim-missing` | 試験用のリポジトリのジョブ | `gates-e2e-claim-missing` | `contents:read` | 認可拒否。必須の Claim は一致し、OIDC JWT にない Claim の条件を満たさない |
+| `Reusable workflow` | 2 つ目の対象の Reusable Workflow（`@main` で呼ぶ） | 2 つ目の対象 | `pull_requests:write` | 発行。`job_workflow_ref` を条件にした許可 Caller が許す |
+
+`ref` の条件を満たさない要求の拒否は、別のブランチで動く Repository Policy の `ref-mismatch` と `protected-only` が確かめます。
+試験用のリポジトリのジョブで動く事例のうち、発行と認可拒否の事例は、Repository Policy Cases と同じ方法で確かめます。
+`github_issuance_rejected` の事例は、Action が `github_issuance_rejected` の注釈を書いて失敗し、Output が空で、post-entrypoint が失効を試みないことを確かめます。
+Reusable Workflow の事例の結果は、呼び出し側の `Check reusable workflow result` のジョブが、Reusable Workflow の出力（Action の `outcome`、`repositories`、`permissions`）で確かめます。
+
+次の事例は、検証環境では起こさず、Lambda のローカルの試験と [Alloy Models](../../formal/alloy/README.md) で確かめています。
+
+- **値が文字列でない Claim（`exp` など）を条件にした許可 Caller**：数値の Claim の値は要求のたびに変わり、条件に書いた値が一致しないことと、文字列でないために一致しないことを、結果で区別できない
+- **`environment` を条件にした許可 Caller**：Environment の保護ルールの設定が要る。照合の規則はほかの Claim と同じである
+- **Reusable Workflow を commit SHA かタグで呼んだ要求**：`job_workflow_ref` の `@` の後ろが呼び出し側の書いた ref で決まること（ブランチは `refs/heads/…`、タグは `refs/tags/…`、commit SHA はそのまま）は、[GitHub OIDC JWT](../research/github/oidc-jwt.md) に記録している。`@refs/heads/main` の条件に当たらないことは、ほかの条件を満たさない事例と同じ照合で決まる
+
+ほかのリポジトリからの要求（`repository_id` も `repository` も一致しない Caller）は、試験用のリポジトリが 1 つのため起こさず、試験用のリポジトリと ID も名前も違う許可 Caller を置いた Protected Repositories Cases の `other-caller` で、許可 Caller に当たらない場合の照合を確かめています。
+
 ## Setup
 
-試験用のリポジトリは、許可オーナーのリポジトリで、GitHub App のインストール先に含めません。
+試験用のリポジトリは、許可オーナーの非公開のリポジトリで、GitHub App のインストール先に含めません。
+試験用のリポジトリを非公開にするのは、2 つ目の対象の非公開の Reusable Workflow を、同じユーザーの非公開のリポジトリから呼ぶためです（[Testing Environment Setup](setup-environment.md)）。
 GitHub Actions 用 IAM Role の信頼ポリシーは、不変 ID 入りの形式の `sub` だけを受け付けるため、試験用のリポジトリの OIDC の `sub` をその形式にしておきます（[AWS Infrastructure Design](../design/aws-infrastructure.md)）。
 ワークフローは試験用のリポジトリ自身を、要求していない対象として読めないことと、Installation の対象外として拒否されることを確かめるため、インストール先に含めると試験が失敗します。
 GitHub App のインストール先は、対象として使う 3 つのリポジトリだけにします。
@@ -309,9 +361,21 @@ mkdir -p <試験用のリポジトリ>/.github/actions
 cp -R .github/actions/_e2e-revoked-token <試験用のリポジトリ>/.github/actions/
 ```
 
+`_e2e-claim-conditions.yml` の `reusable-workflow` のジョブの `uses` は、式を使えないため、`OWNER/TARGET_SECONDARY` と書いています（[GitHub — Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_iduses)）。
+写した後に、`GATES_TARGET_SECONDARY` の値（2 つ目の対象の完全名）に置き換えます。
+
+```bash
+sed -i.bak 's|OWNER/TARGET_SECONDARY/|<2 つ目の対象の完全名>/|' <試験用のリポジトリ>/.github/workflows/_e2e-claim-conditions.yml
+```
+
+`_e2e-reusable-issue-token.yml` は、2 つ目の対象の既定ブランチの `.github/workflows/` にも置きます。
+置き方と、2 つ目の対象の Actions の設定は [Testing Environment Setup](setup-environment.md) にあります。
+
 `workflow_dispatch` は、試験用のリポジトリの既定のブランチにあるワークフローにしか使えません。
 既定のブランチに取り込む前に動かすときは、写したワークフローの `on:` に、決まった名前のブランチへの `push` を加えます。
-`_e2e-reusable-credential-leak.yml` はほかのワークフローから呼ばれるだけのため、加えません。
+`_e2e-reusable-credential-leak.yml` と `_e2e-reusable-issue-token.yml` はほかのワークフローから呼ばれるだけのため、加えません。
+E2E Claim Conditions は、[Claim Conditions Cases](#claim-conditions-cases) の `ref` の条件に合わせて、表のブランチで動かします。
+`workflow_dispatch` で既定のブランチから動かすと、`ref` の条件を満たさず、許可の事例が失敗します。
 
 ```yaml
 on:
@@ -330,6 +394,7 @@ on:
 | E2E Cancel | `e2e/cancel` |
 | E2E Protected Repositories | `e2e/protected-repositories` |
 | E2E Repository Policy | `e2e/repository-policy` |
+| E2E Claim Conditions | `e2e/claim-conditions` |
 
 
 試験用のリポジトリに、次の Secrets と Variables を登録します。
@@ -366,7 +431,7 @@ on:
 
 | 変更した範囲 | 動かす E2E |
 | --- | --- |
-| Lambda のコード、`go.mod`、Terraform | Success、Failure、Payload Rejection、Protected Repositories、Repository Policy |
+| Lambda のコード、`go.mod`、Terraform | Success、Failure、Payload Rejection、Protected Repositories、Repository Policy、Claim Conditions |
 | Docker Action | Success、Failure、Cancel、Interval |
 | E2E のワークフロー | 変えたワークフロー |
 
@@ -399,9 +464,10 @@ git push origin HEAD:e2e/failure
 | Invoke の間隔と実行時間 | CloudWatch Logs の `REPORT` 行 | 間隔の試験で、2 回目以降の Invoke に `Init Duration` がなく、直前の Invoke からの間隔が 1 分前後である |
 | Payload の拒否の監査記録 | CloudWatch Logs | Payload の拒否のワークフローの `request_id` ごとに `audit record` の行がちょうど 1 行あり、`result` が期待したエラーコードと一致する。`invalid_request` は `claims_set`、`caller`、`request`、`installation` がなく、`reason` に未知のフィールドの名前や Payload の断片がない。`invalid_id_token` は `caller` と `installation` がない。`authorization_denied` は `caller` と `request` があり `installation` がない。`github_issuance_rejected` だけに `installation` がある |
 | KMS の署名の数 | CloudTrail と CloudWatch Logs | Payload の拒否のワークフローの時間帯の KMS の `Sign` の記録が、`github_issuance_rejected` の事例の数（4）と一致する。ほかの事例は KMS と GitHub API に進まない |
-| 保護対象の事例の監査記録 | CloudWatch Logs | 保護対象の事例のワークフローの `request_id` ごとに `audit record` の行がちょうど 1 行あり、`result` が `authorization_denied` で、`installation` がなく、`request.permissions` が要求した水準のまま。`reason` は `matches protected repositories[` を含み、`caller-name-mismatch` は `matches the caller repository id but not the name`、`caller-id-mismatch` は `matches the caller repository name but not the id`、`no-allowed-callers` は `no allowed callers are listed`、`other-caller` と `mixed-other-caller` は `no allowed caller matches both the caller repository id and name`、上限を超えた 3 つの事例は `permissions are not within the permission limit` を含む。どの `reason` にも、保護対象と許可 Caller の ID と名前がない |
+| 保護対象の事例の監査記録 | CloudWatch Logs | 保護対象の事例のワークフローの `request_id` ごとに `audit record` の行がちょうど 1 行あり、`result` が `authorization_denied` で、`installation` がなく、`request.permissions` が要求した水準のまま。`reason` は `matches protected repositories[` を含み、`caller-name-mismatch` と `caller-case-mismatch` は `policy[0] matches the repository id but not the repository full name`、`caller-id-mismatch` は `policy[0] matches the repository full name but not the repository id`、`no-allowed-callers` は `no allowed callers are listed`、`other-caller` と `mixed-other-caller` は `no allowed caller matches the repository id or the repository full name`、上限を超えた 3 つの事例は `allowed callers match all claim conditions, but permissions are not within the union of their permission limits` を含む。どの `reason` にも、保護対象と許可 Caller の ID と名前、Claim の条件の名前と値がない |
 | 保護対象の事例の KMS の署名の数 | CloudTrail と CloudWatch Logs | 保護対象の事例のワークフローの時間帯に、KMS の `Sign` の記録がない |
-| リポジトリポリシーの事例の監査記録 | CloudWatch Logs | リポジトリポリシーの事例のワークフローの `request_id` ごとに `audit record` の行がちょうど 1 行ある。許可の事例は `result` が `success`、拒否の事例は `authorization_denied`。`protected-only` と `too-many-repositories` を除くどの事例にも `installation` があり、`policy_read_revocation` が `succeeded`。`protected-only` と `too-many-repositories` には `installation` も `policy_read_revocation` もない。`reason` は、`above-policy-limit` と `policy-only` が `repositories[0]: permissions are not within the permission limit of the repository policy`、`mixed-above-policy-limit` が `repositories[1]: ` で始まる同じ文言、`no-policy` が `repositories[0]: repository policy is not found`、`mixed-no-policy` が `repositories[1]: repository policy is not found`、`protected-only` が `matches protected repositories[`、`too-many-repositories` が `repositories count exceeds the limit under repository policy enforcement` を含む。どの `reason` にも、リポジトリポリシーの許可 Caller の ID と名前がない |
+| リポジトリポリシーの事例の監査記録 | CloudWatch Logs | リポジトリポリシーの事例のワークフローの `request_id` ごとに `audit record` の行がちょうど 1 行ある。許可の事例は `result` が `success`、拒否の事例は `authorization_denied`。`protected-only` と `too-many-repositories` を除くどの事例にも `installation` があり、`policy_read_revocation` が `succeeded`。`protected-only` と `too-many-repositories` には `installation` も `policy_read_revocation` もない。`reason` は、`above-policy-limit`、`ref-mismatch`、`policy-only` が `repositories[0]: repository policy has allowed callers matching all claim conditions, but permissions are not within the union of their permission limits`、`mixed-above-policy-limit` が `repositories[1]: ` で始まる同じ文言、`no-policy` が `repositories[0]: repository policy is not found`、`mixed-no-policy` が `repositories[1]: repository policy is not found`、`protected-only` が `matches protected repositories[0]: allowed callers match all claim conditions, but permissions are not within the union of their permission limits`、`too-many-repositories` が `repositories count exceeds the limit under repository policy enforcement` を含む。どの `reason` にも、リポジトリポリシーの許可 Caller の ID と名前、Claim の条件の名前と値、許可 Caller の位置がない |
+| Claim の条件の事例の監査記録 | CloudWatch Logs | Claim の条件の事例のワークフローの `request_id` ごとに `audit record` の行がちょうど 1 行あり、`claims_set` がある。許可の事例は `result` が `success`、`protected-ref-match` と `protected-union` は `github_issuance_rejected`、拒否の事例は `authorization_denied`。`claim-mismatch` と `claim-missing` は `installation` がなく、`reason` が `matches protected repositories[<J>]: an allowed caller matches the repository id and full name, but none matches all claim conditions` を含む（`<J>` は一覧の中のその保護対象の位置）。`ref-match-above-limit` と `policy-claim-missing` は `repositories[0]: repository policy has allowed callers matching all claim conditions, but permissions are not within the union of their permission limits` を含む。許可の事例の `claims_set.ref` は `refs/heads/e2e/claim-conditions`、`Reusable workflow` の `claims_set.job_workflow_ref` は 2 つ目の対象の `.github/workflows/_e2e-reusable-issue-token.yml@refs/heads/main` である。どの `reason` にも、Claim の条件の名前と値、許可 Caller の位置がない |
 | 適用する設定の監査記録 | CloudWatch Logs | Success、Failure、Payload Rejection の監査記録のうち、`installation` のある記録には `policy_read_revocation` がある。`success` と、GitHub App に付与していない権限の `github_issuance_rejected`（`not-granted`、`partially-not-granted`）では `succeeded`、Installation の対象外の `github_issuance_rejected`（`installation`、`not-installed`、`partially-not-installed`）では、リポジトリポリシーを読むトークンの発行が拒否されるため `not_attempted` |
 | 資格情報の非記録 | CloudWatch Logs | 同じ時間帯のロググループに `ghs_`、`eyJ`、`ASIA`、`FwoG`、`IQoJ` の文字列がない |
 

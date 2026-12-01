@@ -56,18 +56,33 @@ jobs:
 | Action のコミットの SHA | `uses` の `<コミット>` |
 | インストール対象のリポジトリ | `repositories`。ここにないリポジトリは要求できない |
 | 使える権限（GitHub App に付与され、発行上限が許す権限） | `permissions`。ここにない権限は要求できない |
-| 要求する保護対象と、保護対象ごとに、ワークフローを置くリポジトリ（許可 Caller のリポジトリ）に許された権限の上限 | `repositories` と `permissions` |
+| 要求する保護対象と、保護対象ごとの、ワークフローを置くリポジトリの許可 Caller の Claim の条件と権限の上限 | `repositories` と `permissions`。Claim の条件は、ワークフローの起動の仕方に合わせる（この節の末尾） |
 | リポジトリポリシーを適用しているか | `repositories`。適用していれば 10 件まで |
 
 ワークフローを置くリポジトリも、許可オーナーのものでなければなりません。
 接続情報をそのリポジトリから参照できるかも、運用者に確かめます。
 Dependabot のワークフローは GitHub Actions の Secrets を参照できないため、Dependabot のワークフローで使うなら、Dependabot の Secrets にも登録してもらいます。
-保護対象を要求するワークフローを新しく置くときは、先に運用者に、要求する保護対象ごとに、そのリポジトリを許可 Caller に加え、要る権限を権限の上限に含めてもらいます。
+保護対象を要求するワークフローを新しく置くときは、先に運用者に、要求する保護対象ごとに、ワークフローを置くリポジトリの許可 Caller を加え、要る権限を権限の上限に含めてもらいます。
 加える前の要求と、権限の上限を超える要求は、ほかのリポジトリと一緒に要求していても、要求全体が `authorization_denied` で失敗します。
 
-リポジトリポリシーを適用しているなら、要求するリポジトリごとに、リポジトリの管理者に、リポジトリポリシーでワークフローを置くリポジトリを許可 Caller に加え、要る権限を権限の上限に含めてもらいます。
+リポジトリポリシーを適用しているなら、要求するリポジトリごとに、リポジトリの管理者に、リポジトリポリシーでワークフローを置くリポジトリの許可 Caller を加え、要る権限を権限の上限に含めてもらいます。
 ワークフローを置くリポジトリ自身を要求するときも要ります。
 加える前の要求と、権限の上限を超える要求は、同じく要求全体が `authorization_denied` で失敗します。
+
+許可 Caller に、`repository_id` と `repository` のほかに Claim の条件が書かれていれば、条件を満たす起動の仕方でだけ発行されます。
+
+- **ブランチ（`ref`）**：条件のブランチ（`refs/heads/main` なら main）への push などで起動したワークフローから要求する。`pull_request` で起動したワークフローの `ref` は `refs/pull/<番号>/merge` で、当てはまらない
+- **Reusable Workflow（`job_workflow_ref`）**：条件に書かれた Reusable Workflow（通常は要求するリポジトリが提供するもの）を、ジョブの `uses` で呼ぶ。`@` の後ろは条件と同じブランチにする（条件が `@refs/heads/main` なら `@main`）。呼ぶジョブに `id-token: write` を与え、Reusable Workflow が求める Secrets を渡す。自分のワークフローに同じステップを写しても当てはまらない
+
+```yaml
+jobs:
+  release:
+    permissions:
+      id-token: write
+    uses: example-owner/repo-a/.github/workflows/release.yml@main
+    secrets:
+      GATES_AWS_ACCOUNT_ID: ${{ secrets.GATES_AWS_ACCOUNT_ID }}
+```
 
 ## 3. Rules to Follow
 
@@ -251,7 +266,7 @@ Action の Output の `permissions` は、要求した `contents:write,pull_requ
 
 Action は、`::error::` の注釈で失敗の段階と原因を示します。
 注釈をもとに [Troubleshooting](troubleshooting.md) で直し方を引き、直せなければ運用者に伝えます。
-許可 Caller でないリポジトリからの保護対象の要求、リポジトリポリシーが許さない要求、権限の上限を超える要求も、ほかの認可の拒否と同じ `error code "authorization_denied"` の注釈になり、注釈からは原因を見分けられません。
+許可 Caller の Claim の条件を満たさない保護対象の要求、リポジトリポリシーが許さない要求、権限の上限を超える要求も、ほかの認可の拒否と同じ `error code "authorization_denied"` の注釈になり、注釈からは原因を見分けられません。
 複数のリポジトリを要求して失敗したときは、1 件ずつ要求すると、拒否されるリポジトリを絞り込めます。
 運用者は、注釈の `request_id` から原因を調べられます。
 
