@@ -69,40 +69,7 @@ func TestNewLimit_ErrorDoesNotContainInput(t *testing.T) {
 	}
 }
 
-//trace:checks AC-AUTHZ-011
-func TestLimit_Contains(t *testing.T) {
-	tests := []struct {
-		name     string
-		limit    []string
-		levels   map[string]string
-		contains bool
-	}{
-		{name: "same level returns true", limit: []string{"contents", "write"}, levels: map[string]string{"contents": "write"}, contains: true},
-		{name: "read under write returns true", limit: []string{"contents", "write"}, levels: map[string]string{"contents": "read"}, contains: true},
-		{name: "higher level returns false", limit: []string{"contents", "read"}, levels: map[string]string{"contents": "write"}, contains: false},
-		{name: "permission name outside the limit returns false", limit: []string{"contents", "write"}, levels: map[string]string{"issues": "read"}, contains: false},
-		{name: "one of two entries outside the limit returns false", limit: []string{"contents", "write"}, levels: map[string]string{"contents": "read", "issues": "read"}, contains: false},
-		{name: "implied permission entry outside the limit returns false", limit: []string{"contents", "write"}, levels: map[string]string{"contents": "read", "metadata": "read"}, contains: false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			limit := mustNewLimit(t, tt.limit...)
-			if got := limit.Contains(mustNewPermissions(t, tt.levels)); got != tt.contains {
-				t.Errorf("Limit(%v).Contains(%v) = %v, want %v", tt.limit, tt.levels, got, tt.contains)
-			}
-		})
-	}
-}
-
-func TestLimit_ContainsZeroValueIsFalse(t *testing.T) {
-	t.Run("zero value limit returns false", func(t *testing.T) {
-		if (permission.Limit{}).Contains(mustNewPermissions(t, map[string]string{"contents": "read"})) {
-			t.Errorf("Limit{}.Contains({contents:read}) = true, want false")
-		}
-	})
-}
-
-//trace:checks AC-AUTHZ-018
+//trace:checks AC-AUTHZ-011 AC-AUTHZ-018
 func TestUnionContains(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -110,6 +77,12 @@ func TestUnionContains(t *testing.T) {
 		levels   map[string]string
 		contains bool
 	}{
+		{name: "same level returns true", limits: [][]string{{"contents", "write"}}, levels: map[string]string{"contents": "write"}, contains: true},
+		{name: "read under write returns true", limits: [][]string{{"contents", "write"}}, levels: map[string]string{"contents": "read"}, contains: true},
+		{name: "higher level returns false", limits: [][]string{{"contents", "read"}}, levels: map[string]string{"contents": "write"}, contains: false},
+		{name: "permission name outside the limit returns false", limits: [][]string{{"contents", "write"}}, levels: map[string]string{"issues": "read"}, contains: false},
+		{name: "one of two entries outside the limit returns false", limits: [][]string{{"contents", "write"}}, levels: map[string]string{"contents": "read", "issues": "read"}, contains: false},
+		{name: "implied permission entry outside the limit returns false", limits: [][]string{{"contents", "write"}}, levels: map[string]string{"contents": "read", "metadata": "read"}, contains: false},
 		{name: "entries split across two limits return true", limits: [][]string{{"contents", "read"}, {"issues", "write"}}, levels: map[string]string{"contents": "read", "issues": "write"}, contains: true},
 		{name: "higher of two levels for one permission name returns true", limits: [][]string{{"contents", "write"}, {"contents", "read"}}, levels: map[string]string{"contents": "write"}, contains: true},
 		{name: "one entry outside every limit returns false", limits: [][]string{{"contents", "read"}, {"issues", "write"}}, levels: map[string]string{"contents": "read", "pull_requests": "read"}, contains: false},
@@ -124,6 +97,12 @@ func TestUnionContains(t *testing.T) {
 				t.Errorf("UnionContains(%v, %v) = %v, want %v", tt.limits, tt.levels, got, tt.contains)
 			}
 		})
+	}
+}
+
+func TestUnionContains_ZeroValueLimitIsFalse(t *testing.T) {
+	if permission.UnionContains([]permission.Limit{{}}, mustNewPermissions(t, map[string]string{"contents": "read"})) {
+		t.Error("UnionContains({Limit{}}, {contents:read}) = true, want false")
 	}
 }
 

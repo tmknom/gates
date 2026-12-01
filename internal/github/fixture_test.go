@@ -11,6 +11,7 @@ import (
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 const (
@@ -118,7 +119,7 @@ func resolve(t *testing.T, client *github.Client) (authz.Installation, error) {
 func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 	t.Helper()
 	inputs := newGrantInputs(t, permissions)
-	grant, err := authz.Grant(inputs.caller, inputs.request, allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyNotEnforced, newInstallation(t, false))
+	grant, err := authz.Grant(inputs.caller, stringclaims.StringClaims{}, inputs.request, allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyNotEnforced, newInstallation(t, false))
 	if err != nil {
 		t.Fatalf("Grant returned error: %v", err)
 	}
@@ -129,7 +130,7 @@ func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 func policyReadGrant(t *testing.T) authz.PolicyReadGrant {
 	t.Helper()
 	inputs := newGrantInputs(t, contentsRead)
-	grant, err := authz.GrantPolicyRead(inputs.caller, inputs.request, allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyEnforced, newInstallation(t, false))
+	grant, err := authz.GrantPolicyRead(inputs.caller, stringclaims.StringClaims{}, inputs.request, allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyEnforced, newInstallation(t, false))
 	if err != nil {
 		t.Fatalf("GrantPolicyRead returned error: %v", err)
 	}
@@ -148,7 +149,7 @@ type grantInputs struct {
 // 発行上限は、認可を判定し直しても通るよう、要求の Permissions と同じ組にする。
 func newGrantInputs(t *testing.T, permissions map[string]string) grantInputs {
 	t.Helper()
-	c, err := caller.NewCaller(recordedAccountID, 1234567890, "example-repo", 4004, 1, caller.WorkflowTriggerAttributes{})
+	c, err := caller.NewCaller(recordedAccountID, 1234567890, 4004, 1, caller.WorkflowTriggerAttributes{})
 	if err != nil {
 		t.Fatalf("NewCaller returned error: %v", err)
 	}
@@ -170,7 +171,7 @@ func newGrantInputs(t *testing.T, permissions map[string]string) grantInputs {
 	if err != nil {
 		t.Fatalf("NewIssuablePermissions returned error: %v", err)
 	}
-	// 保護対象のない一覧にする。保護対象の条件は Authorization と Token Issuer が確かめるため
+	// 保護対象のない一覧にする。保護対象の条件は Authorization と Token Issuer が確かめるため。照合する許可 Caller がないため、文字列の Claim の集合は Claim を持たない値で足りる
 	noProtectedRepositories, err := protected.Parse("repositories: []\n")
 	if err != nil {
 		t.Fatalf("Parse returned error: %v", err)

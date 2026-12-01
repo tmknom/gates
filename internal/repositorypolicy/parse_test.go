@@ -13,7 +13,7 @@ func TestParse(t *testing.T) {
 	tests := []struct {
 		name        string
 		document    string
-		wantVerdict allowedcaller.ClaimConditionVerdict
+		wantVerdict allowedcaller.Verdict
 	}{
 		{name: "document of the format example is parsed", document: validDocument, wantVerdict: allowedcaller.VerdictAllowed},
 		{name: "empty policy is parsed as allowing no caller", document: "version: v1alpha1\npolicy: []\n", wantVerdict: allowedcaller.VerdictNoAllowedCallers},

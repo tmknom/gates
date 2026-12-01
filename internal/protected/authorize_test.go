@@ -2,116 +2,130 @@ package protected
 
 import (
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/repository"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
-// authorizeDocument は、許可 Caller が 2 つの保護対象、許可 Caller のない保護対象、別の許可 Caller だけを持つ保護対象を並べる。
+// authorizeDocument は、条件の異なる許可 Caller を持つ保護対象、許可 Caller のない保護対象、別の許可 Caller だけを持つ保護対象、
+// 必須の組のほかの条件を満たさない許可 Caller だけを持つ保護対象を並べる。
 const authorizeDocument = `repositories:
-  - id: "200"
-    name: platform-infra
-    callers:
-      - repository_id: "100"
-        repository_name: deploy-tools
+  - repository:
+      id: "200"
+      name: platform-infra
+    policy:
+      - claims:
+          repository_id: "100"
+          repository: tmknom/deploy-tools
         permissions:
           contents: write
           pull_requests: read
           repository_projects: admin
-      - repository_id: "300"
-        repository_name: release-tools
+      - claims:
+          repository_id: "100"
+          repository: tmknom/deploy-tools
+          ref: refs/heads/main
+        permissions:
+          issues: write
+      - claims:
+          repository_id: "300"
+          repository: tmknom/release-tools
         permissions:
           contents: read
-  - id: "201"
-    name: audit-records
-    callers: []
-  - id: "202"
-    name: shared-config
-    callers:
-      - repository_id: "300"
-        repository_name: release-tools
+  - repository:
+      id: "201"
+      name: audit-records
+    policy: []
+  - repository:
+      id: "202"
+      name: shared-config
+    policy:
+      - claims:
+          repository_id: "300"
+          repository: tmknom/release-tools
+        permissions:
+          contents: read
+  - repository:
+      id: "203"
+      name: release-only
+    policy:
+      - claims:
+          repository_id: "100"
+          repository: tmknom/deploy-tools
+          ref: refs/heads/release
         permissions:
           contents: read
 `
 
-//trace:checks AC-AUTHZ-011
+// deployTools、releaseTools、otherCaller は、判定の基準にする Claims Set の Claim である。ケースは、ここから 1 か所だけ変える。
+var (
+	deployTools  = map[string]string{"repository_id": "100", "repository": "tmknom/deploy-tools", "ref": "refs/heads/main"}
+	releaseTools = map[string]string{"repository_id": "300", "repository": "tmknom/release-tools", "ref": "refs/heads/main"}
+	otherCaller  = map[string]string{"repository_id": "999", "repository": "tmknom/other", "ref": "refs/heads/main"}
+)
+
+//trace:checks AC-AUTHZ-011 AC-AUTHZ-018
 func TestRepositories_Authorize(t *testing.T) {
 	const (
 		platform = "example-org/platform-infra"
 		audit    = "example-org/audit-records"
 		shared   = "example-org/shared-config"
+		release  = "example-org/release-only"
 		app      = "example-org/app"
 	)
 	tests := []struct {
 		name         string
 		document     string
-		callerID     int64
-		callerName   string
+		claims       map[string]string
+		overrides    map[string]string
 		repositories []string
 		levels       map[string]string
 		wantErr      error
 		wantMessage  string
 	}{
-		{name: "list without protected repositories accepts any request", document: "repositories: []\n", callerID: 999, callerName: "other", repositories: []string{platform}, levels: map[string]string{"contents": "write"}},
-		{name: "request without protected repositories is accepted", callerID: 999, callerName: "other", repositories: []string{app}, levels: map[string]string{"contents": "write"}},
-		{name: "same level as the permission limit is accepted", callerID: 100, callerName: "deploy-tools", repositories: []string{platform}, levels: map[string]string{"contents": "write", "pull_requests": "read"}},
-		{name: "read under write is accepted", callerID: 100, callerName: "deploy-tools", repositories: []string{platform}, levels: map[string]string{"contents": "read"}},
-		{name: "write and read under admin are accepted", callerID: 100, callerName: "deploy-tools", repositories: []string{platform}, levels: map[string]string{"repository_projects": "write", "contents": "read"}},
-		{name: "allowed caller name differing only in case is accepted", callerID: 100, callerName: "Deploy-Tools", repositories: []string{platform}, levels: map[string]string{"contents": "read"}},
-		{name: "protected and unprotected targets allowed for the caller are accepted", callerID: 100, callerName: "deploy-tools", repositories: []string{app, platform}, levels: map[string]string{"contents": "read"}},
-		{name: "two protected repositories allowing the caller are accepted", callerID: 300, callerName: "release-tools", repositories: []string{platform, shared}, levels: map[string]string{"contents": "read"}},
+		{name: "list without protected repositories accepts any request", document: "repositories: []\n", claims: otherCaller, repositories: []string{platform}, levels: map[string]string{"contents": "write"}},
+		{name: "request without protected repositories is accepted", claims: otherCaller, repositories: []string{app}, levels: map[string]string{"contents": "write"}},
+		{name: "same level as the permission limit is accepted", claims: deployTools, repositories: []string{platform}, levels: map[string]string{"contents": "write", "pull_requests": "read"}},
+		{name: "protected and unprotected targets allowed for the caller are accepted", claims: deployTools, repositories: []string{app, platform}, levels: map[string]string{"contents": "read"}},
+		{name: "two protected repositories allowing the caller are accepted", claims: releaseTools, repositories: []string{platform, shared}, levels: map[string]string{"contents": "read"}},
 		{
-			name: "higher level than the permission limit is denied", callerID: 100, callerName: "deploy-tools", repositories: []string{platform}, levels: map[string]string{"pull_requests": "write"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "repositories[0] matches protected repositories[0]: permissions are not within the permission limit of callers[0]",
+			name: "higher level than the permission limits is denied", claims: deployTools, repositories: []string{platform}, levels: map[string]string{"pull_requests": "write"},
+			wantErr: errExceedsPermissionLimit, wantMessage: "repositories[0] matches protected repositories[0]: allowed callers match all claim conditions, but permissions are not within the union of their permission limits",
 		},
 		{
-			name: "permission name outside the permission limit is denied", callerID: 100, callerName: "deploy-tools", repositories: []string{platform}, levels: map[string]string{"issues": "read"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "repositories[0] matches protected repositories[0]: permissions are not within the permission limit of callers[0]",
+			name: "caller meeting only the required claims is denied", claims: deployTools, repositories: []string{release}, levels: map[string]string{"contents": "read"},
+			wantErr: errOtherConditionsUnmet, wantMessage: "repositories[0] matches protected repositories[3]: an allowed caller matches the repository id and full name, but none matches all claim conditions",
 		},
 		{
-			name: "permissions only partly within the permission limit are denied", callerID: 300, callerName: "release-tools", repositories: []string{platform}, levels: map[string]string{"contents": "read", "pull_requests": "read"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "repositories[0] matches protected repositories[0]: permissions are not within the permission limit of callers[1]",
+			name: "repository_id only match shows the position of the allowed caller", claims: releaseTools, overrides: map[string]string{"repository": "tmknom/renamed-tools"}, repositories: []string{platform}, levels: map[string]string{"contents": "read"},
+			wantErr: errRepositoryIDOnly, wantMessage: "repositories[0] matches protected repositories[0]: policy[2] matches the repository id but not the repository full name",
 		},
 		{
-			name: "explicit implied permission outside the permission limit is denied", callerID: 100, callerName: "deploy-tools", repositories: []string{platform}, levels: map[string]string{"contents": "read", "metadata": "read"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "repositories[0] matches protected repositories[0]: permissions are not within the permission limit of callers[0]",
+			name: "repository only match shows the position of the allowed caller", claims: releaseTools, overrides: map[string]string{"repository_id": "999"}, repositories: []string{platform}, levels: map[string]string{"contents": "read"},
+			wantErr: errRepositoryOnly, wantMessage: "repositories[0] matches protected repositories[0]: policy[2] matches the repository full name but not the repository id",
 		},
 		{
-			name: "caller matching no allowed caller is denied", callerID: 999, callerName: "other", repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errNoMatchingAllowedCaller, wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches both the caller repository id and name",
+			name: "caller matching no allowed caller is denied", claims: otherCaller, repositories: []string{platform}, levels: map[string]string{"contents": "read"},
+			wantErr: errNeitherMatches, wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
 		},
 		{
-			name: "caller matching only the id of an allowed caller is denied", callerID: 100, callerName: "renamed-tools", repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errAllowedCallerNameMismatch, wantMessage: "repositories[0] matches protected repositories[0]: callers[0] matches the caller repository id but not the name",
-		},
-		{
-			name: "caller matching only the name of an allowed caller is denied", callerID: 999, callerName: "deploy-tools", repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errAllowedCallerIDMismatch, wantMessage: "repositories[0] matches protected repositories[0]: callers[0] matches the caller repository name but not the id",
-		},
-		{
-			name: "caller matching the id of one allowed caller and the name of another is denied by the id match", callerID: 100, callerName: "release-tools", repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errAllowedCallerNameMismatch, wantMessage: "repositories[0] matches protected repositories[0]: callers[0] matches the caller repository id but not the name",
-		},
-		{
-			name: "caller name outside the repository name rule is denied without another error", callerID: 100, callerName: "deploy tools!" + strings.Repeat("x", 100), repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errAllowedCallerNameMismatch, wantMessage: "repositories[0] matches protected repositories[0]: callers[0] matches the caller repository id but not the name",
-		},
-		{
-			name: "protected repository without allowed callers is denied", callerID: 100, callerName: "deploy-tools", repositories: []string{audit}, levels: map[string]string{"contents": "read"},
+			name: "protected repository without allowed callers is denied", claims: deployTools, repositories: []string{audit}, levels: map[string]string{"contents": "read"},
 			wantErr: errNoAllowedCallers, wantMessage: "repositories[0] matches protected repositories[1]: no allowed callers are listed",
 		},
 		{
-			name: "protected target mixed with unprotected targets is denied as a whole", callerID: 999, callerName: "other", repositories: []string{app, platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errNoMatchingAllowedCaller, wantMessage: "repositories[1] matches protected repositories[0]: no allowed caller matches both the caller repository id and name",
+			name: "protected target mixed with unprotected targets is denied as a whole", claims: otherCaller, repositories: []string{app, platform}, levels: map[string]string{"contents": "read"},
+			wantErr: errNeitherMatches, wantMessage: "repositories[1] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
 		},
 		{
-			name: "only one of two protected repositories allowing the caller is denied", callerID: 100, callerName: "deploy-tools", repositories: []string{platform, shared}, levels: map[string]string{"contents": "read"},
-			wantErr: errNoMatchingAllowedCaller, wantMessage: "repositories[1] matches protected repositories[2]: no allowed caller matches both the caller repository id and name",
+			name: "only one of two protected repositories allowing the caller is denied", claims: deployTools, repositories: []string{platform, shared}, levels: map[string]string{"contents": "read"},
+			wantErr: errNeitherMatches, wantMessage: "repositories[1] matches protected repositories[2]: no allowed caller matches the repository id or the repository full name",
 		},
 		{
-			name: "target name differing only in case matches the protected repository", callerID: 999, callerName: "other", repositories: []string{"example-org/PLATFORM-INFRA"}, levels: map[string]string{"contents": "read"},
-			wantErr: errNoMatchingAllowedCaller, wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches both the caller repository id and name",
+			name: "target name differing only in case matches the protected repository", claims: otherCaller, repositories: []string{"example-org/PLATFORM-INFRA"}, levels: map[string]string{"contents": "read"},
+			wantErr: errNeitherMatches, wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
 		},
 	}
 	for _, tt := range tests {
@@ -120,11 +134,13 @@ func TestRepositories_Authorize(t *testing.T) {
 			if document == "" {
 				document = authorizeDocument
 			}
+			claims := maps.Clone(tt.claims)
+			maps.Copy(claims, tt.overrides)
 			requested := make([]repository.FullName, 0, len(tt.repositories))
 			for _, s := range tt.repositories {
 				requested = append(requested, mustParseFullName(t, s))
 			}
-			err := mustParse(t, document).Authorize(mustRepositoryID(t, tt.callerID), tt.callerName, requested, mustNewPermissions(t, tt.levels))
+			err := mustParse(t, document).Authorize(stringclaims.New(claims), requested, mustNewPermissions(t, tt.levels))
 			if tt.wantErr == nil {
 				if err != nil {
 					t.Errorf("Authorize returned error: %v", err)
@@ -138,8 +154,54 @@ func TestRepositories_Authorize(t *testing.T) {
 	}
 }
 
+// 理由の文言は Claim の条件の名前と値を含めない（AC-AUTHZ-018）
+//
+//trace:checks AC-AUTHZ-018
+func TestRepositories_Authorize_ReasonDoesNotContainClaims(t *testing.T) {
+	const document = `repositories:
+  - repository:
+      id: "200"
+      name: platform-infra
+    policy:
+      - claims:
+          repository_id: "100"
+          repository: secret/deploy-tools
+          secret_claim: secret_value
+        permissions:
+          contents: read
+      - claims:
+          repository_id: "101"
+          repository: secret/other-tools
+        permissions:
+          contents: read
+`
+	tests := []struct {
+		name   string
+		claims map[string]string
+	}{
+		{name: "other conditions unmet", claims: map[string]string{"repository_id": "100", "repository": "secret/deploy-tools"}},
+		{name: "repository_id only match", claims: map[string]string{"repository_id": "100", "repository": "secret/renamed"}},
+		{name: "repository only match", claims: map[string]string{"repository_id": "999", "repository": "secret/deploy-tools"}},
+		{name: "neither matches", claims: map[string]string{"repository_id": "999", "repository": "secret/renamed"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requested := []repository.FullName{mustParseFullName(t, "example-org/platform-infra")}
+			err := mustParse(t, document).Authorize(stringclaims.New(tt.claims), requested, mustNewPermissions(t, map[string]string{"contents": "read"}))
+			if err == nil {
+				t.Fatal("Authorize returned no error")
+			}
+			for _, s := range []string{"secret", "repository_id", "100", "999"} {
+				if strings.Contains(err.Error(), s) {
+					t.Errorf("Authorize error %q contains %q", err, s)
+				}
+			}
+		})
+	}
+}
+
 func TestRepositories_AuthorizeZeroValue(t *testing.T) {
-	err := Repositories{}.Authorize(mustRepositoryID(t, 1), "other", []repository.FullName{mustParseFullName(t, "example-org/app")}, mustNewPermissions(t, map[string]string{"contents": "read"}))
+	err := Repositories{}.Authorize(stringclaims.New(otherCaller), []repository.FullName{mustParseFullName(t, "example-org/app")}, mustNewPermissions(t, map[string]string{"contents": "read"}))
 	if !errors.Is(err, errUninitialized) {
 		t.Errorf("Authorize error = %v, want %v", err, errUninitialized)
 	}

@@ -199,6 +199,7 @@ Terraform の変数の検証は、環境変数の値のうち Lambda が初期�
 - **許可権限に含まれない組**：発行上限と許可 Caller の権限の上限の組が許可権限に含まれること。Terraform で確かめるには、Go のコードが列挙する許可権限を Terraform にも写すことになり、列挙が 2 か所になって、一致を確かめる仕組みが別に要るためである
 - **復号した値から見分けられない YAML の誤り**：`yamldecode` はアンカーとエイリアスを展開し（[Terraform — yamldecode](https://developer.hashicorp.com/terraform/language/functions/yamldecode)）、重複したキーを後勝ちで読むなど、Lambda より多くの YAML を受け付けるため、重複したキー、アンカー、エイリアス、`yamldecode` が対応する型のタグ（`!!str` など）、ディレクティブ、BOM などの誤りは Plan を通る
 - **文字列以外に解決される引用符のない名前と権限**：`yamldecode` は、YAML の Core Schema では文字列に解決される `yes` や `on` を真偽値に復号する。文字列であることを求めると、Lambda が受け付ける値まで拒否するため、名前と権限が文字列であることは確かめない
+- **文字列以外に解決される引用符のない Claim の条件のキー**：`yamldecode` は `1:` や `true:` のキーを文字列のキーに復号するため、Plan を通る
 
 これらの誤りを含む設定も Plan と Apply を通り、適用した後の最初の Invoke で初期化の失敗になり、どの要求にもトークンを返しません。
 Terraform の変数の説明に、Plan を通っても Lambda が拒否する誤りがあることを書きます。
@@ -209,7 +210,8 @@ Terraform の変数の説明に、Plan を通っても Lambda が拒否する誤
 - Client ID と Audience は、前後の空白を拒否する。前後の空白は書き損じであることが多く、Plan の時点で気付けるようにするためである
 - Audience を `https://github.com` や `https://github.com/` で始まる値と比べるときは、Unicode の小文字化で比べる。Lambda は ASCII の範囲で比べる
 - 保護対象の一覧の引用符のない名前は、`yamldecode` が復号した値の表記で、文字種と重複を確かめる。`2001-12-14` は日時の表記に変わって名前の文字種を外れ、`yes` と `on` はどちらも `true` になって重複と判定される。Lambda は書いたとおりの文字列として受け付けるが、Plan で拒否される。名前を引用符で囲めば、書いたとおりの文字列で確かめる
-- Claim の条件の引用符のない値は、`yamldecode` が復号した値が文字列であることを確かめる。`yes` と `on` は真偽値に復号され、Lambda は文字列として受け付けるが、Plan で拒否される。名前と権限と違って文字列であることを確かめるのは、引用符を忘れた ID（`repository_id: 100`）を Plan の時点で拒否するためで、Claim の値を引用符で囲めば、Lambda が受け付ける値はどれも Plan を通る
+- Claim の条件の引用符のない値は、`yamldecode` が復号した値が文字列であることを確かめる。`y`、`yes`、`on`、`n`、`no`、`off` などは真偽値に復号され、Lambda は文字列として受け付けるが、Plan で拒否される。名前と権限と違って文字列であることを確かめるのは、引用符を忘れた ID（`repository_id: 100`）を Plan の時点で拒否するためである
+- 同じ `policy` の中の `claims` の重複は、`yamldecode` が復号した値で比べる。引用符のない `2001-12-14` は日時の表記に、キーの `y` と `on` はどちらも `true` に変わるため、Lambda が異なると読む `claims` を重複と判定することがある。Claim の条件のキーと値を引用符で囲めば、Lambda が受け付ける値はどれも Plan を通る
 
 Lambda は、環境変数の合計が 4096 バイトを超える設定を Apply の時点で拒否します（[AWS Lambda Environment Size](../research/aws/lambda-environment-size.md)）。
 保護対象の一覧は保護対象と許可 Caller の数、Claim の条件の組の数に比例して長くなり、コメントも合計に数えられるため、Plan の時点で合計を確かめます。

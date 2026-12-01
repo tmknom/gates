@@ -3,7 +3,9 @@ package authz_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/tmknom/gates/internal/authz"
@@ -12,6 +14,7 @@ import (
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
 	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 const (
@@ -21,32 +24,34 @@ const (
 
 const installationID = 5005
 
-// callerRepositoryID と callerRepositoryName は、mustNewCaller が作る Caller のリポジトリで、protectedRepositoriesDocument の許可 Caller に当たる。
-// callerRepository は、そのリポジトリの完全名で、callerClaims の repository の値である。
+// callerRepositoryID は、mustNewCaller が作る Caller のリポジトリの ID である。
+// callerRepository は、そのリポジトリの完全名である。どちらも callerClaims の値で、protectedRepositoriesDocument の許可 Caller に当たる。
 const (
-	callerRepositoryID   = 3003
-	callerRepositoryName = "deploy-tools"
-	callerRepository     = allowedOwnerName + "/" + callerRepositoryName
+	callerRepositoryID = 3003
+	callerRepository   = allowedOwnerName + "/deploy-tools"
 )
 
-// callerClaims は、mustNewCaller が作る Caller を確定した JWT の Claims Set の fake である。
-var callerClaims = stringClaims{"repository_id": "3003", "repository": callerRepository, "ref": "refs/heads/main"}
+// callerClaims は、mustNewCaller が作る Caller を確定した JWT の文字列の Claim の集合である。
+var callerClaims = callerClaimsWith(nil)
 
 // protectedRepositoriesDocument は、テストの保護対象の一覧である。
 // 許可 Caller のある保護対象 app と、許可 Caller のない保護対象 vault を持つ。
 // 許可 Caller の権限の上限は、発行上限より高い水準（pull_requests:write）を含み、発行上限が含む組（issues:write）を含まない。
 const protectedRepositoriesDocument = `repositories:
-  - id: "200"
-    name: app
-    callers:
-      - repository_id: "3003"
-        repository_name: deploy-tools
+  - repository:
+      id: "200"
+      name: app
+    policy:
+      - claims:
+          repository_id: "3003"
+          repository: Example-Org/deploy-tools
         permissions:
           contents: write
           pull_requests: write
-  - id: "201"
-    name: vault
-    callers: []
+  - repository:
+      id: "201"
+      name: vault
+    policy: []
 `
 
 var contentsRead = map[string]string{"contents": "read"}
@@ -75,21 +80,18 @@ func mustNewIssuablePermissions(t *testing.T, notations ...string) permission.Is
 
 func mustNewCaller(t *testing.T, ownerID int64) caller.Caller {
 	t.Helper()
-	c, err := caller.NewCaller(ownerID, callerRepositoryID, callerRepositoryName, 4004, 1, caller.WorkflowTriggerAttributes{})
+	c, err := caller.NewCaller(ownerID, callerRepositoryID, 4004, 1, caller.WorkflowTriggerAttributes{})
 	if err != nil {
 		t.Fatalf("NewCaller returned error: %v", err)
 	}
 	return c
 }
 
-// mustNewCallerOf は、許可オーナーのリポジトリから呼び出した Caller を、リポジトリを変えて作る。保護対象の許可 Caller との一致を変えるため。
-func mustNewCallerOf(t *testing.T, repositoryID int64, repositoryName string) caller.Caller {
-	t.Helper()
-	c, err := caller.NewCaller(allowedOwnerID, repositoryID, repositoryName, 4004, 1, caller.WorkflowTriggerAttributes{})
-	if err != nil {
-		t.Fatalf("NewCaller returned error: %v", err)
-	}
-	return c
+// callerClaimsWith は、callerClaims の Claim を overrides で上書きした文字列の Claim の集合を作る。許可 Caller との一致を変えるため。
+func callerClaimsWith(overrides map[string]string) stringclaims.StringClaims {
+	claims := map[string]string{"repository_id": strconv.Itoa(callerRepositoryID), "repository": callerRepository, "ref": "refs/heads/main"}
+	maps.Copy(claims, overrides)
+	return stringclaims.New(claims)
 }
 
 func mustParseProtectedRepositories(t *testing.T, document string) protected.Repositories {
@@ -142,14 +144,6 @@ func repositoriesOf(n int) []string {
 		repositories[i] = fmt.Sprintf("Example-Org/repo%d", i)
 	}
 	return repositories
-}
-
-// stringClaims は、Claim の名前から文字列の値を引く Claims Set の fake である。map にない名前は、Claims Set にない Claim と値が文字列でない Claim を表す。
-type stringClaims map[string]string
-
-func (s stringClaims) StringClaim(name string) (string, bool) {
-	value, ok := s[name]
-	return value, ok
 }
 
 func assertRepositories(t *testing.T, got []repository.FullName, want []string) {

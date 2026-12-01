@@ -62,8 +62,9 @@ func TestParse_ErrorDoesNotContainInput(t *testing.T) {
 	}{
 		{name: "syntax error", document: "repositories: [secret_value\n"},
 		{name: "unknown keys", document: "repositories: []\nsecret_key: secret_value\n"},
-		{name: "malformed ids", document: "repositories:\n  - id: \"secret_value\"\n    name: a\n    callers: []\n  - id: \"92233720368547758079\"\n    name: b\n    callers: []\n"},
-		{name: "malformed and duplicate names", document: "repositories:\n  - id: \"1\"\n    name: secret/value\n    callers: []\n  - id: \"2\"\n    name: secret_value\n    callers: []\n  - id: \"3\"\n    name: SECRET_VALUE\n    callers: []\n"},
+		{name: "malformed ids", document: "repositories:\n  - {repository: {id: \"secret_value\", name: a}, policy: []}\n  - {repository: {id: \"92233720368547758079\", name: b}, policy: []}\n"},
+		{name: "malformed and duplicate names", document: "repositories:\n  - {repository: {id: \"1\", name: secret/value}, policy: []}\n  - {repository: {id: \"2\", name: secret_value}, policy: []}\n  - {repository: {id: \"3\", name: SECRET_VALUE}, policy: []}\n"},
+		{name: "claims missing a required claim and duplicate claims", document: replaceOnce(t, replaceOnce(t, validDocument, "ref: refs/heads/main", "secret_claim: secret_value"), "policy: []", "policy: [{claims: {secret_claim: secret_value}, permissions: {contents: read}}, {claims: {repository_id: \"9\", repository: secret/value}, permissions: {contents: read}}, {claims: {repository: secret/value, repository_id: \"9\"}, permissions: {contents: read}}]")},
 		{name: "permissions outside allowed permissions", document: replaceOnce(t, validDocument, "pull_requests: read", "secret_value: secret_level")},
 		{name: "comments and keys in a rejected document", document: "# secret_value\nrepositories: {secret_key: secret_value}\n"},
 	}

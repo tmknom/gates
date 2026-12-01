@@ -3,6 +3,8 @@ package strictyaml
 import (
 	"slices"
 	"testing"
+
+	"github.com/tmknom/gates/internal/permission"
 )
 
 func TestReadRepositoryID(t *testing.T) {
@@ -72,10 +74,10 @@ func TestReadLimit(t *testing.T) {
 	if len(c.List()) != 0 {
 		t.Fatalf("conditions = %q, want none", c.List())
 	}
-	if !limit.Contains(mustNewPermissions(t, map[string]string{"contents": "write", "pull_requests": "read"})) {
+	if !permission.UnionContains([]permission.Limit{limit}, mustNewPermissions(t, map[string]string{"contents": "write", "pull_requests": "read"})) {
 		t.Error("limit does not contain contents:write and pull_requests:read")
 	}
-	if limit.Contains(mustNewPermissions(t, map[string]string{"pull_requests": "write"})) {
+	if permission.UnionContains([]permission.Limit{limit}, mustNewPermissions(t, map[string]string{"pull_requests": "write"})) {
 		t.Error("limit contains pull_requests:write")
 	}
 }
@@ -90,7 +92,7 @@ func TestReadLimit_Invalid(t *testing.T) {
 		{name: "sequence is not a mapping", document: "v: []\n", want: []string{"p must be a mapping"}},
 		{name: "empty permissions", document: "v: {}\n", want: []string{"p: invalid permission limit: must have at least one permission entry"}},
 		{name: "duplicate permission name differing only in quotes", document: "v: {contents: read, \"contents\": write}\n", want: []string{"p: invalid permission limit: entries[1] is a duplicate permission name"}},
-		{name: "value that is not a string", document: "v: {contents: 1, issues: write, pull_requests: READ}\n", want: []string{"p has a value that is not a string"}},
+		{name: "value that is not a string", document: "v: {contents: 1, issues: write, pull_requests: READ}\n", want: []string{"p: entries[0] has a value that is not a string"}},
 		{name: "alias value", document: "a: &l write\nv: {contents: *l, issues: write}\n", want: []string{"line 2: must not be an alias"}},
 		{name: "key that is not a string", document: "v: {1: write, issues: write}\n", want: []string{"p has a key that is not a string"}},
 	}
@@ -101,7 +103,7 @@ func TestReadLimit_Invalid(t *testing.T) {
 			if !slices.Equal(c.List(), tt.want) {
 				t.Errorf("conditions = %q, want %q", c.List(), tt.want)
 			}
-			if limit.Contains(mustNewPermissions(t, map[string]string{"issues": "write"})) {
+			if permission.UnionContains([]permission.Limit{limit}, mustNewPermissions(t, map[string]string{"issues": "write"})) {
 				t.Error("limit was built from the readable pairs")
 			}
 		})
@@ -143,7 +145,7 @@ func TestReadClaimCondition_Invalid(t *testing.T) {
 		document string
 		want     []string
 	}{
-		{name: "value that is not a string hides the empty claims", document: "v: {ref: true}\n", want: []string{"p has a value that is not a string"}},
+		{name: "value that is not a string hides the empty claims", document: "v: {ref: true}\n", want: []string{"p: entries[0] has a value that is not a string"}},
 		{name: "empty claims", document: "v: {}\n", want: []string{"p must have at least one claim"}},
 		{name: "duplicate name differing only in quotes", document: "v: {ref: main, x: a, \"ref\": dev}\n", want: []string{"p: entries[2] is a duplicate claim name"}},
 		{name: "key that is not a string hides the duplicate", document: "v: {1: a, ref: main, ref: dev}\n", want: []string{"p has a key that is not a string"}},
@@ -178,9 +180,10 @@ func TestReadStringPairs_NotRead(t *testing.T) {
 		document string
 		want     []string
 	}{
-		{name: "integer value is not a string", document: "v: {repository_id: 100, ref: main}\n", want: []string{"p has a value that is not a string"}},
-		{name: "boolean value is not a string", document: "v: {ref: true}\n", want: []string{"p has a value that is not a string"}},
-		{name: "key without a value is not a string", document: "v:\n  environment:\n", want: []string{"p has a value that is not a string"}},
+		{name: "integer value is not a string", document: "v: {repository_id: 100, ref: main}\n", want: []string{"p: entries[0] has a value that is not a string"}},
+		{name: "key without a value is not a string", document: "v:\n  environment:\n", want: []string{"p: entries[0] has a value that is not a string"}},
+		{name: "each value that is not a string shows its position", document: "v: {a: 1, b: x, c: true}\n", want: []string{"p: entries[0] has a value that is not a string", "p: entries[2] has a value that is not a string"}},
+		{name: "position counts a pair whose key is not a string", document: "v: {1: a, ref: true}\n", want: []string{"p has a key that is not a string", "p: entries[1] has a value that is not a string"}},
 		{name: "alias value", document: "a: &r main\nv: {ref: *r, x: y}\n", want: []string{"line 2: must not be an alias"}},
 		{name: "key that is not a string", document: "v: {1: a, ref: main}\n", want: []string{"p has a key that is not a string"}},
 	}

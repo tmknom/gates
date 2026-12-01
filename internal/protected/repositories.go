@@ -19,9 +19,9 @@ type Repositories struct {
 
 // protectedRepository は、保護対象である。同一性は Repository ID で、リポジトリ名は発行前に保護対象を見分けるために持つ。
 type protectedRepository struct {
-	id      githubid.RepositoryID
-	name    string
-	callers allowedcaller.Set
+	id             githubid.RepositoryID
+	name           string
+	allowedCallers allowedcaller.Set
 }
 
 // errUninitialized は、Parse を経ていないゼロ値の一覧で判定したことを表す。保護対象なしと読まずに拒否する。

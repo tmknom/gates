@@ -12,11 +12,11 @@ const maxInt64 = "9223372036854775807"
 
 //trace:checks AC-AUTHZ-001
 func TestCallerFromClaims(t *testing.T) {
-	defaultCaller := newCaller(t, 11, 22, "app", 33, 2, validAttributes())
+	defaultCaller := newCaller(t, 11, 22, 33, 2, validAttributes())
 	withAttributes := func(change func(*caller.WorkflowTriggerAttributes)) caller.Caller {
 		attributes := validAttributes()
 		change(&attributes)
-		return newCaller(t, 11, 22, "app", 33, 2, attributes)
+		return newCaller(t, 11, 22, 33, 2, attributes)
 	}
 	tests := []struct {
 		name   string
@@ -44,27 +44,21 @@ func TestCallerFromClaims(t *testing.T) {
 			want:   defaultCaller,
 		},
 		{
-			// repository の Claim は octo/app のまま、リポジトリ名は sub のリポジトリ部から取る
-			name:   "names in sub are not compared and repository name is taken from sub",
+			name:   "names in sub are not compared",
 			claims: claimsWith(map[string]any{"sub": "repo:other@11/another@22:ref:refs/heads/main"}),
-			want:   newCaller(t, 11, 22, "another", 33, 2, validAttributes()),
+			want:   defaultCaller,
 		},
 		{
 			// 認証は名前を照合しないため、区切りは最初の / と、その後の最初の : で決まる
 			name:   "colon in owner name and slash in repository name return caller",
 			claims: claimsWith(map[string]any{"sub": "repo:oc:to@11/ap/p@22:pull_request"}),
-			want:   newCaller(t, 11, 22, "ap/p", 33, 2, validAttributes()),
-		},
-		{
-			name:   "repository name keeps its letter case",
-			claims: claimsWith(map[string]any{"sub": "repo:octo@11/App-Repo@22:pull_request"}),
-			want:   newCaller(t, 11, 22, "App-Repo", 33, 2, validAttributes()),
+			want:   defaultCaller,
 		},
 		{
 			name: "all workflow trigger attributes missing return caller",
 			claims: claimsWithout("actor", "actor_id", "event_name", "ref", "sha",
 				"workflow_ref", "job_workflow_ref", "environment"),
-			want: newCaller(t, 11, 22, "app", 33, 2, caller.WorkflowTriggerAttributes{}),
+			want: newCaller(t, 11, 22, 33, 2, caller.WorkflowTriggerAttributes{}),
 		},
 		{
 			name:   "null workflow trigger attribute is treated as missing",
@@ -95,7 +89,7 @@ func TestCallerFromClaims(t *testing.T) {
 				"run_id":              maxInt64,
 				"run_attempt":         maxInt64,
 			}),
-			want: newCaller(t, 1<<63-1, 1<<63-1, "app", 1<<63-1, 1<<63-1, validAttributes()),
+			want: newCaller(t, 1<<63-1, 1<<63-1, 1<<63-1, 1<<63-1, validAttributes()),
 		},
 	}
 	for _, tt := range tests {
@@ -127,6 +121,7 @@ func TestCallerFromClaims_InvalidClaims(t *testing.T) {
 		{name: "sub without slash returns ErrAuthenticationFailure", claims: claimsWith(map[string]any{"sub": "repo:octo@11:pull_request"})},
 		{name: "sub without colon after repository part returns ErrAuthenticationFailure", claims: claimsWith(map[string]any{"sub": "repo:octo@11/app@22"})},
 		{name: "sub with empty owner name returns ErrAuthenticationFailure", claims: claimsWith(map[string]any{"sub": "repo:@11/app@22:pull_request"})},
+		{name: "sub with empty repository name returns ErrAuthenticationFailure", claims: claimsWith(map[string]any{"sub": "repo:octo@11/@22:pull_request"})},
 		{name: "sub with empty owner id returns ErrAuthenticationFailure", claims: claimsWith(map[string]any{"sub": "repo:octo@/app@22:pull_request"})},
 		{name: "sub with empty repository id returns ErrAuthenticationFailure", claims: claimsWith(map[string]any{"sub": "repo:octo@11/app@:pull_request"})},
 		{name: "sub with two at signs in owner part returns ErrAuthenticationFailure", claims: claimsWith(map[string]any{"sub": "repo:octo@9@11/app@22:pull_request"})},
@@ -178,7 +173,7 @@ func TestCallerFromClaims_InvalidClaims(t *testing.T) {
 func TestCallerFromClaims_AttributeOutOfNumberRangeIsTreatedAsMissing(t *testing.T) {
 	attributes := validAttributes()
 	attributes.Environment = ""
-	want := newCaller(t, 11, 22, "app", 33, 2, attributes)
+	want := newCaller(t, 11, 22, 33, 2, attributes)
 	raw := strings.Replace(string(marshalClaims(t, validClaims())), `"environment":"production"`, `"environment":1e999`, 1)
 	got, err := callerFromClaims([]byte(raw))
 	if err != nil {

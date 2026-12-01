@@ -176,57 +176,62 @@ variable "protected_repositories" {
   validation {
     condition = try(alltrue([
       for repository in yamldecode(var.protected_repositories).repositories :
-      keys(repository) == ["callers", "id", "name"] && startswith(jsonencode(repository.callers), "[")
+      keys(repository) == ["policy", "repository"] && keys(repository.repository) == ["id", "name"] && startswith(jsonencode(repository.policy), "[")
     ]), false)
-    error_message = "every protected repository in protected_repositories must have only the keys id, name and callers, and callers must be a sequence."
+    error_message = "every protected repository in protected_repositories must have only the keys repository and policy, repository must be a mapping with only the keys id and name, and policy must be a sequence."
   }
 
   validation {
     condition = try(alltrue(flatten([
       for repository in yamldecode(var.protected_repositories).repositories : [
-        for caller in repository.callers :
-        keys(caller) == ["permissions", "repository_id", "repository_name"] && startswith(jsonencode(caller.permissions), "{") && length(keys(caller.permissions)) >= 1
+        for caller in repository.policy :
+        keys(caller) == ["claims", "permissions"] && startswith(jsonencode(caller.claims), "{") && startswith(jsonencode(caller.permissions), "{") && length(keys(caller.permissions)) >= 1
       ]
     ])), false)
-    error_message = "every caller in protected_repositories must have only the keys repository_id, repository_name and permissions, and permissions must be a mapping with at least one pair."
+    error_message = "every allowed caller in the policy of protected_repositories must have only the keys claims and permissions, both must be mappings, and permissions must have at least one pair."
   }
 
   # Lambda が int64 で読むため、必ず収まる 18 桁までに限る
   validation {
-    condition = try(alltrue(flatten([
-      for repository in yamldecode(var.protected_repositories).repositories : [
-        for id in concat([repository.id], [for caller in repository.callers : caller.repository_id]) :
-        can(regex("^[1-9][0-9]{0,17}$", id))
-      ]
-    ])), false)
-    error_message = "every id and repository_id in protected_repositories must be a positive integer of up to 18 digits without leading zeros."
+    condition = try(alltrue([
+      for repository in yamldecode(var.protected_repositories).repositories :
+      can(regex("^[1-9][0-9]{0,17}$", repository.repository.id))
+    ]), false)
+    error_message = "every repository id in protected_repositories must be a positive integer of up to 18 digits without leading zeros."
   }
 
   # yamldecode は引用符のない ID を数値に復号し、jsonencode は数値を引用符なしで符号化する
   validation {
+    condition = try(alltrue([
+      for repository in yamldecode(var.protected_repositories).repositories :
+      startswith(jsonencode(repository.repository.id), "\"")
+    ]), false)
+    error_message = "every repository id in protected_repositories must be quoted."
+  }
+
+  validation {
+    condition = try(alltrue([
+      for repository in yamldecode(var.protected_repositories).repositories :
+      can(regex("^[A-Za-z0-9._-]{1,100}$", repository.repository.name))
+    ]), false)
+    error_message = "every repository name in protected_repositories must be 1 to 100 characters of ASCII letters, digits, hyphens, underscores and periods, without the owner name."
+  }
+
+  # 値が文字列かは、ID の引用符と同じく jsonencode の結果で確かめる。yamldecode は引用符のない 100 を数値に、yes を真偽値に復号する
+  validation {
     condition = try(alltrue(flatten([
       for repository in yamldecode(var.protected_repositories).repositories : [
-        for id in concat([repository.id], [for caller in repository.callers : caller.repository_id]) :
-        startswith(jsonencode(id), "\"")
+        for caller in repository.policy :
+        contains(keys(caller.claims), "repository_id") && contains(keys(caller.claims), "repository") && alltrue([for value in values(caller.claims) : startswith(jsonencode(value), "\"")])
       ]
     ])), false)
-    error_message = "every id and repository_id in protected_repositories must be quoted."
+    error_message = "every claims in protected_repositories must have the keys repository_id and repository, and every claim value must be a string, such as a quoted value."
   }
 
   validation {
     condition = try(alltrue(flatten([
       for repository in yamldecode(var.protected_repositories).repositories : [
-        for name in concat([repository.name], [for caller in repository.callers : caller.repository_name]) :
-        can(regex("^[A-Za-z0-9._-]{1,100}$", name))
-      ]
-    ])), false)
-    error_message = "every name and repository_name in protected_repositories must be 1 to 100 characters of ASCII letters, digits, hyphens, underscores and periods, without the owner name."
-  }
-
-  validation {
-    condition = try(alltrue(flatten([
-      for repository in yamldecode(var.protected_repositories).repositories : [
-        for caller in repository.callers : [
+        for caller in repository.policy : [
           for name, level in caller.permissions :
           can(regex("^[a-z_]{1,64}$", name)) && can(regex("^[a-z_]{1,64}$", level))
         ]
@@ -238,20 +243,20 @@ variable "protected_repositories" {
   # 名前は、Lambda の重複の判定（RULE-005）と同じく大文字小文字を区別せずに比べる
   validation {
     condition = try(
-      length(distinct([for repository in yamldecode(var.protected_repositories).repositories : repository.id])) == length(yamldecode(var.protected_repositories).repositories)
-      && length(distinct([for repository in yamldecode(var.protected_repositories).repositories : lower(repository.name)])) == length(yamldecode(var.protected_repositories).repositories),
+      length(distinct([for repository in yamldecode(var.protected_repositories).repositories : repository.repository.id])) == length(yamldecode(var.protected_repositories).repositories)
+      && length(distinct([for repository in yamldecode(var.protected_repositories).repositories : lower(repository.repository.name)])) == length(yamldecode(var.protected_repositories).repositories),
       false
     )
-    error_message = "protected repositories in protected_repositories must not share an id or a name, compared case-insensitively."
+    error_message = "protected repositories in protected_repositories must not share a repository id or a repository name, compared case-insensitively."
   }
 
+  # jsonencode は対応のキーを並べて符号化するため、キーの順序だけが違う claims も同じ文字列になる
   validation {
     condition = try(alltrue([
       for repository in yamldecode(var.protected_repositories).repositories :
-      length(distinct([for caller in repository.callers : caller.repository_id])) == length(repository.callers)
-      && length(distinct([for caller in repository.callers : lower(caller.repository_name)])) == length(repository.callers)
+      length(distinct([for caller in repository.policy : jsonencode(caller.claims)])) == length(repository.policy)
     ]), false)
-    error_message = "callers of a protected repository in protected_repositories must not share a repository_id or a repository_name, compared case-insensitively."
+    error_message = "allowed callers in the policy of a protected repository in protected_repositories must not have the same claims."
   }
 }
 

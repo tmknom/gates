@@ -3,11 +3,12 @@ package repositorypolicy
 import (
 	"github.com/tmknom/gates/internal/allowedcaller"
 	"github.com/tmknom/gates/internal/permission"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 // Authorize は、対象 1 件について、取得の結果が要求を許すか（RULE-016）を判定し、許さなければ理由を返す。
 // 文書はここで読み取る。取得した文書を読むのは、取得する GitHub Client ではなく Authorization の側であるため（Lambda Design の「Logical Components」）。
-func (r FetchResult) Authorize(claims allowedcaller.StringClaims, permissions permission.Permissions) error {
+func (r FetchResult) Authorize(claims stringclaims.StringClaims, permissions permission.Permissions) error {
 	switch r.kind {
 	case fetchedDocument:
 		set, err := parse(r.document)
@@ -27,7 +28,7 @@ func (r FetchResult) Authorize(claims allowedcaller.StringClaims, permissions pe
 }
 
 // authorize は、許可 Caller の判定結果を拒否の理由に写す。許可 Caller の位置は、リポジトリポリシーの拒否では示さないため捨てる。
-func authorize(set allowedcaller.ClaimConditionSet, claims allowedcaller.StringClaims, permissions permission.Permissions) error {
+func authorize(set allowedcaller.Set, claims stringclaims.StringClaims, permissions permission.Permissions) error {
 	verdict, _ := set.Authorize(claims, permissions)
 	switch verdict {
 	case allowedcaller.VerdictAllowed:
@@ -42,7 +43,7 @@ func authorize(set allowedcaller.ClaimConditionSet, claims allowedcaller.StringC
 		return errRepositoryIDOnly
 	case allowedcaller.VerdictRepositoryOnly:
 		return errRepositoryOnly
-	default:
-		return errNeitherMatches
+	case allowedcaller.VerdictNeitherMatches:
 	}
+	return errNeitherMatches
 }

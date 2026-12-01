@@ -103,9 +103,9 @@ func claimsWithout(names ...string) map[string]any {
 	return claims
 }
 
-func newCaller(t *testing.T, ownerID, repositoryID int64, repositoryName string, runID, runAttempt int64, attributes caller.WorkflowTriggerAttributes) caller.Caller {
+func newCaller(t *testing.T, ownerID, repositoryID, runID, runAttempt int64, attributes caller.WorkflowTriggerAttributes) caller.Caller {
 	t.Helper()
-	c, err := caller.NewCaller(ownerID, repositoryID, repositoryName, runID, runAttempt, attributes)
+	c, err := caller.NewCaller(ownerID, repositoryID, runID, runAttempt, attributes)
 	if err != nil {
 		t.Fatalf("NewCaller returned error: %v", err)
 	}

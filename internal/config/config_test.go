@@ -8,9 +8,9 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/config"
-	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/repository"
+	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 func TestLoad(t *testing.T) {
@@ -96,17 +96,14 @@ func TestLoad_IssuablePermissions(t *testing.T) {
 // 一覧の規則は protected が検証する。ここでは、環境変数の一覧が判定に使われ、保護対象のない一覧がゼロ値と区別されることを確かめる
 func TestLoad_ProtectedRepositories(t *testing.T) {
 	const document = `repositories:
-  - id: "200"
-    name: platform-infra
-    callers: []
+  - repository:
+      id: "200"
+      name: platform-infra
+    policy: []
 `
 	got, err := config.Load(lookupEnv(withEnv(map[string]string{"GATES_PROTECTED_REPOSITORIES": document})))
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
-	}
-	callerRepositoryID, err := githubid.NewRepositoryID(100)
-	if err != nil {
-		t.Fatalf("NewRepositoryID returned error: %v", err)
 	}
 	permissions, err := permission.NewPermissions(map[string]string{"contents": "read"})
 	if err != nil {
@@ -126,7 +123,7 @@ func TestLoad_ProtectedRepositories(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseFullName returned error: %v", err)
 			}
-			err = got.ProtectedRepositories().Authorize(callerRepositoryID, "deploy-tools", []repository.FullName{target}, permissions)
+			err = got.ProtectedRepositories().Authorize(stringclaims.New(map[string]string{"repository_id": "100", "repository": "Example-Org/deploy-tools"}), []repository.FullName{target}, permissions)
 			if (err == nil) != tt.allowed {
 				t.Errorf("ProtectedRepositories().Authorize() error = %v, want allowed %v", err, tt.allowed)
 			}
@@ -215,8 +212,19 @@ func TestLoad_InvalidIssuablePermissions(t *testing.T) {
 //
 //trace:checks AC-AUTHZ-013
 func TestLoad_InvalidProtectedRepositories(t *testing.T) {
-	env := withEnv(map[string]string{"GATES_PROTECTED_REPOSITORIES": "repositories:\n  - id: 200\n    name: app\n    callers: []\n"})
-	assertInvalid(t, env, "GATES_PROTECTED_REPOSITORIES: invalid protected repositories: ")
+	tests := []struct {
+		name     string
+		document string
+	}{
+		{name: "unquoted id", document: "repositories:\n  - repository:\n      id: 200\n      name: app\n    policy: []\n"},
+		{name: "protected repository of the format with callers", document: "repositories:\n  - id: \"200\"\n    name: app\n    callers: []\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := withEnv(map[string]string{"GATES_PROTECTED_REPOSITORIES": tt.document})
+			assertInvalid(t, env, "GATES_PROTECTED_REPOSITORIES: invalid protected repositories: ")
+		})
+	}
 }
 
 // 種別の規則そのものは authz が検証する。ここでは誤りが種別の環境変数の名前で報告されることだけを確かめる
@@ -286,7 +294,7 @@ func TestLoad_ErrorsDoNotContainValues(t *testing.T) {
 		{name: "owner name", overrides: map[string]string{"GATES_ALLOWED_OWNER_NAME": "Secret_Marker"}},
 		{name: "owner type", overrides: map[string]string{"GATES_ALLOWED_OWNER_TYPE": "SecretMarker"}},
 		{name: "issuable permissions with a malformed entry", overrides: map[string]string{"GATES_ISSUABLE_PERMISSIONS": "contents:read,SecretMarker"}},
-		{name: "protected repositories with an invalid name", overrides: map[string]string{"GATES_PROTECTED_REPOSITORIES": "repositories:\n  - id: \"200\"\n    name: Secret/Marker\n    callers: []\n"}},
+		{name: "protected repositories with an invalid name", overrides: map[string]string{"GATES_PROTECTED_REPOSITORIES": "repositories:\n  - repository:\n      id: \"200\"\n      name: Secret/Marker\n    policy: []\n"}},
 		{name: "repository policy enforcement", overrides: map[string]string{"GATES_REPOSITORY_POLICY_ENFORCEMENT": "SecretMarker"}},
 	}
 	for _, tt := range tests {
