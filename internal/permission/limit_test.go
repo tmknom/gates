@@ -102,6 +102,37 @@ func TestLimit_ContainsZeroValueIsFalse(t *testing.T) {
 	})
 }
 
+//trace:checks AC-AUTHZ-018
+func TestUnionContains(t *testing.T) {
+	tests := []struct {
+		name     string
+		limits   [][]string
+		levels   map[string]string
+		contains bool
+	}{
+		{name: "entries split across two limits return true", limits: [][]string{{"contents", "read"}, {"issues", "write"}}, levels: map[string]string{"contents": "read", "issues": "write"}, contains: true},
+		{name: "higher of two levels for one permission name returns true", limits: [][]string{{"contents", "write"}, {"contents", "read"}}, levels: map[string]string{"contents": "write"}, contains: true},
+		{name: "one entry outside every limit returns false", limits: [][]string{{"contents", "read"}, {"issues", "write"}}, levels: map[string]string{"contents": "read", "pull_requests": "read"}, contains: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var limits []permission.Limit
+			for _, entries := range tt.limits {
+				limits = append(limits, mustNewLimit(t, entries...))
+			}
+			if got := permission.UnionContains(limits, mustNewPermissions(t, tt.levels)); got != tt.contains {
+				t.Errorf("UnionContains(%v, %v) = %v, want %v", tt.limits, tt.levels, got, tt.contains)
+			}
+		})
+	}
+}
+
+func TestUnionContains_ZeroPermissionsIsFalse(t *testing.T) {
+	if permission.UnionContains([]permission.Limit{mustNewLimit(t, "contents", "write")}, permission.Permissions{}) {
+		t.Error("UnionContains({contents:write}, Permissions{}) = true, want false")
+	}
+}
+
 func mustNewLimit(t *testing.T, entries ...string) permission.Limit {
 	t.Helper()
 	limit, err := permission.NewLimit(limitEntries(entries...))

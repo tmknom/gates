@@ -115,3 +115,84 @@ func TestReadLimit_MissingValueHasNoCondition(t *testing.T) {
 		t.Errorf("conditions = %q, want none", c.List())
 	}
 }
+
+func TestReadClaimCondition(t *testing.T) {
+	tests := []struct {
+		name     string
+		document string
+		want     []ClaimConditionPair
+	}{
+		{name: "unquoted and quoted values are read in written order", document: "v: {repository_id: \"100\", repository: tmknom/deploy-tools, 'ref': \"refs/heads/main\"}\n", want: []ClaimConditionPair{{Name: "repository_id", Value: "100"}, {Name: "repository", Value: "tmknom/deploy-tools"}, {Name: "ref", Value: "refs/heads/main"}}},
+		{name: "empty string value is read", document: "v: {environment: \"\"}\n", want: []ClaimConditionPair{{Name: "environment", Value: ""}}},
+		{name: "upper case, symbols, and non-ASCII are read", document: "v: {Ref/Ä-é: \"Ünïcode/値 *\"}\n", want: []ClaimConditionPair{{Name: "Ref/Ä-é", Value: "Ünïcode/値 *"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c Conditions
+			got, ok := ReadClaimCondition(value(t, tt.document), "p", &c)
+			if !ok || !slices.Equal(got, tt.want) || len(c.List()) != 0 {
+				t.Errorf("ReadClaimCondition = %q, %v with conditions %q, want %q", got, ok, c.List(), tt.want)
+			}
+		})
+	}
+}
+
+func TestReadClaimCondition_Invalid(t *testing.T) {
+	tests := []struct {
+		name     string
+		document string
+		want     []string
+	}{
+		{name: "value that is not a string hides the empty claims", document: "v: {ref: true}\n", want: []string{"p has a value that is not a string"}},
+		{name: "empty claims", document: "v: {}\n", want: []string{"p must have at least one claim"}},
+		{name: "duplicate name differing only in quotes", document: "v: {ref: main, x: a, \"ref\": dev}\n", want: []string{"p: entries[2] is a duplicate claim name"}},
+		{name: "key that is not a string hides the duplicate", document: "v: {1: a, ref: main, ref: dev}\n", want: []string{"p has a key that is not a string"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c Conditions
+			if _, ok := ReadClaimCondition(value(t, tt.document), "p", &c); ok {
+				t.Error("ReadClaimCondition ok = true, want false")
+			}
+			if !slices.Equal(c.List(), tt.want) {
+				t.Errorf("conditions = %q, want %q", c.List(), tt.want)
+			}
+		})
+	}
+}
+
+func TestReadClaimCondition_MissingValueHasNoCondition(t *testing.T) {
+	var c Conditions
+	if _, ok := ReadClaimCondition(Node{}, "p", &c); ok {
+		t.Error("ReadClaimCondition ok = true, want false")
+	}
+	if len(c.List()) != 0 {
+		t.Errorf("conditions = %q, want none", c.List())
+	}
+}
+
+// 書かれた順の組の位置で誤りを示すため、YAML として読めない組があれば、読めた組があっても ok に false を返す
+func TestReadStringPairs_NotRead(t *testing.T) {
+	tests := []struct {
+		name     string
+		document string
+		want     []string
+	}{
+		{name: "integer value is not a string", document: "v: {repository_id: 100, ref: main}\n", want: []string{"p has a value that is not a string"}},
+		{name: "boolean value is not a string", document: "v: {ref: true}\n", want: []string{"p has a value that is not a string"}},
+		{name: "key without a value is not a string", document: "v:\n  environment:\n", want: []string{"p has a value that is not a string"}},
+		{name: "alias value", document: "a: &r main\nv: {ref: *r, x: y}\n", want: []string{"line 2: must not be an alias"}},
+		{name: "key that is not a string", document: "v: {1: a, ref: main}\n", want: []string{"p has a key that is not a string"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var c Conditions
+			if _, ok := readStringPairs(value(t, tt.document), "p", &c); ok {
+				t.Error("readStringPairs ok = true, want false")
+			}
+			if !slices.Equal(c.List(), tt.want) {
+				t.Errorf("conditions = %q, want %q", c.List(), tt.want)
+			}
+		})
+	}
+}
