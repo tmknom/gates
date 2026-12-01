@@ -82,6 +82,8 @@ func TestNewSignatureVerified_Invalid(t *testing.T) {
 		{name: "duplicate claim names return ErrInvalidClaimsSet", payload: `{"a":1,"a":2}`},
 		{name: "invalid UTF-8 returns ErrInvalidClaimsSet", payload: "{\"a\":\"\xff\"}"},
 		{name: "array returns ErrInvalidClaimsSet", payload: `[{"a":1}]`},
+		{name: "unpaired surrogate escape returns ErrInvalidClaimsSet", payload: `{"a":"\ud800"}`},
+		{name: "null returns ErrInvalidClaimsSet", payload: `null`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

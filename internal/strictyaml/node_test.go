@@ -38,7 +38,7 @@ func TestReadFields(t *testing.T) {
 func TestReadFields_DuplicateKeepsTheFirstValue(t *testing.T) {
 	var c Conditions
 	fields := ReadFields(value(t, "v: {a: first, a: second}\n"), "p", []string{"a"}, &c)
-	if got, _ := readString(fields["a"], "p.a", &c); got != "first" {
+	if got, _ := ReadString(fields["a"], "p.a", &c); got != "first" {
 		t.Errorf("fields[a] = %q, want %q", got, "first")
 	}
 }
@@ -152,9 +152,9 @@ func TestReadString(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var c Conditions
-			got, ok := readString(value(t, tt.document), "p", &c)
+			got, ok := ReadString(value(t, tt.document), "p", &c)
 			if !ok || got != tt.want || len(c.List()) != 0 {
-				t.Errorf("readString = %q, %v with conditions %q, want %q", got, ok, c.List(), tt.want)
+				t.Errorf("ReadString = %q, %v with conditions %q, want %q", got, ok, c.List(), tt.want)
 			}
 		})
 	}
@@ -164,8 +164,8 @@ func TestReadString_NotString(t *testing.T) {
 	for _, document := range []string{"v: 123\n", "v: true\n", "v: ~\n", "v:\n", "v: [a]\n", "v: {}\n"} {
 		t.Run(document, func(t *testing.T) {
 			var c Conditions
-			if _, ok := readString(value(t, document), "p", &c); ok {
-				t.Error("readString ok = true, want false")
+			if _, ok := ReadString(value(t, document), "p", &c); ok {
+				t.Error("ReadString ok = true, want false")
 			}
 			if want := []string{"p must be a string"}; !slices.Equal(c.List(), want) {
 				t.Errorf("conditions = %q, want %q", c.List(), want)
@@ -227,8 +227,8 @@ func TestAccept(t *testing.T) {
 
 func TestReadScalar_MissingValueHasNoCondition(t *testing.T) {
 	var c Conditions
-	if _, ok := readString(Node{}, "p", &c); ok {
-		t.Error("readString ok = true, want false")
+	if _, ok := ReadString(Node{}, "p", &c); ok {
+		t.Error("ReadString ok = true, want false")
 	}
 	if _, ok := readQuoted(Node{}, "p", &c); ok {
 		t.Error("readQuoted ok = true, want false")

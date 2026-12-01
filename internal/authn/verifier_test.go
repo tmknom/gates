@@ -199,6 +199,10 @@ func TestVerifierAuthenticate_InvalidToken(t *testing.T) {
 		{"invalid UTF-8 in a claim not read for Caller", func(t *testing.T) string {
 			return signLeadingClaims(t, "\"jti\":\"\xff\"", "jti")
 		}},
+		// バイト列は UTF-8 として正しく、エスケープが表す文字が対になっていないサロゲートである
+		{"unpaired surrogate escape in a claim not read for Caller", func(t *testing.T) string {
+			return signLeadingClaims(t, `"jti":"\ud800"`, "jti")
+		}},
 		{"only EXP", func(t *testing.T) string {
 			return signLeadingClaims(t, `"EXP":1700000300`, "exp")
 		}},

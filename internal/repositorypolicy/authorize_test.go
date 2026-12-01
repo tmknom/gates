@@ -5,53 +5,40 @@ import (
 	"testing"
 )
 
-//trace:checks AC-AUTHZ-014
+//trace:checks AC-AUTHZ-014 AC-AUTHZ-018
 func TestFetchResult_Authorize(t *testing.T) {
-	withMetadata := replaceOnce(t, validDocument, "      contents: read\n", "      contents: read\n      metadata: read\n")
 	tests := []struct {
 		name        string
 		document    string
-		callerID    int64
-		callerName  string
+		claims      map[string]string
 		levels      map[string]string
 		wantErr     error
 		wantMessage string
 	}{
-		{name: "same level as the permission limit is allowed", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "read", "pull_requests": "write"}},
-		{name: "lower level than the permission limit is allowed", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"pull_requests": "read"}},
-		{name: "allowed caller name differing only in case is allowed", callerID: 100, callerName: "Deploy-Tools", levels: map[string]string{"contents": "read"}},
-		{name: "explicit implied permission within the permission limit is allowed", document: withMetadata, callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "read", "metadata": "read"}},
+		{name: "claims matching all claim conditions within the permission limit are allowed", levels: map[string]string{"contents": "read", "pull_requests": "write"}},
 		{
-			name: "caller matching neither is denied", callerID: 999, callerName: "other", levels: map[string]string{"contents": "read"},
-			wantErr: errNoMatchingAllowedCaller, wantMessage: "repository policy has no allowed caller matching both the caller repository id and name",
-		},
-		{
-			name: "id only match is denied", callerID: 100, callerName: "renamed-tools", levels: map[string]string{"contents": "read"},
-			wantErr: errAllowedCallerNameMismatch, wantMessage: "repository policy has an allowed caller matching the caller repository id but not the name",
-		},
-		{
-			name: "name only match is denied", callerID: 999, callerName: "deploy-tools", levels: map[string]string{"contents": "read"},
-			wantErr: errAllowedCallerIDMismatch, wantMessage: "repository policy has an allowed caller matching the caller repository name but not the id",
-		},
-		{
-			name: "higher level than the permission limit is denied", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "write"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "permissions are not within the permission limit of the repository policy",
-		},
-		{
-			name: "permission name outside the permission limit is denied", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"issues": "read"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "permissions are not within the permission limit of the repository policy",
-		},
-		{
-			name: "level outside allowed permissions is denied", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "admin"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "permissions are not within the permission limit of the repository policy",
-		},
-		{
-			name: "explicit implied permission outside the permission limit is denied", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "read", "metadata": "read"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "permissions are not within the permission limit of the repository policy",
-		},
-		{
-			name: "repository policy without allowed callers is denied", document: "callers: []\n", callerID: 100, callerName: "deploy-tools", levels: map[string]string{"contents": "read"},
+			name: "repository policy without allowed callers is denied", document: "version: v1alpha1\npolicy: []\n", levels: map[string]string{"contents": "read"},
 			wantErr: errNoAllowedCallers, wantMessage: "repository policy lists no allowed callers",
+		},
+		{
+			name: "permissions outside the permission limit are denied", levels: map[string]string{"contents": "write"},
+			wantErr: errExceedsPermissionLimit, wantMessage: "repository policy has allowed callers matching all claim conditions, but permissions are not within the union of their permission limits",
+		},
+		{
+			name: "claims with a different ref are denied", claims: map[string]string{"ref": "refs/heads/feature"}, levels: map[string]string{"contents": "read"},
+			wantErr: errOtherConditionsUnmet, wantMessage: "repository policy has an allowed caller matching the repository id and full name, but none matching all claim conditions",
+		},
+		{
+			name: "claims matching only the repository id are denied", claims: map[string]string{"repository": "octo/renamed-tools"}, levels: map[string]string{"contents": "read"},
+			wantErr: errRepositoryIDOnly, wantMessage: "repository policy has an allowed caller matching the repository id but not the repository full name",
+		},
+		{
+			name: "claims matching only the repository full name are denied", claims: map[string]string{"repository_id": "999"}, levels: map[string]string{"contents": "read"},
+			wantErr: errRepositoryOnly, wantMessage: "repository policy has an allowed caller matching the repository full name but not the repository id",
+		},
+		{
+			name: "claims matching neither the repository id nor the full name are denied", claims: map[string]string{"repository_id": "999", "repository": "octo/other"}, levels: map[string]string{"contents": "read"},
+			wantErr: errNeitherMatches, wantMessage: "repository policy has no allowed caller matching the repository id or the repository full name",
 		},
 	}
 	for _, tt := range tests {
@@ -60,7 +47,7 @@ func TestFetchResult_Authorize(t *testing.T) {
 			if document == "" {
 				document = validDocument
 			}
-			err := Document(document).Authorize(mustRepositoryID(t, tt.callerID), tt.callerName, mustNewPermissions(t, tt.levels))
+			err := Document(document).Authorize(matchingClaims(tt.claims), mustNewPermissions(t, tt.levels))
 			if tt.wantErr == nil {
 				if err != nil {
 					t.Fatalf("Authorize returned error: %v", err)
@@ -85,12 +72,12 @@ func TestFetchResult_Authorize_WithoutValidRepositoryPolicy(t *testing.T) {
 		{name: "missing file is denied", result: NotFound(), wantErr: errNotFound, wantMessage: "repository policy is not found"},
 		{name: "path that is not a file is denied", result: NotFile(), wantErr: errNotFile, wantMessage: "repository policy is not a file"},
 		{name: "file over the size limit is denied", result: TooLarge(), wantErr: errTooLarge, wantMessage: "repository policy is too large"},
-		{name: "invalid document is denied", result: Document(replaceOnce(t, validDocument, "permissions:\n      contents: read\n      pull_requests: write\n", "permissions: {}\n")), wantErr: errInvalid, wantMessage: "repository policy is invalid"},
+		{name: "document of the previous format is denied", result: Document("callers: []\n"), wantErr: errInvalid, wantMessage: "repository policy is invalid"},
 		{name: "zero value is denied", result: FetchResult{}, wantErr: errUninitialized, wantMessage: "repository policy fetch result is not initialized"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.result.Authorize(mustRepositoryID(t, 100), "deploy-tools", mustNewPermissions(t, map[string]string{"contents": "read"}))
+			err := tt.result.Authorize(matchingClaims(nil), mustNewPermissions(t, map[string]string{"contents": "read"}))
 			if !errors.Is(err, tt.wantErr) || err.Error() != tt.wantMessage {
 				t.Errorf("Authorize error = %v, want %q", err, tt.wantMessage)
 			}

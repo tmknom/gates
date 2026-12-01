@@ -159,7 +159,7 @@ func repositoryPolicyFileOf(t *testing.T, document string) string {
 
 // documentOf は、どの対象の文書かを見分けられるリポジトリポリシーの文書である。
 func documentOf(repo string) string {
-	return "callers: []\n# " + documentMarker + " " + repo + "\n"
+	return "version: v1alpha1\npolicy: []\n# " + documentMarker + " " + repo + "\n"
 }
 
 // issuanceByKind は、発行の経路で、要求の本文が single_file の権限を含めば policyRead を、含まなければ token を呼ぶハンドラである。

@@ -118,5 +118,5 @@ func (h *Handler) runProcessingFlow(ctx context.Context, payload []byte, record 
 		return tokenissuer.ReturnableIssuanceResult{}, revocation.Outcome{}, err
 	}
 	// 要求の ctx を別の期限で包まない。失効のタイムアウトは要求の ctx の期限から決まる（Lambda Design の「Call Time Budget」）
-	return h.tokenIssuer.IssueInstallationAccessToken(ctx, issuanceAuthorization{handler: h, caller: verified, tokenRequest: tokenRequest, record: record})
+	return h.tokenIssuer.IssueInstallationAccessToken(ctx, issuanceAuthorization{handler: h, caller: verified, claims: claimsSet.StringClaims(), tokenRequest: tokenRequest, record: record})
 }

@@ -123,7 +123,8 @@ Issuer、API Host、リポジトリポリシーのパスは GATES 自身が固�
 | **付随権限** | Implied Permissions | 値 | 要求にかかわらず GitHub が付与する Permission Entry。`metadata:read` だけを許容する。発行上限にも、保護対象の一覧とリポジトリポリシーで Caller が当たる許可 Caller の権限の上限の和にも含まれなくても許容する | 事実：Requirements FR-ISSUANCE-004 が付随権限 `metadata:read` の許容を定める。許可権限の各権限名を単独で要求した発行と、複数の権限を要求した発行では、`metadata:read` のほかに加わった権限はなかった（GitHub App Constraints）。未確認：`metadata:read` が付与される条件と、ほかの権限が加わらないことの保証 |
 | **Caller** | Caller | 値 | 検証済み GATES 用 OIDC JWT から確定した呼び出し元。不変 Owner ID と Repository ID で識別する。ワークフロー実行 ID と試行番号、およびワークフロー起動属性を監査のためだけに添える | 事実：Requirements FR-AUTHN-001 |
 | **ワークフロー起動属性** | Workflow Trigger Attributes | 値 | ワークフロー実行の起動と、GATES 用 OIDC JWT を取得したジョブを示す属性の組。誰が起動したか（行為者の名前と ID）、どのイベントか、どの ref とコミットか、どのワークフロー定義か、どの environment か。どれも欠落し得る | 事実：GitHub Actions OIDC Constraints、OIDC JWT Claims の Claim Summary |
-| **署名検証済みの Claims Set** | Signature-Verified Claims Set | 値 | 署名検証を通った GATES 用 OIDC JWT の Claims Set の JSON オブジェクト全体。Claim の分類によらずすべての Claim を含み、署名を含まない。監査記録に調査用に残し、許可 Caller の Claim の条件との照合に使う。Caller にもワークフロー起動属性にも含めない | 事実：Requirements FR-OPS-003、FR-AUTHZ-009、FR-AUTHZ-011 |
+| **署名検証済みの Claims Set** | Signature-Verified Claims Set | 値 | 署名検証を通った GATES 用 OIDC JWT の Claims Set の JSON オブジェクト全体。Claim の分類によらずすべての Claim を含み、署名を含まない。監査記録に調査用に残し、許可 Caller の Claim の条件との照合には、その文字列の Claim の集合を使う。Caller にもワークフロー起動属性にも含めない | 事実：Requirements FR-OPS-003、FR-AUTHZ-009、FR-AUTHZ-011 |
+| **文字列の Claim の集合** | String Claims | 値 | 署名検証済みの Claims Set のうち、値が JSON の文字列である Claim の、名前から値への対応。名前も値も JSON のエスケープを解いた後の文字列で、文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）を含まない。署名検証済みの Claims Set からだけ作る。許可 Caller の Claim の条件との照合で、Authorization が受け取る値 | 事実：Lambda Design §2、OIDC JWT Claims の GOJ-CLAIM-CONDITION。語は候補 |
 | **発行許可** | Token Grant | 値 | Installation ID、対象の完全名の列、発行要求の Permissions。認可が成立した結果であり、利用者に返すトークンの発行 API の呼び出しの内容を定める | 事実：Security Design §3.1 |
 | **ポリシー読み取り許可** | Policy Read Grant | 値 | Installation ID、対象の完全名の列、`single_file:read` だけからなる Permissions。リポジトリポリシーを適用するデプロイで、リポジトリポリシーの条件を除く認可が成立した結果であり、ポリシー読み取りトークンの発行 API の呼び出しの内容を定める | 事実：Requirements FR-ISSUANCE-002、FR-ISSUANCE-007、Security Design §3.7。語は候補 |
 
@@ -208,7 +209,7 @@ Claim の条件に `repository_id` と `repository` を必ず含めるのは、�
 `repository_id` だけを照合すれば、ID を書き誤った許可 Caller は、名前の示すリポジトリとは別のリポジトリを許可したまま誰にも気付かれません（推論）。
 両方を求めれば、どちらを書き誤っても、その許可 Caller はどの Caller にも当たらなくなり、拒否に倒れます（推論：GitHub が JWT に現在の完全名を入れる場合。GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-NAME-OBSERVED の観測による）。
 
-Caller、署名検証済みの Claims Set、要求の Permissions を許可 Caller の集合に当てはめた結果を、**許可 Caller の判定結果**（Allowed Caller Verdict）と呼びます（語は候補）。
+文字列の Claim の集合と要求の Permissions を許可 Caller の集合に当てはめた結果を、**許可 Caller の判定結果**（Allowed Caller Verdict）と呼びます（語は候補）。
 判定結果は次のどれか一つで、許すのは最初の結果だけです（語と区分は候補。拒否の理由の文言と優先の順は Lambda Design §6 が定める）。
 
 - **許す**：Caller が当たる許可 Caller があり、要求の Permissions がそれらの権限の上限の和に[水準の包含](#permission-levels)で含まれる
@@ -913,7 +914,7 @@ GitHub は、オーナー、リポジトリ、GitHub App、Installation を所�
 認証 Context は、GitHub OIDC Provider の語（Claim と主体の文字列）を発行 Context の語（Owner ID、Repository ID、ワークフロー実行 ID、試行番号、ワークフロー起動属性）に翻訳します。
 認証から発行へ渡る値は Caller と署名検証済みの Claims Set だけです。
 発行 Context は GATES 用 OIDC JWT を読みません。
-署名検証済みの Claims Set は監査記録へ書き写し、許可 Caller の Claim の条件と照合しますが、照合では名前から文字列の値を引くだけで、値の意味は解釈しません（事実：OIDC JWT Claims の GOJ-CLAIM-CONDITION）。
+署名検証済みの Claims Set は監査記録へ書き写し、許可 Caller の Claim の条件と照合しますが、照合では文字列の Claim の集合から名前で値を引くだけで、値の意味は解釈しません（事実：OIDC JWT Claims の GOJ-CLAIM-CONDITION）。
 そのため、Claim の名前と値は、発行 Context でも GitHub OIDC Provider の語のまま現れます。
 固定設定のうち Issuer と Audience は認証 Context が、それ以外は発行 Context が読みます。
 失敗の種別は両 Context で共通です。

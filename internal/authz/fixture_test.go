@@ -3,9 +3,7 @@ package authz_test
 import (
 	"encoding/json/v2"
 	"fmt"
-	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/authz"
@@ -13,7 +11,6 @@ import (
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
-	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
 )
 
@@ -25,10 +22,15 @@ const (
 const installationID = 5005
 
 // callerRepositoryID と callerRepositoryName は、mustNewCaller が作る Caller のリポジトリで、protectedRepositoriesDocument の許可 Caller に当たる。
+// callerRepository は、そのリポジトリの完全名で、callerClaims の repository の値である。
 const (
 	callerRepositoryID   = 3003
 	callerRepositoryName = "deploy-tools"
+	callerRepository     = allowedOwnerName + "/" + callerRepositoryName
 )
+
+// callerClaims は、mustNewCaller が作る Caller を確定した JWT の Claims Set の fake である。
+var callerClaims = stringClaims{"repository_id": "3003", "repository": callerRepository, "ref": "refs/heads/main"}
 
 // protectedRepositoriesDocument は、テストの保護対象の一覧である。
 // 許可 Caller のある保護対象 app と、許可 Caller のない保護対象 vault を持つ。
@@ -142,24 +144,12 @@ func repositoriesOf(n int) []string {
 	return repositories
 }
 
-// repositoryPolicyAllowing は、許可 Caller を 1 つだけ持つリポジトリポリシーを取得できた結果を作る。
-// 権限名を並べ替えて書くのは、map の順序によらず同じ文書にするため。
-func repositoryPolicyAllowing(repositoryID int64, repositoryName string, permissions map[string]string) repositorypolicy.FetchResult {
-	var b strings.Builder
-	fmt.Fprintf(&b, "callers:\n  - repository_id: \"%d\"\n    repository_name: %s\n    permissions:\n", repositoryID, repositoryName)
-	for _, name := range slices.Sorted(maps.Keys(permissions)) {
-		fmt.Fprintf(&b, "      %s: %s\n", name, permissions[name])
-	}
-	return repositorypolicy.Document(b.String())
-}
+// stringClaims は、Claim の名前から文字列の値を引く Claims Set の fake である。map にない名前は、Claims Set にない Claim と値が文字列でない Claim を表す。
+type stringClaims map[string]string
 
-// repeatFetchResult は、n 件の対象のすべてに同じ取得の結果を並べる。
-func repeatFetchResult(n int, result repositorypolicy.FetchResult) []repositorypolicy.FetchResult {
-	results := make([]repositorypolicy.FetchResult, n)
-	for i := range results {
-		results[i] = result
-	}
-	return results
+func (s stringClaims) StringClaim(name string) (string, bool) {
+	value, ok := s[name]
+	return value, ok
 }
 
 func assertRepositories(t *testing.T, got []repository.FullName, want []string) {
