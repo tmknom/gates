@@ -1,6 +1,7 @@
 package github_test
 
 import (
+	"crypto/tls"
 	"crypto/x509"
 	"io"
 	"log"
@@ -36,6 +37,12 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func newAPIStub(t *testing.T, handler http.HandlerFunc) *apiStub {
 	t.Helper()
+	return newAPIStubWithTLS(t, handler, nil)
+}
+
+// newAPIStubWithTLS は、TLS の設定 config を重ねたサーバーを作る。config が nil なら httptest の既定のままである。
+func newAPIStubWithTLS(t *testing.T, handler http.HandlerFunc, config *tls.Config) *apiStub {
+	t.Helper()
 	stub := &apiStub{}
 	stub.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		stub.request.Store(r)
@@ -48,6 +55,8 @@ func newAPIStub(t *testing.T, handler http.HandlerFunc) *apiStub {
 	}
 	// 切断を試すハンドラで、サーバーのログがテストの出力に混ざらないようにする
 	stub.server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	// StartTLS は自身の証明書を Certificates に加え、この設定を残す
+	stub.server.TLS = config
 	stub.server.StartTLS()
 	t.Cleanup(stub.server.Close)
 	return stub

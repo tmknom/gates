@@ -313,7 +313,7 @@ GATES の処理には複数の **資格情報**（Credential）が現れ、ど�
 
 GATES 用 OIDC JWT は、Payload から取り出した時点では未検証であり、認証を通って初めて Caller の根拠になります。
 認証を通る前の値を **未検証の GATES 用 OIDC JWT**（Unverified GATES OIDC JWT）と呼びます。
-GATES 用 OIDC JWT は OpenID Connect Core の ID Token ではありません（事実：OIDC JWT Claims の「ID Token として扱わないこと」）。
+GATES 用 OIDC JWT は OpenID Connect Core の ID Token ではありません（事実：OIDC JWT Profile の「ID Token として扱わないこと」）。
 Invoke Payload の `id_token` やエラーコード `invalid_id_token` は Docker Action との契約上の名前で、概念名ではありません。
 GitHub App JWT を外に出さないのは、GitHub App の権限全体を行使できる、Constitution のいう強い資格情報だからです（事実：Constitution の Design Principles 2）。
 
@@ -1040,6 +1040,7 @@ GitHub がどう振る舞っても、範囲外の対象や権限にトークン�
 - [GitHub Owner and Repository Constraints](../external/github/account.md)
 - [GitHub App Constraints](../external/github/app.md)
 - [GitHub Actions Integration Constraints](../external/github/actions.md)
+- [OIDC JWT Profile](oidc-jwt-profile.md)
 - [OIDC JWT Claims](oidc-jwt-claims.md)
 - [OIDC JWT Signature](oidc-jwt-signature.md)
 - [GitHub — REST API endpoints for GitHub Apps](https://docs.github.com/en/rest/apps/apps)

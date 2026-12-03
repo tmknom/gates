@@ -17,6 +17,16 @@
 ; trace:unformalized RFC7515-CTY-CASE 大文字小文字を区別しないメディアタイプの比較を、SMT の文字列の述語で表さない
 ; trace:unformalized RFC7515-UNICODE-NON-BMP-PRESERVE モデルの文字列はコードポイントの列で、JSON の実装が文字を保持できないことを表さない
 ; trace:unformalized RFC7515-UNICODE-NON-BMP-REJECT モデルの文字列はコードポイントの列で、JSON の実装が文字を保持できないことを表さない
+; trace:unformalized RFC7515-JKU-INTEGRITY モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-JKU-TLS モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-JKU-SERVER-IDENTITY モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-X5U-INTEGRITY モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-X5U-TLS モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-X5U-SERVER-IDENTITY モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-TLS-SUPPORT モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-TLS-CONFIDENTIALITY モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-TLS-SERVER-IDENTITY モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-X5C-CHAIN-VALIDATE モデルは JOSE Header の x5c が運ぶ証明書と、その連鎖の検証を扱わない
 
 ; The Header Parameter names RFC 7515 defines.
 (define-fun std-jws-defined-name ((n String)) Bool

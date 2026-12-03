@@ -76,6 +76,8 @@ type issuerStub struct {
 	jwks              atomic.Pointer[http.HandlerFunc]
 	// certificate は、サーバーが接続ごとに示す証明書で、差し替えると以後の接続に効く
 	certificate atomic.Pointer[tls.Certificate]
+	// maxTLSVersion は、サーバーが以後の接続で話す TLS の最も新しいバージョンで、ゼロ値は crypto/tls の既定である
+	maxTLSVersion atomic.Uint32
 	// logs は verifier が作る Verifier のログの出力先である。slog の Handler が書き込みを直列にする
 	logs bytes.Buffer
 }
@@ -674,7 +676,7 @@ func TestAuthenticate_RequestsDocumentsWithoutCache(t *testing.T) {
 	}
 }
 
-//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-CONFIG-GET OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY
+//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-CONFIG-GET OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY OIDCD-TLS-BCP195
 func TestAuthenticate_RequestsDiscoveryWithGetOverTLS(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	var recorder requestRecorder
@@ -685,7 +687,7 @@ func TestAuthenticate_RequestsDiscoveryWithGetOverTLS(t *testing.T) {
 	recorder.assertSecureGet(t, "discovery")
 }
 
-//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY
+//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY OIDCD-TLS-BCP195
 func TestAuthenticate_RequestsJWKSOverTLS(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	var recorder requestRecorder
@@ -694,6 +696,37 @@ func TestAuthenticate_RequestsJWKSOverTLS(t *testing.T) {
 	assertAuthenticated(t, stub.verifier(t), stub.token(t, testKey(t), testKeyID))
 
 	recorder.assertSecureGet(t, "jwks")
+}
+
+// JWS Compact Serialization の JOSE Header はすべて署名の対象のため、署名した後で kid を JWKS のほかの鍵に書き換えた JWT は、
+// その鍵で署名が一致せず拒否される。鍵の選択に使う kid が、完全性の保護に頼らずに済む例外に依存しないことを確かめる。
+//
+//trace:checks GOJ-SERIALIZATION-COMPACT RFC7515-KEY-HEADER-PROTECT
+func TestAuthenticate_KeyIDRewrittenAfterSigningIsRejected(t *testing.T) {
+	stub := newIssuerStub(t, testKey(t), testKeyID)
+	stub.respondJWKS(respondBody(jwksOf(jwkWith(t, testKey(t), testKeyID, nil), jwkWith(t, generateKey(t), "other-key", nil))))
+	signed := strings.Split(stub.token(t, testKey(t), testKeyID), ".")
+	token := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"other-key"}`)) + "." + signed[1] + "." + signed[2]
+
+	got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+
+	assertRejected(t, got, err, ErrAuthenticationFailure, token)
+}
+
+// TLS 1.3 を話さないサーバーからは、Discovery を読まない。TLS 1.2 の暗号スイートの選び方を BCP 195 に合わせる必要をなくすため。
+//
+//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-TLS-BCP195
+func TestAuthenticate_DiscoveryWithoutTLS13IsNotRead(t *testing.T) {
+	stub := newIssuerStub(t, testKey(t), testKeyID)
+	stub.maxTLSVersion.Store(tls.VersionTLS12)
+	token := stub.token(t, testKey(t), testKeyID)
+
+	got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+
+	assertRejected(t, got, err, ErrTransientFailure, token)
+	if requests := stub.discoveryRequests.Load(); requests != 0 {
+		t.Errorf("discovery requests = %d, want 0", requests)
+	}
 }
 
 // JSON のエスケープを解いた issuer が固定の Issuer と一致すれば、Discovery を使う。
@@ -1213,7 +1246,7 @@ func newIssuerStub(t *testing.T, key *rsa.PrivateKey, keyID string) *issuerStub 
 	stub.server = httptest.NewUnstartedServer(mux)
 	// 接続ごとに certificate の証明書を示す。StartTLS は自身の証明書を Certificates に加え、この設定を残す
 	stub.server.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-		return &tls.Config{Certificates: []tls.Certificate{*stub.certificate.Load()}}, nil
+		return &tls.Config{Certificates: []tls.Certificate{*stub.certificate.Load()}, MaxVersion: uint16(stub.maxTLSVersion.Load())}, nil
 	}}
 	stub.server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 		if state == http.StateNew {
@@ -1291,8 +1324,8 @@ func (r *requestRecorder) wrap(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// assertSecureGet は、文書を GET で、機密性と完全性を保護する暗号スイートの TLS 1.2 以上で要求したことを確かめる。
-// tls.CipherSuites は、既知の弱点のある暗号スイート（tls.InsecureCipherSuites）を含まない。
+// assertSecureGet は、文書を GET で、TLS 1.3 で要求したことを確かめる。
+// TLS 1.3 の暗号スイートはどれも機密性と完全性を保護する AEAD で、tls.CipherSuites に含まれる。
 func (r *requestRecorder) assertSecureGet(t *testing.T, document string) {
 	t.Helper()
 	r.mu.Lock()
@@ -1303,8 +1336,8 @@ func (r *requestRecorder) assertSecureGet(t *testing.T, document string) {
 	if r.tlsState == nil {
 		t.Fatalf("%s was requested without TLS", document)
 	}
-	if r.tlsState.Version < tls.VersionTLS12 {
-		t.Errorf("%s TLS version = %x, want TLS 1.2 or later", document, r.tlsState.Version)
+	if r.tlsState.Version != tls.VersionTLS13 {
+		t.Errorf("%s TLS version = %x, want TLS 1.3", document, r.tlsState.Version)
 	}
 	if !slices.ContainsFunc(tls.CipherSuites(), func(suite *tls.CipherSuite) bool { return suite.ID == r.tlsState.CipherSuite }) {
 		t.Errorf("%s cipher suite = %s, want one of tls.CipherSuites", document, tls.CipherSuiteName(r.tlsState.CipherSuite))

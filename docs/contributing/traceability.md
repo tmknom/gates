@@ -13,7 +13,7 @@ ID を付ける種類は次のとおりです。
 | `FR-` | 機能要求 | `requirements.md` | カテゴリのスラッグと、カテゴリごとの 3 桁の連番（`FR-AUTHN-001`）。スラッグは `AUTHN`（Authentication）、`AUTHZ`（Authorization）、`ISSUANCE`（Token Issuance）、`OPS`（Usability and Operations） |
 | `QR-` | 品質とセキュリティの要求 | `requirements.md` | 3 桁の連番（`QR-003`） |
 | `AC-` | 受け入れ条件 | `acceptance-criteria.md` | カテゴリのスラッグと、カテゴリごとの 3 桁の連番（`AC-AUTHZ-001`）。スラッグは `FR-` の 4 つに `QUALITY`（Quality and Security）を加えた 5 つ。`FR-` を判定する AC は、期待する結果が判定する `FR-` のカテゴリに置き、`QR-` だけを判定する AC は `QUALITY` に置く |
-| `GOJ-` | GATES 用 OIDC JWT の受理条件 | `oidc-jwt-claims.md`、`oidc-jwt-signature.md` | Claim 名か、規則の内容を表す名前。作り方は `oidc-jwt-claims.md` に定める |
+| `GOJ-` | GATES 用 OIDC JWT の受理条件 | `oidc-jwt-claims.md`、`oidc-jwt-signature.md` | Claim 名か、規則の内容を表す名前。作り方は `oidc-jwt-profile.md` に定める |
 | `RULE-` | ドメインの規則 | `domain.md` | 3 桁の連番（`RULE-001`） |
 | `INV-` | ドメインの不変条件 | `domain.md` | 3 桁の連番（`INV-001`） |
 | `RFC7159-` | JSON の条項 | `docs/external/standards/rfc7159.md` | 条項の内容を表す名前 |
@@ -108,6 +108,11 @@ GOJ と `formal/` のモデルが、外部仕様の規定を一つずつ ID で�
 条項は一つずつ独立に読まれるため、書かないと、緩められる側の条項だけを読んだ読者やモデルが、標準仕様より厳しい規範として扱うためです。
 GATES がその規定をどう扱うかは、条項には書かず、GOJ の側に書きます。
 
+出典の RFC を更新・廃止する RFC と、RFC の訂正（errata）は、条項の読み方に関わるものを、文書の冒頭か関係する条項の本文に書きます。
+Verified の訂正は、Quote を出版された原文のまま残し、本文に Errata ID と訂正後の読み方を書きます。Quote を原文と照合できるようにするためです。
+Reported の訂正は確定していないため、GOJ の判断の理由に関わるときだけ、確定していないことを添えて本文に書きます。
+条項を加えるか、抽出の対象外の宣言を変えるときは、その RFC の更新と訂正も確かめます。
+
 ### Standard Clauses
 
 標準仕様の条項は、次の形で書きます。
@@ -160,12 +165,15 @@ Unconfirmed の条項は、「GitHub は X を定めていない」「X の条�
 
 ## 6. Relations between GOJ and Clauses
 
-GOJ の定義には、外部仕様の条項との **関係** を、見出しの直下に表で書きます。
+GOJ の定義には、外部仕様の条項との **関係** を表で書きます。
+GOJ の定義の中での表の位置と、上位の仕様との関係の表は、[OIDC JWT Profile](../design/oidc-jwt-profile.md) の Rule Layout に従います。
 関係は GOJ の側にだけ書き、条項の側にはどの GOJ と関係するかを書きません。
 `docs/external/` は `docs/design/` に依存しないためです。
 
 ```markdown
 ### GOJ-AUD `aud`
+
+必須。GATES 用 Audience の文字列 1 個か、それだけを含む要素数 1 の配列を受理します。
 
 | Relation | Clause | Note |
 |---|---|---|
@@ -174,7 +182,7 @@ GOJ の定義には、外部仕様の条項との **関係** を、見出しの�
 | Accepts | GH-OIDC-AUD-CUSTOM | なし |
 ```
 
-- **Relation**：関係の種類。後に定める 5 つのいずれか
+- **Relation**：関係の種類。後に挙げる 5 つのいずれか
 - **Clause**：条項の ID。1 行に一つだけ書く
 - **Note**：関係の補足。補足がなければ「なし」と書く。空欄にしないのは、書き忘れと、補足がないことを区別するためである
 
@@ -184,21 +192,21 @@ GOJ の定義には、外部仕様の条項との **関係** を、見出しの�
 関係する条項がない GOJ には、Relation が None、Clause が「なし」の 1 行だけを書きます。
 表を省かないのは、関係を書き忘れた GOJ を機械的に見つけられるようにするためです。
 
-Relation の値は次の 5 つに限ります。
+Relation の値は Satisfies、Narrows、Accepts、Possibly Rejects、None の 5 つに限り、それぞれの意味は OIDC JWT Profile の Relations to External Clauses に定めます。
 Satisfies と Narrows は標準仕様の条項に、Accepts と Possibly Rejects は GitHub の条項に使います。
+`formal/` では、Satisfies の行は安全性の検査の、Accepts の行は互換性の検査の対象になり、Possibly Rejects の行は互換性の検査の反例に対応します（[§7](#7-trace-annotations)）。
 
-- **Satisfies**：GOJ に従って受理と拒否を決めれば、標準仕様の条項に従ったことになる。Actor が Recipient のように受信の側の条項なら、GOJ が受理する JWT は条項の下で受理してよい JWT に限られ、Actor が Issuer のように発行の側の条項や、Level が Definition の条項なら、GOJ が受理する JWT は条項を満たす。Level が MAY の条項が許す選択を GOJ が使うとき（`nbf` の判定の猶予を設けるなど）も、選択が条項の許す範囲にあることを表して Satisfies に挙げる。選択を使わないときは Narrows に挙げる。`formal/` の安全性の検査の対象になる
-- **Narrows**：標準仕様の条項が許す入力の一部を、GOJ が拒否する。Level が MAY や OPTIONAL の条項が許す選択（Claim を省くことなど）や、Level が Definition の条項が表す値の形の一部を拒否する場合も含む。互換性に影響するため、狭める理由を Note に書く
-- **Accepts**：GitHub の条項が表す発行を、GOJ が受理する。`formal/` の互換性の検査の対象になる
-- **Possibly Rejects**：GitHub の条項（多くは Evidence が Unconfirmed の条項）が許す発行の一部を、GOJ が拒否する。Evidence が Unconfirmed の条項では、GitHub がその発行を実際に行うかは確定していないため、拒否は起こり得るものにとどまる。GATES が受け入れた既知の非互換を表し、互換性の検査の反例に対応する。拒否し得る発行と、それを受け入れた理由を Note に書く
-- **None**：関係する条項がない
+GATES の役割に当たる強い規範と推奨の規範の条項は、いずれかの GOJ の Satisfies の行で参照するか、「適用しない標準の条項」の表に挙げます。
+推奨の規範の条項は、GATES に適用されるが従わないときは、「従わない標準の条項」の表に挙げてもよいものとします。
+強い規範と推奨の規範の範囲は、OIDC JWT Profile の「GATES の役割に当たる Actor」に定めます。
+強い規範と推奨の規範を Narrows の行だけで参照しても、網羅したことにはなりません。条項に従うことを検査で確かめるのは Satisfies の行だけで、Narrows の行だけでは、確かめないまま網羅したことになるためです。条項の許す範囲を狭める GOJ は、Satisfies と Narrows の両方の行に挙げます。
+MAY と OPTIONAL の条項と、Level が Definition の条項は、GATES の自由な選択を許すか、義務を課さないため、網羅を求めません（関係を書くことは妨げません）。
 
-GATES の役割に当たる強い規範の条項は、いずれかの GOJ の Satisfies か Narrows の行で参照するか、「適用しない標準の条項」の表に挙げます。
-強い規範とは、Level が MUST、MUST NOT、REQUIRED、SHALL、SHALL NOT の条項です。
-それ以外の Level の条項は、標準仕様が従わない選択を許すか、義務を課さないため、網羅を求めません（関係を書くことは妨げません）。
+- **GATES の役割に当たる Actor の一覧**：Recipient、Relying Party のように、GATES が当たる条項の Actor を、「**Actor**：説明」の箇条書きで挙げる。`oidc-jwt-profile.md` に置き、`oidc-jwt-claims.md` と `oidc-jwt-signature.md` の両方がこの一覧に従う
+- **適用しない標準の条項**：GATES の役割に当たる強い規範と推奨の規範のうち、GATES に適用しない条項の ID と、適用しない理由（`nonce` の照合は認証要求を前提とする、など）を並べた表。列は Clause と Reason の 2 つで、1 行に一つの条項を、Clause の ID の順に書く。`oidc-jwt-claims.md` と `oidc-jwt-signature.md` のそれぞれの `## Standard Clauses Not Applied` の節に置き、条項が扱う対象が Claims Set か、直列化、JOSE Header、Discovery、JWK かによって、[Documentation Policy](docs-policy.md) の §2.3 に定める責務に合う側に挙げる
+- **従わない標準の条項**：GATES の役割に当たる推奨の規範のうち、GATES に適用されるが GATES が従わない条項の ID と、従わない理由を並べた表。書式と置き場所は適用しない標準の条項と同じで、節の見出しは `## Standard Clauses Not Followed` とする。従わない条項がない文書には置かない。強い規範は、適用されれば従うため、この表に挙げない
 
-- **GATES の役割に当たる Actor の一覧**：Recipient、Relying Party のように、GATES が当たる条項の Actor を、「**Actor**：説明」の箇条書きで挙げる。`oidc-jwt-claims.md` に置き、`oidc-jwt-signature.md` も同じ一覧に従う
-- **適用しない標準の条項**：GATES の役割に当たる強い規範のうち、GATES に適用しない条項の ID と、適用しない理由（`nonce` の照合は認証要求を前提とする、など）を並べた表。列は Clause と Reason の 2 つで、1 行に一つの条項を、Clause の ID の順に書く。`oidc-jwt-claims.md` と `oidc-jwt-signature.md` のそれぞれの `## Standard Clauses Not Applied` の節に置き、条項が扱う対象が Claims Set か、直列化、JOSE Header、Discovery、JWK かによって、[Documentation Policy](docs-policy.md) の §2.3 に定める責務に合う側に挙げる。同じ条項を、関係の表の Satisfies か Narrows の行と、この表の両方には挙げない
+一つの条項を、関係の表の Satisfies か Narrows の行、適用しない標準の条項の表、従わない標準の条項の表のうち、二つ以上には挙げません。
 
 ## 7. Trace Annotations
 
@@ -258,7 +266,7 @@ Evidence が Unconfirmed の条項は、モデルが制約しないことで表�
 
 **追跡の検査** は、本ドキュメントの規則のうち機械的に確かめられるものを確かめます。
 リポジトリのルートで `make trace` を実行すると、規則を満たさない箇所をファイルと行とともに出力し、一つでもあれば失敗します。
-確かめる規則は、§1 の表の接頭辞と追跡の検査が読む接頭辞の一致、ID の定義が接頭辞の定めるドキュメントに一つだけあること、§4 の参照、§6 の関係の表の書式と強い規範の網羅、§7 の注釈の書式と位置、形式化の有無、関係ごとの検査です。
+確かめる規則は、§1 の表の接頭辞と追跡の検査が読む接頭辞の一致、ID の定義が接頭辞の定めるドキュメントに一つだけあること、§4 の参照、§6 の関係の表の書式と強い規範と推奨の規範の網羅、§7 の注釈の書式と位置、形式化の有無、関係ごとの検査です。
 
 追跡の検査とあわせて、リポジトリのルートで `sdlc validate` も実行します。
 sdlc は、`sdlc.yaml` に登録した節の定義、`trace:checks` の注釈、Relationship テーブル（`alignment`・`grounding`）を読みます。
@@ -276,8 +284,8 @@ sdlc は、`sdlc.yaml` に登録した節の定義、`trace:checks` の注釈、
 | `the table of ID kinds`、`in the table of ID kinds` | 接頭辞を加えるか除くときは、§1 の表と、追跡の検査（`formal/trace/`）の接頭辞の一覧と、`sdlc.yaml` の `definitions` を同じ変更で直す。`sdlc.yaml` には、定義を並べる節があるときに登録する |
 | `no table of ID kinds` | §1 の表の見出しの列（接頭辞、定めるドキュメント）を戻す |
 | `has no relation table`、`relation row has`、`None row`、`want a standard clause`、`want a GitHub clause`、`Clause "…" is not an ID`、`both Accepts and Possibly Rejects`、`table header`、`unknown Relation`、`relation table is not under a definition heading` | §6 の書式に合わせて関係の表を直す |
-| `is a strong norm of a GATES role`、`in the table of standard clauses not applied` | 条項を GOJ の Satisfies か Narrows の行に挙げるか、「適用しない標準の条項」の表に理由とともに挙げる。両方には挙げない |
-| `no list of the Actors that are GATES roles` | OIDC JWT Claims の「GATES の役割に当たる Actor」の見出しと、「**Actor**：説明」の箇条書きを戻す |
+| `is a strong norm of a GATES role`、`is a recommended norm of a GATES role`、`in the table of standard clauses not applied`、`in the table of standard clauses not followed`、`is in both the table` | 条項を GOJ の Satisfies の行に挙げるか、「適用しない標準の条項」の表に理由とともに挙げる。推奨の規範で、適用されるが従わないときは「従わない標準の条項」の表に挙げる。強い規範は従わない標準の条項の表に挙げない。Satisfies か Narrows の行と二つの表のうち、二つ以上には挙げない |
+| `no list of the Actors that are GATES roles` | OIDC JWT Profile の「GATES の役割に当たる Actor」の見出しと、「**Actor**：説明」の箇条書きを戻す |
 | `has neither trace:formalizes nor trace:unformalized`、`has both`、`is Unconfirmed` | 条項か GOJ を形式化して `trace:formalizes` を置くか、`trace:unformalized` と理由を書く。Evidence が Unconfirmed の条項からは注釈を除く |
 | `has no trace:checks listing both IDs on …` | 報告が示す種類の検査（形式化しない GOJ か条項では Go のテストでもよい）に、GOJ と条項の両方の ID を挙げた `trace:checks` を置く。既にあるなら、期待する判定が関係の種類に合っているかを確かめる |
 | `which no relation row of … links`、`which is not a Possibly Rejects relation` | 関係の行を削除したか種類を変えたなら、検査の `trace:checks` から ID を外すか、検査を直す。関係の行を書き忘れたなら、行を加える |
