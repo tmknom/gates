@@ -321,6 +321,64 @@ pred stdX5tOmitted[j: JWK] { no j.x5t }
 // trace:formalizes RFC7517-X5T-S256-OPTIONAL
 pred stdX5tS256Omitted[j: JWK] { no j.x5tS256 }
 
+// trace:formalizes RFC7517-X5C-FORMAT
+pred stdX5cFormat[j: JWK] {
+  some j.x5c implies (j.x5c in Array and some j.x5c.elements and all c: values[j.x5c] | c in Text and some c.certificate)
+}
+
+// The model represents the public keys of RSA keys only, by n and e, so the
+// clauses on the key of a certificate constrain the RSA keys.
+// trace:formalizes RFC7517-X5C-KEY-MATCH
+pred stdX5cKeyMatch[j: JWK] { (RSA in j.kty and some j.x5c) implies (some keyOf[j] and leaf[j].key = keyOf[j]) }
+
+// trace:formalizes RFC7517-X5C-CHAIN
+pred stdX5cChain[j: JWK] {
+  all i: (j.x5c.elements).Value - 0 |
+    (j.x5c.elements)[i].certificate.key in (j.x5c.elements)[minus[i, 1]].certificate.signedBy
+}
+
+// The members of j are consistent with the fields of c that the model has: a
+// key for signatures allows digital signatures when c has the Key Usage
+// extension, and an RSA algorithm goes with an RSA public key.
+pred certificateConsistent[j: JWK, c: Certificate] {
+  (j.use = Sig or some values[j.keyOps] & (Sign + Verify)) implies
+    (c.keyUsageExtension = False or DigitalSignature in c.keyUsage)
+  some j.alg & (PkcsAlg + PssAlg) implies c.key in RsaKey
+}
+
+// trace:formalizes RFC7517-X5C-MEMBERS-CONSISTENT
+pred stdX5cMembersConsistent[j: JWK] {
+  some j.x5c implies {
+    certificateConsistent[j, leaf[j]]
+    some j.x5t implies j.x5t = leaf[j].sha1
+    some j.x5tS256 implies j.x5tS256 = leaf[j].sha256
+  }
+}
+
+// A thumbprint is a string of the form of a digest; which certificate it is
+// the digest of is the certificate whose thumbprint it equals.
+// trace:formalizes RFC7517-X5T-FORMAT
+pred stdX5tFormat[j: JWK] { some j.x5t implies (j.x5t in Text and j.x5t.sha1Form = True) }
+
+// trace:formalizes RFC7517-X5T-KEY-MATCH
+pred stdX5tKeyMatch[j: JWK] { (RSA in j.kty and some j.x5t) implies some c: Certificate | c.sha1 = j.x5t and c.key = keyOf[j] }
+
+// trace:formalizes RFC7517-X5T-MEMBERS-CONSISTENT
+pred stdX5tMembersConsistent[j: JWK] { all c: Certificate | (some j.x5t and c.sha1 = j.x5t) implies certificateConsistent[j, c] }
+
+// trace:formalizes RFC7517-X5T-S256-FORMAT
+pred stdX5tS256Format[j: JWK] { some j.x5tS256 implies (j.x5tS256 in Text and j.x5tS256.sha256Form = True) }
+
+// trace:formalizes RFC7517-X5T-S256-KEY-MATCH
+pred stdX5tS256KeyMatch[j: JWK] {
+  (RSA in j.kty and some j.x5tS256) implies some c: Certificate | c.sha256 = j.x5tS256 and c.key = keyOf[j]
+}
+
+// trace:formalizes RFC7517-X5T-S256-MEMBERS-CONSISTENT
+pred stdX5tS256MembersConsistent[j: JWK] {
+  all c: Certificate | (some j.x5tS256 and c.sha256 = j.x5tS256) implies certificateConsistent[j, c]
+}
+
 // ---- Standard layer: RFC 7517 JWK Set ----
 
 // trace:formalizes RFC7517-JWKS-KEYS-REQUIRED
@@ -442,7 +500,7 @@ pred stdAkpPrivAbsent[j: JWK, publicKey: Bool] { (AKP in j.kty and publicKey = T
 // model has no alg of an encryption algorithm, so an encryption key that has
 // neither use nor key_ops is not told apart.
 pred signingKey[j: JWK] {
-  j.use = Sig or some values[j.keyOps] & (Sign + Verify) or j.alg in PkcsAlg + PssAlg + EcdsaAlg + MacAlg
+  j.use = Sig or some values[j.keyOps] & (Sign + Verify) or some j.alg & (PkcsAlg + PssAlg + EcdsaAlg + MacAlg)
 }
 pred encryptionKey[j: JWK] { j.use = Enc or some values[j.keyOps] & (Encrypt + Decrypt + WrapKey + UnwrapKey) }
 
@@ -895,8 +953,16 @@ assert JwkUsageIsConsistent {
 assert KeyUsedWithOneAlgorithm { stdKeyAlgSingle[{ v: Verification | gatesVerification[v] }] }
 
 assert CertificateMatchesBareKey {
-  all j: JWK | (gatesJwkRsa[j] and gatesX5cKey[j]) implies (stdX5cBareKeyPresent[j] and stdX5cBareKeyMatch[j])
+  all j: JWK | (gatesJwkRsa[j] and gatesX5cKey[j]) implies (stdX5cBareKeyPresent[j] and stdX5cBareKeyMatch[j] and stdX5cKeyMatch[j])
 }
+
+assert CertificateMembersAreWellFormed {
+  all j: JWK | gatesX5cKey[j] implies (stdX5cFormat[j] and stdX5tFormat[j] and stdX5tS256Format[j])
+}
+
+assert CertificateConsistentWithMembers { all j: JWK | gatesX5cKey[j] implies stdX5cMembersConsistent[j] }
+
+assert CertificatesCertifyPrevious { all j: JWK | gatesX5cChain[j] implies stdX5cChain[j] }
 
 // GATES requires keys to be an array and uses only its elements that are JWKs.
 assert KeysIsArrayOfUsedJwks {
@@ -963,8 +1029,14 @@ check JwkKidIsString for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Elemen
 check JwkUsageIsConsistent for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
 // trace:checks GOJ-JWK-ALG RFC8725-KEY-ALG-SINGLE
 check KeyUsedWithOneAlgorithm for 24 but 2 KeySet, 2 JWT, 3 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
-// trace:checks GOJ-X5C-KEY OIDCD-JWKS-X5C-BARE-KEY-PRESENT OIDCD-JWKS-X5C-BARE-KEY-MATCH
+// trace:checks GOJ-X5C-KEY OIDCD-JWKS-X5C-BARE-KEY-PRESENT OIDCD-JWKS-X5C-BARE-KEY-MATCH RFC7517-X5C-KEY-MATCH
 check CertificateMatchesBareKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 3 Certificate, 1 Name, 4 seq expect 0
+// trace:checks GOJ-X5C-KEY RFC7517-X5C-FORMAT RFC7517-X5T-FORMAT RFC7517-X5T-S256-FORMAT
+check CertificateMembersAreWellFormed for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 3 Certificate, 1 Name, 4 seq expect 0
+// trace:checks GOJ-X5C-KEY RFC7517-X5C-MEMBERS-CONSISTENT
+check CertificateConsistentWithMembers for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 3 Certificate, 1 Name, 4 seq expect 0
+// trace:checks GOJ-X5C-CHAIN RFC7517-X5C-CHAIN
+check CertificatesCertifyPrevious for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 3 Certificate, 1 Name, 4 seq expect 0
 // trace:checks GOJ-JWKS-FORMAT RFC7517-JWKS-KEYS-REQUIRED
 check KeysIsArrayOfUsedJwks for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
 // trace:checks GOJ-JWKS-FORMAT RFC7517-JWKS-MEMBER-NAME-UNIQUE RFC7517-JWKS-MEMBER-NAME-DUPLICATE
@@ -1146,3 +1218,15 @@ assert GitHubKeySetMeetsStandard {
 
 // trace:checks GH-OIDC-JWKS-RSA-MEMBERS GH-OIDC-JWKS-MODULUS GH-OIDC-JWKS-X5C GH-OIDC-JWKS-X5C-KEY GH-OIDC-JWKS-KID-FORMAT GH-OIDC-JWKS-KID-DISTINCT RFC7517-JWKS-KEYS-REQUIRED RFC7517-JWKS-MEMBER-NAME-UNIQUE RFC7517-KID-DISTINCT RFC7517-MEMBER-NAME-UNIQUE RFC7517-KTY-REQUIRED RFC7518-RSA-PUBLIC-MEMBERS RFC7518-BASE64URLUINT-MINIMAL RFC7518-RS-KEY-SIZE OIDCD-JWKS-NO-PRIVATE OIDCD-JWKS-X5C-BARE-KEY-PRESENT OIDCD-JWKS-X5C-BARE-KEY-MATCH
 check GitHubKeySetMeetsStandard for 24 but 1 KeySet, 1 JWT, 1 Verification, 4 JWK, 4 Element, 5 PublicKey, 5 UInt, 3 Certificate, 1 Name, 4 seq expect 0
+
+// ---- Examples: a JWK without alg ----
+
+// A JWK without alg names no algorithm, so it is consistent with a certificate
+// whose key is not an RSA key, and its alg does not make it a signing key.
+pred JwkWithoutAlgCertificateNotRsa {
+  some j: JWK | no j.alg and some j.x5c and leaf[j].key not in RsaKey and stdX5cMembersConsistent[j]
+}
+pred JwkWithoutAlgForEncryption { some j: JWK | no j.alg and j.use = Enc and not signingKey[j] }
+
+run JwkWithoutAlgCertificateNotRsa for 24 but 1 KeySet, 1 JWT, 1 Verification, 1 JWK, 1 Element, 2 PublicKey, 1 UInt, 1 Certificate, 1 Name, 4 seq expect 1
+run JwkWithoutAlgForEncryption for 24 but 1 KeySet, 1 JWT, 1 Verification, 1 JWK, 1 Element, 1 PublicKey, 1 UInt, 1 Certificate, 1 Name, 4 seq expect 1

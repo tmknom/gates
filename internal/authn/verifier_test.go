@@ -123,6 +123,29 @@ func TestVerifierAuthenticate_EscapedClaimName(t *testing.T) {
 	}
 }
 
+// 基本多言語面の外の文字は、JSON ではサロゲートペアのエスケープで書ける。
+// 読み取りで文字が失われると、別の文字の Audience とも一致してしまうため、一致と不一致の両方を確かめる。
+//
+//trace:checks GOJ-AUD RFC7515-UNICODE-NON-BMP-PRESERVE
+func TestVerifierAuthenticate_AudienceOutsideBasicMultilingualPlane(t *testing.T) {
+	const audience = "gates-\U0001F600"
+	keys := &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{testKey(t).Public()}}
+	verifier := newVerifier(testIssuer, audience, keys, testClock)
+
+	t.Run("same character returns Caller", func(t *testing.T) {
+		token := signLeadingClaims(t, `"aud":"gates-\ud83d\ude00"`, "aud")
+		if _, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token)); err != nil {
+			t.Fatalf("Authenticate returned error: %v", err)
+		}
+	})
+	t.Run("another character is rejected", func(t *testing.T) {
+		token := signLeadingClaims(t, `"aud":"gates-\ud83d\ude01"`, "aud")
+		if _, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token)); err == nil {
+			t.Fatal("Authenticate returned nil error, want rejection")
+		}
+	})
+}
+
 //trace:checks AC-AUTHN-002 AC-AUTHN-004
 func TestVerifierAuthenticate_InvalidToken(t *testing.T) {
 	tests := []struct {

@@ -39,7 +39,7 @@ func WithTransport(transport http.RoundTripper) Option {
 func WithRootCAs(rootCAs *x509.CertPool) Option {
 	return func(c *Client) {
 		transport := c.httpClient.Transport.(*http.Transport).Clone()
-		transport.TLSClientConfig = &tls.Config{RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
+		transport.TLSClientConfig.RootCAs = rootCAs
 		c.httpClient.Transport = transport
 	}
 }
@@ -92,5 +92,7 @@ func (c *Client) newRequestTo(ctx context.Context, method string, endpoint *url.
 func newTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
+	// 接続先は GitHub の固定のエンドポイントだけで、どれも TLS 1.3 に対応する。TLS 1.2 を使わなければ、暗号スイートの選び方を BCP 195 に合わせる必要がない
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	return transport
 }

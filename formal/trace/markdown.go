@@ -23,11 +23,19 @@ var relationKinds = []string{satisfies, narrows, accepts, possiblyRejects, none}
 var (
 	relationHeader   = []string{"Relation", "Clause", "Note"}
 	notAppliedHeader = []string{"Clause", "Reason"}
+	// relationshipHeader is the header of the Relationship table that sdlc
+	// reads. The trace check leaves its rows to sdlc.
+	relationshipHeader = []string{"Relationship", "Target", "Target Type"}
 )
 
-// notAppliedSection is the heading of the table of the standard clauses that
-// GATES does not apply.
-const notAppliedSection = "Standard Clauses Not Applied"
+// notAppliedSection and notFollowedSection are the headings of the tables of
+// the standard clauses that GATES does not apply, and of the recommended
+// norms that apply to GATES but that GATES does not follow. Both tables have
+// the notAppliedHeader.
+const (
+	notAppliedSection  = "Standard Clauses Not Applied"
+	notFollowedSection = "Standard Clauses Not Followed"
+)
 
 var (
 	definitionHeading = regexp.MustCompile(`^#{1,6} (` + idSyntax + `)(?: |$)`)
@@ -58,9 +66,11 @@ type markdownDocument struct {
 	definitions []definition
 	references  []occurrence
 	relations   []relation
-	// notApplied are the rows of the tables of standard clauses not applied.
-	notApplied []occurrence
-	findings   []finding
+	// notApplied and notFollowed are the rows of the tables of standard
+	// clauses not applied and not followed.
+	notApplied  []occurrence
+	notFollowed []occurrence
+	findings    []finding
 }
 
 // markdownLine is a line of a document. Fenced code blocks hold examples of
@@ -173,6 +183,10 @@ func parseMarkdown(path, content string) markdownDocument {
 			table = "relation"
 		case isHeader && slices.Equal(cells, notAppliedHeader) && section == notAppliedSection:
 			table = "notApplied"
+		case isHeader && slices.Equal(cells, notAppliedHeader) && section == notFollowedSection:
+			table = "notFollowed"
+		case isHeader && slices.Equal(cells, relationshipHeader):
+			table = ""
 		case isHeader && current != nil && isGOJ(current.id) && looksLikeRelationHeader(cells):
 			report(l.number, "table header %q is not %q", strings.Join(cells, " | "), strings.Join(relationHeader, " | "))
 		case isSeparator(cells):
@@ -185,12 +199,17 @@ func parseMarkdown(path, content string) markdownDocument {
 			} else {
 				report(l.number, "relation row has %d cells, want Relation, Clause, and Note", len(cells))
 			}
-		case table == "notApplied":
+		case table == "notApplied" || table == "notFollowed":
 			if !isID(cells[0]) {
 				report(l.number, "Clause %q is not an ID", cells[0])
 				continue
 			}
-			doc.notApplied = append(doc.notApplied, occurrence{id: cells[0], path: path, line: l.number})
+			o := occurrence{id: cells[0], path: path, line: l.number}
+			if table == "notApplied" {
+				doc.notApplied = append(doc.notApplied, o)
+			} else {
+				doc.notFollowed = append(doc.notFollowed, o)
+			}
 		}
 	}
 	return doc

@@ -48,6 +48,7 @@ type links struct {
 	references  []occurrence
 	relations   []relation
 	notApplied  []occurrence
+	notFollowed []occurrence
 	actors      []string
 	idKinds     []idKind
 	annotations []annotation
@@ -122,6 +123,7 @@ func (l *links) addDocument(name, content string) {
 	l.references = append(l.references, doc.references...)
 	l.relations = append(l.relations, doc.relations...)
 	l.notApplied = append(l.notApplied, doc.notApplied...)
+	l.notFollowed = append(l.notFollowed, doc.notFollowed...)
 	l.findings = append(l.findings, doc.findings...)
 	switch name {
 	case actorsDocument:

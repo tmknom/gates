@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -30,24 +31,32 @@ func idKindsTable(prefixes []string) string {
 	return lines(table...)
 }
 
+// claimsDocument is the OIDC JWT Claims, where the fixture defines its GOJ.
+const claimsDocument = "docs/design/oidc-jwt-claims.md"
+
 // The line numbers of the fixture that findings point to.
 const (
-	claimsSatisfiesLine  = 9
-	claimsAcceptsLine    = 11
-	claimsPossiblyLine   = 12
-	claimsNotAppliedLine = 17
+	claimsSatisfiesLine  = 6
+	claimsAcceptsLine    = 8
+	claimsPossiblyLine    = 9
+	claimsNotFollowedLine = 14
+	claimsNotAppliedLine  = 19
 	jwtRejectLine        = 1
 )
+
+// actorsOfRoles returns the OIDC JWT Profile of the fixture with actors as the
+// list of the Actors that are GATES roles.
+func actorsOfRoles(actors ...string) string {
+	return lines(append([]string{"### " + actorSection}, actors...)...)
+}
 
 // repository returns a repository in which every link holds, with files
 // overridden or added by files.
 func repository(files map[string]string) fstest.MapFS {
 	fsys := fstest.MapFS{
 		idKindsDocument: {Data: []byte(idKindsTable(idPrefixes))},
-		actorsDocument: {Data: []byte(lines(
-			"### "+actorSection,
-			"- **Recipient**：受け取る主体",
-			"",
+		actorsDocument:  {Data: []byte(actorsOfRoles("- **Recipient**：受け取る主体"))},
+		claimsDocument: {Data: []byte(lines(
 			"## Claims",
 			"### GOJ-AUD `aud`",
 			"",
@@ -57,6 +66,11 @@ func repository(files map[string]string) fstest.MapFS {
 			"| Narrows | RFC7519-AUD-FORMAT | 理由 |",
 			"| Accepts | GH-OIDC-AUD-CUSTOM | なし |",
 			"| Possibly Rejects | GH-OIDC-AUD-X | 理由 |",
+			"",
+			"## "+notFollowedSection,
+			"| Clause | Reason |",
+			"|---|---|",
+			notFollowedRow,
 			"",
 			"## "+notAppliedSection,
 			"| Clause | Reason |",
@@ -75,6 +89,9 @@ func repository(files map[string]string) fstest.MapFS {
 			"### RFC7519-ISS-ISSUER 発行者の義務",
 			"- **Level**：MUST",
 			"- **Actor**：Issuer",
+			"### RFC7519-AUD-SHOULD 推奨",
+			"- **Level**：SHOULD",
+			"- **Actor**：Recipient",
 		))},
 		"docs/external/github/oidc.md": {Data: []byte(lines(
 			"### GH-OIDC-AUD-CUSTOM 指定した Audience",
@@ -90,6 +107,7 @@ func repository(files map[string]string) fstest.MapFS {
 			"(define-fun std-aud-format () Bool true)",
 			"; trace:unformalized RFC7519-AUD-NA 適用しない",
 			"; trace:unformalized RFC7519-ISS-ISSUER 発行者の義務",
+			"; trace:unformalized RFC7519-AUD-SHOULD 推奨",
 		))},
 		"formal/z3/model/github.smt2": {Data: []byte(lines(
 			"; trace:formalizes GH-OIDC-AUD-CUSTOM",
@@ -134,9 +152,6 @@ func goTest(annotation string) string {
 // relation rows of GOJ-AUD replaced by rows.
 func claimsWithRows(rows ...string) string {
 	content := []string{
-		"### " + actorSection,
-		"- **Recipient**：受け取る主体",
-		"",
 		"## Claims",
 		"### GOJ-AUD `aud`",
 		"",
@@ -144,6 +159,7 @@ func claimsWithRows(rows ...string) string {
 		"|---|---|---|",
 	}
 	content = append(content, rows...)
+	content = append(content, "", "## "+notFollowedSection, "| Clause | Reason |", "|---|---|", notFollowedRow)
 	content = append(content, "", "## "+notAppliedSection, "| Clause | Reason |", "|---|---|", "| RFC7519-AUD-NA | 理由 |")
 	return lines(content...)
 }
@@ -153,7 +169,19 @@ const (
 	narrowsRow   = "| Narrows | RFC7519-AUD-FORMAT | 理由 |"
 	acceptsRow   = "| Accepts | GH-OIDC-AUD-CUSTOM | なし |"
 	possiblyRow  = "| Possibly Rejects | GH-OIDC-AUD-X | 理由 |"
+	// notFollowedRow is the row of the fixture's recommended norm in the
+	// table of standard clauses not followed.
+	notFollowedRow = "| RFC7519-AUD-SHOULD | 理由 |"
 )
+
+// jwtShouldLine is the line of the recommended norm in the fixture's RFC 7519.
+const jwtShouldLine = 12
+
+// claimsWithoutNotFollowed returns the OIDC JWT Claims of the fixture with the
+// four relation rows and no row in the table of clauses not followed.
+func claimsWithoutNotFollowed() string {
+	return strings.Replace(claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow), notFollowedRow+"\n", "", 1)
+}
 
 func TestCheck(t *testing.T) {
 	cases := []struct {
@@ -231,39 +259,47 @@ func TestCheck(t *testing.T) {
 			want:  []finding{{path: "docs/design/oidc-jwt-signature.md", line: 1, message: "GOJ-SIG has no relation table"}},
 		},
 		{
+			name: "Relationship table of a GOJ after its relation table holds",
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "",
+				"| Relationship | Target | Target Type |",
+				"|---|---|---|",
+				"| `alignment` | `AC-AUTHN-001` | Acceptance Criterion |",
+			)},
+		},
+		{
 			name:  "relation row with an empty Note is reported",
-			files: map[string]string{actorsDocument: claimsWithRows("| Satisfies | RFC7519-AUD-REJECT |  |", narrowsRow, acceptsRow, possiblyRow)},
-			want:  []finding{{path: actorsDocument, line: claimsSatisfiesLine, message: "relation row has an empty Note"}},
+			files: map[string]string{claimsDocument: claimsWithRows("| Satisfies | RFC7519-AUD-REJECT |  |", narrowsRow, acceptsRow, possiblyRow)},
+			want:  []finding{{path: claimsDocument, line: claimsSatisfiesLine, message: "relation row has an empty Note"}},
 		},
 		{
 			name:  "None row with a clause is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| None | RFC7519-AUD-FORMAT | なし |")},
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| None | RFC7519-AUD-FORMAT | なし |")},
 			want: []finding{
-				{path: actorsDocument, line: 13, message: `None row has Clause "RFC7519-AUD-FORMAT", want "なし"`},
-				{path: actorsDocument, line: 13, message: "None row is not the only relation row of GOJ-AUD"},
+				{path: claimsDocument, line: 10, message: `None row has Clause "RFC7519-AUD-FORMAT", want "なし"`},
+				{path: claimsDocument, line: 10, message: "None row is not the only relation row of GOJ-AUD"},
 			},
 		},
 		{
 			name:  "Satisfies row with a GitHub clause is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | GH-OIDC-AUD-CUSTOM | なし |")},
-			want:  []finding{{path: actorsDocument, line: 13, message: "Satisfies row has GH-OIDC-AUD-CUSTOM, want a standard clause"}},
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | GH-OIDC-AUD-CUSTOM | なし |")},
+			want:  []finding{{path: claimsDocument, line: 10, message: "Satisfies row has GH-OIDC-AUD-CUSTOM, want a standard clause"}},
 		},
 		{
 			name:  "Accepts row with a standard clause is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Accepts | RFC7519-AUD-REJECT | なし |")},
-			want:  []finding{{path: actorsDocument, line: 13, message: "Accepts row has RFC7519-AUD-REJECT, want a GitHub clause"}},
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Accepts | RFC7519-AUD-REJECT | なし |")},
+			want:  []finding{{path: claimsDocument, line: 10, message: "Accepts row has RFC7519-AUD-REJECT, want a GitHub clause"}},
 		},
 		{
 			name:  "relation row whose Clause is not an ID is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Narrows | aud の形式 | 理由 |")},
-			want:  []finding{{path: actorsDocument, line: 13, message: `Clause "aud の形式" is not an ID`}},
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Narrows | aud の形式 | 理由 |")},
+			want:  []finding{{path: claimsDocument, line: 10, message: `Clause "aud の形式" is not an ID`}},
 		},
 		{
 			name:  "Accepts and Possibly Rejects rows of the same clause are reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Possibly Rejects | GH-OIDC-AUD-CUSTOM | 理由 |")},
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Possibly Rejects | GH-OIDC-AUD-CUSTOM | 理由 |")},
 			want: []finding{
-				{path: actorsDocument, line: 13, message: "GOJ-AUD both Accepts and Possibly Rejects GH-OIDC-AUD-CUSTOM"},
-				{path: actorsDocument, line: 13, message: "Possibly Rejects GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a check expecting an instance"},
+				{path: claimsDocument, line: 10, message: "GOJ-AUD both Accepts and Possibly Rejects GH-OIDC-AUD-CUSTOM"},
+				{path: claimsDocument, line: 10, message: "Possibly Rejects GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a check expecting an instance"},
 			},
 		},
 		{
@@ -273,7 +309,7 @@ func TestCheck(t *testing.T) {
 				"; trace:checks GOJ-AUD",
 				"(check-sat)",
 			)},
-			want: []finding{{path: actorsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
+			want: []finding{{path: claimsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
 		},
 		{
 			name: "Satisfies row checked only by a Go test is reported",
@@ -281,7 +317,7 @@ func TestCheck(t *testing.T) {
 				"formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)"),
 				"internal/x/z_test.go":             goTest("//trace:checks GOJ-AUD RFC7519-AUD-REJECT"),
 			},
-			want: []finding{{path: actorsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
+			want: []finding{{path: claimsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
 		},
 		{
 			name: "Satisfies row checked only by a check expecting sat is reported",
@@ -290,7 +326,7 @@ func TestCheck(t *testing.T) {
 				"; trace:checks GOJ-AUD RFC7519-AUD-REJECT",
 				"(check-sat)",
 			)},
-			want: []finding{{path: actorsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
+			want: []finding{{path: claimsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
 		},
 		{
 			name: "Satisfies row checked by an Alloy check command holds",
@@ -305,7 +341,7 @@ func TestCheck(t *testing.T) {
 				"formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)"),
 				"formal/alloy/m.als":               lines("// trace:checks GOJ-AUD RFC7519-AUD-REJECT", "AudWitness: run { } for 3 expect 1"),
 			},
-			want: []finding{{path: actorsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
+			want: []finding{{path: claimsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
 		},
 		{
 			name: "Satisfies row with only a formalizes listing both IDs is reported",
@@ -313,12 +349,12 @@ func TestCheck(t *testing.T) {
 				"formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)"),
 				"formal/z3/model/both.smt2":        lines("; trace:formalizes GOJ-AUD RFC7519-AUD-REJECT", "(define-fun f () Bool true)"),
 			},
-			want: []finding{{path: actorsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
+			want: []finding{{path: claimsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
 		},
 		{
 			name: "Satisfies row of an unformalized clause checked by a Go test holds",
 			files: map[string]string{
-				actorsDocument:                     claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | RFC7519-ISS-ISSUER | なし |"),
+				claimsDocument:                     claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | RFC7519-ISS-ISSUER | なし |"),
 				"internal/x/z_test.go":             goTest("//trace:checks GOJ-AUD RFC7519-ISS-ISSUER"),
 				"formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "; trace:checks GOJ-AUD RFC7519-AUD-REJECT", "(check-sat)"),
 			},
@@ -326,10 +362,10 @@ func TestCheck(t *testing.T) {
 		{
 			name: "Satisfies row of an unformalized clause declared only in Go code that is not a test is reported",
 			files: map[string]string{
-				actorsDocument:    claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | RFC7519-ISS-ISSUER | なし |"),
+				claimsDocument:    claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | RFC7519-ISS-ISSUER | なし |"),
 				"internal/x/z.go": lines("//trace:checks GOJ-AUD RFC7519-ISS-ISSUER", "func TestZ() {}"),
 			},
-			want: []finding{{path: actorsDocument, line: 13, message: "Satisfies GOJ-AUD RFC7519-ISS-ISSUER has no trace:checks listing both IDs on a Go test or a check expecting no counterexample"}},
+			want: []finding{{path: claimsDocument, line: 10, message: "Satisfies GOJ-AUD RFC7519-ISS-ISSUER has no trace:checks listing both IDs on a Go test or a check expecting no counterexample"}},
 		},
 		{
 			name: "Satisfies row checked only by an Alloy check command without expect is reported",
@@ -337,22 +373,22 @@ func TestCheck(t *testing.T) {
 				"formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)"),
 				"formal/alloy/m.als":               lines("// trace:checks GOJ-AUD RFC7519-AUD-REJECT", "AudOK: check { } for 3"),
 			},
-			want: []finding{{path: actorsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
+			want: []finding{{path: claimsDocument, line: claimsSatisfiesLine, message: "Satisfies GOJ-AUD RFC7519-AUD-REJECT has no trace:checks listing both IDs on a check expecting no counterexample"}},
 		},
 		{
 			name:  "Satisfies row of an unformalized clause without a Go test is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | RFC7519-ISS-ISSUER | なし |")},
-			want:  []finding{{path: actorsDocument, line: 13, message: "Satisfies GOJ-AUD RFC7519-ISS-ISSUER has no trace:checks listing both IDs on a Go test or a check expecting no counterexample"}},
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Satisfies | RFC7519-ISS-ISSUER | なし |")},
+			want:  []finding{{path: claimsDocument, line: 10, message: "Satisfies GOJ-AUD RFC7519-ISS-ISSUER has no trace:checks listing both IDs on a Go test or a check expecting no counterexample"}},
 		},
 		{
 			name:  "Accepts row without a formal check listing both IDs is reported",
 			files: map[string]string{"formal/z3/checks/compat/aud-custom.smt2": lines("; expect: unsat", "; trace:checks GOJ-AUD", "(check-sat)")},
-			want:  []finding{{path: actorsDocument, line: claimsAcceptsLine, message: "Accepts GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a formal check"}},
+			want:  []finding{{path: claimsDocument, line: claimsAcceptsLine, message: "Accepts GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a formal check"}},
 		},
 		{
 			name:  "Accepts row checked only by a Go test is reported",
 			files: map[string]string{"formal/z3/checks/compat/aud-custom.smt2": lines("; expect: unsat", "(check-sat)"), "internal/x/z_test.go": goTest("//trace:checks GOJ-AUD GH-OIDC-AUD-CUSTOM")},
-			want:  []finding{{path: actorsDocument, line: claimsAcceptsLine, message: "Accepts GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a formal check"}},
+			want:  []finding{{path: claimsDocument, line: claimsAcceptsLine, message: "Accepts GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a formal check"}},
 		},
 		{
 			name: "Accepts row of an unformalized GOJ checked by a Go test holds",
@@ -369,7 +405,7 @@ func TestCheck(t *testing.T) {
 				"formal/z3/model/gates.smt2":              lines("; trace:unformalized GOJ-AUD 理由"),
 				"internal/x/z_test.go":                    goTest("//trace:checks GOJ-AUD RFC7519-AUD-REJECT"),
 			},
-			want: []finding{{path: actorsDocument, line: claimsAcceptsLine, message: "Accepts GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a Go test or a formal check"}},
+			want: []finding{{path: claimsDocument, line: claimsAcceptsLine, message: "Accepts GOJ-AUD GH-OIDC-AUD-CUSTOM has no trace:checks listing both IDs on a Go test or a formal check"}},
 		},
 		{
 			name: "Accepts row checked by a check expecting both verdicts holds",
@@ -383,17 +419,17 @@ func TestCheck(t *testing.T) {
 		{
 			name:  "Possibly Rejects row without a check expecting an instance is reported",
 			files: map[string]string{"formal/z3/checks/compat/aud-x.smt2": lines("; expect: unsat", "; trace:checks GOJ-AUD GH-OIDC-AUD-X", "(check-sat)")},
-			want:  []finding{{path: actorsDocument, line: claimsPossiblyLine, message: "Possibly Rejects GOJ-AUD GH-OIDC-AUD-X has no trace:checks listing both IDs on a check expecting an instance"}},
+			want:  []finding{{path: claimsDocument, line: claimsPossiblyLine, message: "Possibly Rejects GOJ-AUD GH-OIDC-AUD-X has no trace:checks listing both IDs on a check expecting an instance"}},
 		},
 		{
 			name:  "check listing a GOJ and a clause that no relation row links is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, possiblyRow)},
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, possiblyRow)},
 			want:  []finding{{path: "formal/z3/checks/compat/aud-custom.smt2", line: 2, message: "trace:checks lists GOJ-AUD and GH-OIDC-AUD-CUSTOM, which no relation row of GOJ-AUD links"}},
 		},
 		{
 			name: "check listing a clause that a Note of the GOJ names holds",
 			files: map[string]string{
-				actorsDocument:                         claimsWithRows(satisfiesRow, "| Narrows | RFC7519-AUD-FORMAT | RFC7519-ISS-ISSUER の上限に合わせる |", acceptsRow, possiblyRow),
+				claimsDocument:                         claimsWithRows(satisfiesRow, "| Narrows | RFC7519-AUD-FORMAT | RFC7519-ISS-ISSUER の上限に合わせる |", acceptsRow, possiblyRow),
 				"formal/z3/checks/properties/aud.smt2": lines("; expect: unsat", "; trace:checks GOJ-AUD RFC7519-ISS-ISSUER", "(check-sat)"),
 			},
 		},
@@ -404,42 +440,73 @@ func TestCheck(t *testing.T) {
 		},
 		{
 			name:  "strong norm of a GATES role that no relation or table lists is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(narrowsRow, acceptsRow, possiblyRow), "formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)")},
-			want:  []finding{{path: "docs/external/standards/rfc7519.md", line: jwtRejectLine, message: "RFC7519-AUD-REJECT is a strong norm of a GATES role, but no Satisfies or Narrows row and no table of standard clauses not applied lists it"}},
+			files: map[string]string{claimsDocument: claimsWithRows(narrowsRow, acceptsRow, possiblyRow), "formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)")},
+			want:  []finding{{path: "docs/external/standards/rfc7519.md", line: jwtRejectLine, message: "RFC7519-AUD-REJECT is a strong norm of a GATES role, but no Satisfies row and no table of standard clauses not applied lists it"}},
+		},
+		{
+			name:  "strong norm of a GATES role that only a Narrows row lists is reported",
+			files: map[string]string{claimsDocument: claimsWithRows("| Narrows | RFC7519-AUD-REJECT | 理由 |", narrowsRow, acceptsRow, possiblyRow)},
+			want:  []finding{{path: "docs/external/standards/rfc7519.md", line: jwtRejectLine, message: "RFC7519-AUD-REJECT is a strong norm of a GATES role, but no Satisfies row and no table of standard clauses not applied lists it"}},
 		},
 		{
 			name: "strong norm of an Actor that is not a GATES role needs no relation",
-			files: map[string]string{actorsDocument: lines(
-				"### "+actorSection,
-				"- **Relying Party**：検証する主体",
-				"### GOJ-AUD `aud`",
-				"| Relation | Clause | Note |",
-				"|---|---|---|",
-				"| Accepts | GH-OIDC-AUD-CUSTOM | なし |",
-				"| Possibly Rejects | GH-OIDC-AUD-X | 理由 |",
-			), "formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)")},
+			files: map[string]string{
+				actorsDocument: actorsOfRoles("- **Relying Party**：検証する主体"),
+				claimsDocument: lines(
+					"### GOJ-AUD `aud`",
+					"| Relation | Clause | Note |",
+					"|---|---|---|",
+					"| Accepts | GH-OIDC-AUD-CUSTOM | なし |",
+					"| Possibly Rejects | GH-OIDC-AUD-X | 理由 |",
+				),
+				"formal/z3/checks/safety/aud.smt2": lines("; expect: unsat", "(check-sat)"),
+			},
 		},
 		{
 			name: "clause both in a relation row and in the table of clauses not applied is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow) +
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow) +
 				lines("| RFC7519-AUD-REJECT | 理由 |")},
-			want: []finding{{path: actorsDocument, line: claimsNotAppliedLine + 1, message: "RFC7519-AUD-REJECT is in the table of standard clauses not applied and in a Satisfies or Narrows row"}},
+			want: []finding{{path: claimsDocument, line: claimsNotAppliedLine + 1, message: "RFC7519-AUD-REJECT is in the table of standard clauses not applied and in a Satisfies or Narrows row"}},
 		},
 		{
 			name: "clause that is not a strong norm of a GATES role in the table of clauses not applied is reported",
-			files: map[string]string{actorsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow) +
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow) +
 				lines("| RFC7519-ISS-ISSUER | 理由 |")},
-			want: []finding{{path: actorsDocument, line: claimsNotAppliedLine + 1, message: "RFC7519-ISS-ISSUER in the table of standard clauses not applied is not a strong norm of a GATES role"}},
+			want: []finding{{path: claimsDocument, line: claimsNotAppliedLine + 1, message: "RFC7519-ISS-ISSUER in the table of standard clauses not applied is not a strong or recommended norm of a GATES role"}},
+		},
+		{
+			name:  "recommended norm of a GATES role that no relation or table lists is reported",
+			files: map[string]string{claimsDocument: claimsWithoutNotFollowed()},
+			want:  []finding{{path: "docs/external/standards/rfc7519.md", line: jwtShouldLine, message: "RFC7519-AUD-SHOULD is a recommended norm of a GATES role, but no Satisfies row and no table of standard clauses not applied or not followed lists it"}},
+		},
+		{
+			name:  "recommended norm of a GATES role in the table of clauses not applied holds",
+			files: map[string]string{claimsDocument: claimsWithoutNotFollowed() + lines(notFollowedRow)},
+		},
+		{
+			name:  "clause that is not a recommended norm of a GATES role in the table of clauses not followed is reported",
+			files: map[string]string{claimsDocument: strings.Replace(claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow), notFollowedRow, notFollowedRow+"\n| RFC7519-ISS-ISSUER | 理由 |", 1)},
+			want:  []finding{{path: claimsDocument, line: claimsNotFollowedLine + 1, message: "RFC7519-ISS-ISSUER in the table of standard clauses not followed is not a recommended norm of a GATES role"}},
+		},
+		{
+			name:  "clause in both the tables of clauses not applied and not followed is reported",
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow) + lines(notFollowedRow)},
+			want:  []finding{{path: claimsDocument, line: claimsNotFollowedLine, message: "RFC7519-AUD-SHOULD is in both the table of standard clauses not followed and the table of standard clauses not applied"}},
+		},
+		{
+			name:  "clause both in a relation row and in the table of clauses not followed is reported",
+			files: map[string]string{claimsDocument: claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow, "| Narrows | RFC7519-AUD-SHOULD | 理由 |")},
+			want:  []finding{{path: claimsDocument, line: claimsNotFollowedLine + 1, message: "RFC7519-AUD-SHOULD is in the table of standard clauses not followed and in a Satisfies or Narrows row"}},
 		},
 		{
 			name: "missing list of the Actors that are GATES roles is reported",
-			files: map[string]string{actorsDocument: lines(
-				"### GOJ-AUD `aud`",
-				"| Relation | Clause | Note |",
-				"|---|---|---|",
-				satisfiesRow, narrowsRow, acceptsRow, possiblyRow,
-			)},
-			want: []finding{{path: actorsDocument, line: 1, message: "no list of the Actors that are GATES roles"}},
+			files: map[string]string{actorsDocument: lines("## Rule ID")},
+			want:  []finding{{path: actorsDocument, line: 1, message: "no list of the Actors that are GATES roles"}},
+		},
+		{
+			name:  "list of the Actors in the OIDC JWT Claims is not read",
+			files: map[string]string{actorsDocument: lines("## Rule ID"), claimsDocument: actorsOfRoles("- **Recipient**：受け取る主体") + claimsWithRows(satisfiesRow, narrowsRow, acceptsRow, possiblyRow)},
+			want:  []finding{{path: actorsDocument, line: 1, message: "no list of the Actors that are GATES roles"}},
 		},
 		{
 			name:  "clause neither formalized nor marked unformalized is reported",
@@ -449,12 +516,12 @@ func TestCheck(t *testing.T) {
 		{
 			name:  "GOJ neither formalized nor marked unformalized is reported",
 			files: map[string]string{"formal/z3/model/gates.smt2": lines("; no annotation")},
-			want:  []finding{{path: actorsDocument, line: 5, message: "GOJ-AUD has neither trace:formalizes nor trace:unformalized"}},
+			want:  []finding{{path: claimsDocument, line: 2, message: "GOJ-AUD has neither trace:formalizes nor trace:unformalized"}},
 		},
 		{
 			name:  "GOJ formalized and marked unformalized is reported",
 			files: map[string]string{"formal/z3/model/more.smt2": lines("; trace:unformalized GOJ-AUD 理由")},
-			want:  []finding{{path: actorsDocument, line: 5, message: "GOJ-AUD has both trace:formalizes and trace:unformalized"}},
+			want:  []finding{{path: claimsDocument, line: 2, message: "GOJ-AUD has both trace:formalizes and trace:unformalized"}},
 		},
 		{
 			name:  "Unconfirmed clause with an annotation is reported",
@@ -464,7 +531,7 @@ func TestCheck(t *testing.T) {
 		{
 			name:  "formalization declared only by a Go test is reported",
 			files: map[string]string{"formal/z3/model/gates.smt2": lines("; no annotation"), "internal/x/z_test.go": lines("//trace:formalizes GOJ-AUD")},
-			want:  []finding{{path: actorsDocument, line: 5, message: "GOJ-AUD has neither trace:formalizes nor trace:unformalized"}},
+			want:  []finding{{path: claimsDocument, line: 2, message: "GOJ-AUD has neither trace:formalizes nor trace:unformalized"}},
 		},
 		{
 			name: "findings are sorted by path and line",

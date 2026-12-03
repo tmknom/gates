@@ -111,6 +111,7 @@ definitions:
           - "JOSE Header"
           - "Unsecured JWTs"
           - "JWT Validation"
+          - "Implementation Requirements"
           - "JWT String Comparison"
     target_type: "RFC 7519 Clause"
     id_format: name

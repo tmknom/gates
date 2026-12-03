@@ -93,6 +93,7 @@ flowchart TD
 | `architecture.md` | コンポーネントの全体構成と処理の流れ |
 | `domain.md` | 概念の名前、意味、ルール、不変条件 |
 | `security.md` | 信頼境界、認証・認可、資格情報の保護、失敗時の扱い |
+| `oidc-jwt-profile.md` | GATES 用 OIDC JWT の受理条件に共通する、対象のトークン、規則の ID と書き方、外部仕様の条項との関係の読み方、標準仕様に従う範囲、標準仕様の条項で GATES が当たる役割 |
 | `oidc-jwt-claims.md` | GATES 用 OIDC JWT の Claim の受理条件 |
 | `oidc-jwt-signature.md` | GATES 用 OIDC JWT の直列化、JOSE Header、Discovery、JWK の受理条件 |
 | `request-response.md` | Lambda の Invoke の入出力の契約とエラーコード |
@@ -259,6 +260,9 @@ flowchart TD
     security --> signature
     actions --> claims
     signature --> claims
+    claims --> profile["oidc-jwt-profile.md"]
+    signature --> profile
+    profile --> domain
     claims --> domain
     lambda --> rr
     rr --> lambda
@@ -324,7 +328,7 @@ Lambda のコードに現れる OIDC JWT は GATES 用 OIDC JWT だけのため�
 | 受け入れ条件 | `acceptance-criteria.md` | `docs/design/`、テスト、`formal/` |
 | コンポーネントの全体構成と処理の流れ | `architecture.md` | `docs/design/` の他のドキュメント、`docs/user-guide/` |
 | 概念の名前と意味 | `domain.md` | `requirements.md`、`acceptance-criteria.md`、`scope.md`、`docs/design/` の他のドキュメント、`docs/user-guide/`、コード、`formal/` |
-| GATES 用 OIDC JWT の Claim・JOSE・JWK の受理条件 | `oidc-jwt-claims.md`、`oidc-jwt-signature.md` | `docs/design/` の他のドキュメント、`docs/user-guide/`、コード |
+| GATES 用 OIDC JWT の Claim・JOSE・JWK の受理条件 | `oidc-jwt-profile.md`、`oidc-jwt-claims.md`、`oidc-jwt-signature.md` | `docs/design/` の他のドキュメント、`docs/user-guide/`、コード |
 | Docker Action の入出力と処理手順 | `github-actions.md` | `docs/user-guide/`、コード |
 | 運用者の手順（デプロイ、鍵素材のインポート、鍵の更新、配布物の検証） | `docs/user-guide/` | `docs/contributing/` |
 

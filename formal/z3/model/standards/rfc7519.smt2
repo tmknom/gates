@@ -145,6 +145,8 @@
   (= (get-member h "alg") (Present (JString "none"))))
 
 ; trace:unformalized RFC7519-VALIDATE-REJECT §7.2 の手順は直列化、Base64url、JSON の解析と署名の検証で、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-IMPL-ALG-REQUIRED 実装が備えるアルゴリズムの定めで、一つの JWT の受理の判定ではない
+; trace:unformalized RFC7519-IMPL-ALG-RECOMMENDED 実装が備えるアルゴリズムの定めで、一つの JWT の受理の判定ではない
 ; acceptable is the set of algorithms the application accepts.
 ; trace:formalizes RFC7519-ALG-ACCEPTABLE
 (define-fun std-jwt-alg-acceptable ((h Header) (acceptable (Array String Bool))) Bool
