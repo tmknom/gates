@@ -1,7 +1,7 @@
 # OIDC JWT Claims
 
 本ドキュメントは、GATES 用 OIDC JWT の Claims Set に GATES が課す受理条件を定めます。
-対象のトークン、規則の ID と書き方、外部仕様の条項との関係の読み方、GATES の役割に当たる Actor、GATES 用 OIDC JWT を ID Token として扱わないことは、[OIDC JWT Profile](oidc-jwt-profile.md) に従います。
+対象のトークン、規則の ID と書き方、外部仕様の条項との関係の読み方、GATES の役割に当たる Actor、GATES 用 OIDC JWT と ID Token の要件との関係は、[OIDC JWT Profile](oidc-jwt-profile.md) に従います。
 
 ## Acceptance Categories
 
@@ -10,10 +10,10 @@
 - **必須**：欠落、`null`、型の不一致、個別条件の不一致を拒否する。必須 Claim が成立しなければ Caller を生成しない。
 - **任意・検証**：欠落を許す。存在する場合は定めた型・値・時間条件を満たす必要がある。
 - **任意・監査**：欠落や型の不一致を許し、正しい型の値だけをワークフロー起動属性として監査に転送する。ワークフロー起動属性は認可の根拠には使用しない。監査する値は構造化形式でエスケープして記録する。
-- **未使用**：Claim 自体の存在・値を、受理と Caller の確定に使わない。未知 Claim を含む JWT も、共通 JSON / 署名規則には従う。
-- **拒否**：GATES 用 OIDC JWT の検証条件を満たさない場合は Caller を確定せず、認証失敗として扱う。鍵の取得や JWKS 全体の異常による失敗は、JWT 自体の検証失敗とは別の障害として扱う。
+- **未使用**：Claim 自体の存在・値を、受理と Caller の確定に使わない。
 
 分類は、Claim ごとの受理条件と、Caller とワークフロー起動属性への取り込み方を表します。
+どの分類の受理条件を満たさない JWT からも Caller を確定せず、認証失敗とします。
 署名検証を通った Claims Set のどの Claim も、分類によらず、許可 Caller の Claim の条件として照合され得ます（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。
 
 ### 未知の Claim と曖昧な Claims Set
@@ -90,7 +90,7 @@ GH-OIDC-DISCOVERY-CLAIMS の `claims_supported` は、サポートする Claim �
 | Satisfies | RFC8725-SUB-VALIDATE | 固定した Issuer の JWT のうち、不変形式で、2 つの ID が GOJ-ID-MATCH の照合を満たす `sub` を有効な Subject とする |
 | Narrows | RFC7519-SUB-FORMAT | 不変形式のほかの `sub` を拒否する。名前の再利用で同じ値を作れる `sub` を、Caller の識別に使わないため。受理する `sub` が URI であること（RFC7519-STRINGORURI-URI）は確かめない |
 | Narrows | RFC7519-SUB-OPTIONAL | `sub` がない JWT を拒否する。Caller の不変な識別子を `sub` から得るため |
-| Accepts | GH-OIDC-SUB-AT-SEPARATOR | オーナー部とリポジトリ部の `@` をちょうど 1 個とする判定は、名前が `@` を含まないことに依存する |
+| Accepts | GH-OIDC-SUB-AT-SEPARATOR | オーナー部とリポジトリ部の `@` をちょうど 1 個とする判定は、名前が `@` を含まないことに依存する。名前が `@` を含めば、その部の `@` が 2 個以上になり、拒否する |
 | Accepts | GH-OIDC-SUB-CONTEXT | リポジトリ部より後を解釈しない |
 | Accepts | GH-OIDC-SUB-IMMUTABLE-DEFAULT | なし |
 | Accepts | GH-OIDC-SUB-IMMUTABLE-FORMAT | なし |
@@ -112,12 +112,12 @@ GH-OIDC-DISCOVERY-CLAIMS の `claims_supported` は、サポートする Claim �
 
 **GATES の受理条件**：`sub` 全体を ASCII 文字のみに限定し、文字数が255を超えたら拒否します。
 
-**理由**：長さと文字種の条件は、受理する `sub` の範囲を明示するためのもので、ID の一致による認可を強めるものではありません。GATES 用 OIDC JWT は ID Token として扱わないため（[OIDC JWT Profile](oidc-jwt-profile.md) の ID Token として扱わないこと）、255 文字の上限も ASCII 以外の拒否も GATES が加える制約です。
+**理由**：OpenID Connect Core が ID Token の `sub` に課す上限（OIDCC-SUB-LENGTH）を採ります。GATES 用 OIDC JWT は厳密には ID Token の要件を満たしませんが、当てはめられる ID Token の要件は採るためです（[OIDC JWT Profile](oidc-jwt-profile.md) の ID Token の要件との関係）。この条件は、ID の一致による認可を強めるものではありません。
 
 | Relation | Clause | Note |
 |---|---|---|
-| Narrows | RFC7519-SUB-FORMAT | ASCII 以外の文字を含む `sub` と、255 文字を超える `sub` を拒否する。受理する `sub` の範囲を、OpenID Connect Core が ID Token の `sub` に課す上限（OIDCC-SUB-LENGTH）に合わせるため |
-| Possibly Rejects | GH-OIDC-SUB-LENGTH | ASCII 以外の文字を含む `sub` と、255 文字を超える `sub` を拒否する。長い ref や Environment の名前、ASCII 以外の文字から GitHub がそのような `sub` を発行し得るかは定まっていない。受理する `sub` の範囲を明示することを優先し、互換性の影響を受け入れる |
+| Narrows | RFC7519-SUB-FORMAT | ASCII 以外の文字を含む `sub` と、255 文字を超える `sub` を拒否する。OpenID Connect Core が ID Token の `sub` に課す上限（OIDCC-SUB-LENGTH）を採るため |
+| Possibly Rejects | GH-OIDC-SUB-LENGTH | ASCII 以外の文字を含む `sub` と、255 文字を超える `sub` を拒否する。長い ref や Environment の名前、ASCII 以外の文字から GitHub がそのような `sub` を発行し得るかは定まっていない。ID Token の要件（OIDCC-SUB-LENGTH）を採ることを優先し、互換性の影響を受け入れる |
 
 ### GOJ-AUD `aud`
 
@@ -172,11 +172,11 @@ GH-OIDC-DISCOVERY-CLAIMS の `claims_supported` は、サポートする Claim �
 | Relation | Clause | Note |
 |---|---|---|
 | Satisfies | RFC7519-IAT-NUMERICDATE | なし |
-| Narrows | RFC7519-IAT-OPTIONAL | `iat` がない JWT を拒否する。GOJ-TIME-IAT の発行時刻の判定に使うため |
+| Narrows | RFC7519-IAT-OPTIONAL | `iat` がない JWT を拒否する。ID Token の `iat` を必須とする OIDCC-IAT-REQUIRED を採るため |
 | Narrows | RFC7519-NUMERICDATE-FORMAT | 整数でない値と、範囲 `0..253402300799` の外の値を拒否する。時刻の値を、Claim を読み取る処理によって異なる値に読めないようにするため（FR-AUTHN-004） |
 | Accepts | GH-OIDC-CLAIM-TYPE-EXAMPLE | なし |
 | Accepts | GH-OIDC-CLAIM-TYPE-OBSERVED | なし |
-| Possibly Rejects | GH-OIDC-CLAIM-PRESENCE | `iat` がない JWT を拒否する。GOJ-TIME-IAT の発行時刻の判定に使うため |
+| Possibly Rejects | GH-OIDC-CLAIM-PRESENCE | `iat` がない JWT を拒否する。ID Token の `iat` を必須とする OIDCC-IAT-REQUIRED を採るため |
 | Possibly Rejects | GH-OIDC-CLAIM-TYPE | JSON の整数でない `iat` を拒否する。時刻の値を、Claim を読み取る処理によって異なる値に読めないようにするため（FR-AUTHN-004） |
 
 | Relationship | Target | Target Type |
@@ -579,7 +579,9 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 
 ### GOJ-TIME-IAT 発行時刻の判定
 
-`iat <= now + L` を満たさない JWT を拒否します。発行時刻への5分の猶予は GATES 独自の判断です。
+`iat <= now + L` を満たさない JWT を拒否します。
+`L` は、GitHub と Lambda の時計の差を吸収するために GATES が決めた値です。
+過去の側は限りません。JWT を使える期間は [GOJ-TIME-EXP](#goj-time-exp-有効期限の判定) の有効期限で判定するためです。
 
 | Relation | Clause | Note |
 |---|---|---|
@@ -642,6 +644,10 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 | `sub` の Repository ID = `repository_id` | 拒否（認証失敗） |
 
 Caller の確定後、固定した許可オーナーの Owner ID との一致は認可で確認します。
+
+この一致により、Caller の Owner ID と Repository ID は、常に `repository_owner_id` と `repository_id` の値と同じになります。
+そのため、`sub` の解析が依存する名前の規則（名前が `@` を含まないことなど）が崩れても、名前の文字によって別の主体の ID を Caller とすることはなく、正当な JWT を拒否するだけです。
+Caller の同定は、これら 2 つの Claim がオーナーとリポジトリの ID を示すこと（GH-OIDC-REPOSITORY-OWNER-ID、GH-OIDC-REPOSITORY-ID）に依存します。
 
 | Relation | Clause | Note |
 |---|---|---|
@@ -776,8 +782,8 @@ GATES の役割に当たる強い規範と推奨の規範の条項のうち、Cl
 
 | Clause | Reason |
 |---|---|
-| OIDCC-ACR-LEVEL-0 | ID Token の `acr` に限る。GATES は GATES 用 OIDC JWT を ID Token として扱わず、`acr` を判定に使わない |
-| OIDCC-CLAIM-UNKNOWN-IGNORE | ID Token に限る（[OIDC JWT Profile](oidc-jwt-profile.md) の ID Token として扱わないこと）。GATES は未知の Claim を GOJ-DYNAMIC-CLAIM で無視する |
+| OIDCC-ACR-LEVEL-0 | ID Token の `acr` に限る。GATES 用 OIDC JWT は ID Token の要件を満たさず、GATES は `acr` を判定に使わない |
+| OIDCC-CLAIM-UNKNOWN-IGNORE | ID Token に限る（[OIDC JWT Profile](oidc-jwt-profile.md) の ID Token の要件との関係）。GATES は未知の Claim を GOJ-DYNAMIC-CLAIM で無視する |
 | OIDCC-CODE-ACR | Authorization Code Flow の Token Response に含まれる ID Token で、`acr` を求めた場合に限る。GATES は認証要求を送らない |
 | OIDCC-CODE-AUD-CLIENT | Authorization Code Flow の Token Response に含まれる ID Token に限る。GATES は `client_id` を持たない |
 | OIDCC-CODE-AUD-UNTRUSTED | Authorization Code Flow の Token Response に含まれる ID Token に限る。GATES は GOJ-AUD で要素が複数の `aud` を拒否する |
@@ -804,6 +810,7 @@ GATES の役割に当たる強い規範と推奨の規範の条項のうち、Cl
 |---|---|---|
 | `sub` | 不変形式、旧形式、`@` の過不足、`:` 欠落、カスタマイズ形式 | 構文と ID 一致を満たす場合だけ受理 |
 | `sub` の長さ・文字種 | ASCII 255文字、256文字、非 ASCII、長い ref / Environment | ASCII 255文字以内のみ受理 |
+| `iss` | 固定 Issuer、末尾に `/` を付けた値、大文字小文字だけ異なる値、パスを付けた別の Issuer、配列、JSON 数値、欠落 | 固定 Issuer と完全一致する文字列だけ受理 |
 | `aud` | GATES 用1件、文字列1件と配列1件、配列に空要素や別 Audience を含む場合、AWS 用 Audience | GATES 用の1要素だけを受理 |
 | NumericDate | 数値整数、数字文字列、小数、指数、範囲外、`exp=now`、`exp=now+1` | 整数・範囲・各時刻条件を満たすものだけ受理 |
 | 不変 ID | `"1"`、`"0"`、`"01"`、JSON 数値、符号、64 bit 範囲外、`sub` との不一致 | 正の整数文字列および一致だけ受理 |
@@ -814,8 +821,6 @@ GATES の役割に当たる強い規範と推奨の規範の条項のうち、Cl
 | Claim の条件との照合 | 条件と同じ値、大文字小文字だけ異なる値、欠落した Claim、数値・配列・真偽値の Claim、エスケープした文字を含む値、未知 Claim と `repo_property_*` | エスケープ解除後の文字列が完全に一致する組だけが条件を満たし、受理と拒否は変わらない |
 | Claims Set の記録 | 署名検証の前の拒否、署名検証の後の Claim の拒否、認証の成功、制御文字入りの値、未知 Claim | 署名検証を通った場合だけ、未知 Claim を含むすべての Claim を残し、制御文字はエスケープする |
 | JSON の曖昧さ | 重複 Claim 名、Unicode エスケープによる重複、不正 UTF-8 | 署名が正しくても拒否 |
-
-ケースの詳細なテスト実装とモック方式はコンポーネント設計が担当します。この表は受理条件のテスト可能性の索引であり、コードのテスト一覧の正本を二重に設けるものではありません。
 
 ## References
 

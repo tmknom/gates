@@ -2,7 +2,7 @@
 
 本ドキュメントは、GATES 用 OIDC JWT の直列化、JOSE Header、署名の検証鍵に GATES が課す受理条件を定めます。
 Claims Set の受理条件は [OIDC JWT Claims](oidc-jwt-claims.md) に定めます。
-対象のトークン、規則の ID と書き方、外部仕様の条項との関係の読み方、GATES の役割に当たる Actor、GATES 用 OIDC JWT を ID Token として扱わないことは、[OIDC JWT Profile](oidc-jwt-profile.md) に従います。
+対象のトークン、規則の ID と書き方、外部仕様の条項との関係の読み方、GATES の役割に当たる Actor、GATES 用 OIDC JWT と ID Token の要件との関係は、[OIDC JWT Profile](oidc-jwt-profile.md) に従います。
 
 Discovery / JWKS の取得時刻、キャッシュの存続、再取得の上限、タイムアウト、応答サイズ、失敗時の戻り値は本ドキュメントの受理条件ではなく、OIDC Verifier のコンポーネント設計が扱います。
 
@@ -328,7 +328,7 @@ JWK は、名前の重複のない JSON オブジェクトとします。未知�
 | Relation | Clause | Note |
 |---|---|---|
 | Satisfies | RFC8725-KEY-ALG-SINGLE | なし |
-| Narrows | RFC7517-ALG-FORMAT | `RS256` のほかの `alg` の JWK を受理しない。鍵を GOJ-HEADER-ALG の `RS256` だけで使うため |
+| Narrows | RFC7517-ALG-FORMAT | `RS256` のほかの `alg` の JWK を受理しない。一つの鍵を一つのアルゴリズムだけで使うこと（RFC8725-KEY-ALG-SINGLE）に従うため |
 | Accepts | GH-OIDC-JWKS-RSA-MEMBERS | なし |
 
 | Relationship | Target | Target Type |
@@ -533,7 +533,7 @@ GATES の役割に当たる推奨の規範の条項のうち、GATES に適用�
 |---|---|---|
 | JSON の曖昧さ | Header の重複名、Unicode エスケープによる重複、不正 UTF-8、UTF-16 と UTF-32 で符号化した JSON | 署名が正しくても拒否 |
 | JOSE Header | 未知 Header、`crit`、`b64`、`cty=JWT` / `cty=jwt` / その他の `cty`、`alg=none`、`kid` 欠落、改行入り JWT | 未知 Header は無視し、`cty` を含む未対応の形式・拡張を拒否 |
-| JWKS | `kid` 不在、除外した JWK だけが一致、複数一致、2048 bit 未満の法、`use`・`key_ops`・`alg` の不整合、公開指数の境界、`x5c`・Key Usage の不整合、2 個以上の証明書を含む `x5c` の署名の関係、鍵ゼロ、秘密情報混入、取得障害 | GOJ-JWKS-FORMAT、GOJ-JWKS-SECRET、GOJ-JWKS-USABLE、GOJ-JWKS-KID、GOJ-SIGNATURE の分類に一致し、すべて Fail Closed |
+| JWKS | `kid` 不在、除外した JWK だけが一致、複数一致、2048 bit 未満の法、`use`・`key_ops`・`alg` の不整合、公開指数の境界、`x5c`・Key Usage の不整合、2 個以上の証明書を含む `x5c` の署名の関係、鍵ゼロ、秘密情報混入 | GOJ-JWKS-FORMAT、GOJ-JWKS-SECRET、GOJ-JWKS-USABLE、GOJ-JWKS-KID、GOJ-SIGNATURE の分類に一致し、すべて Fail Closed |
 
 ## References
 
