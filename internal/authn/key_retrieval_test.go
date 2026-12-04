@@ -351,6 +351,8 @@ func TestAuthenticate_ExcludedJWK(t *testing.T) {
 		// SHA-1 と SHA-256 の指紋を 16 進数字で書いた値は、20 と 32 オクテットの Base64url ではない
 		{"x5t of a hexadecimal thumbprint", jwk(map[string]any{"x5c": x5cOf(leafCert), "x5t": hexThumbprint(leafSHA1[:])}), keyID},
 		{"x5t#S256 of a hexadecimal thumbprint", jwk(map[string]any{"x5c": x5cOf(leafCert), "x5t#S256": hexThumbprint(leafSHA256[:])}), keyID},
+		// IPvFuture のホストを持つ値は RFC 3986 の URI だが、検証ライブラリは URL として解析できない
+		{"x5u that does not parse as a URL", jwk(map[string]any{"x5u": "https://[v1.fe]/cert"}), keyID},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+" next to a usable key is excluded and recorded", func(t *testing.T) {
@@ -397,6 +399,9 @@ func TestAuthenticate_UsableJWK(t *testing.T) {
 		{"x5c of a self-signed certificate without key usage", map[string]any{"x5c": x5cOf(selfSignedCertificate(t, testKey(t), 0))}},
 		{"x5c of a certificate for digital signatures", map[string]any{"x5c": x5cOf(selfSignedCertificate(t, testKey(t), x509.KeyUsageDigitalSignature))}},
 		{"x5c with its issuer", map[string]any{"x5c": x5cOf(issuedCertificate(t, testKey(t), issuerCert, issuer), issuerCert)}},
+		{"x5u that parses as a URL", map[string]any{"x5u": "https://example.com/cert"}},
+		// スキームのない相対参照は URI ではないが、GATES は x5u の値を使わない
+		{"x5u that is a relative reference", map[string]any{"x5u": "cert"}},
 		{"x5c with its x5t and x5t#S256", map[string]any{
 			"x5c":      x5cOf(leafCert),
 			"x5t":      base64.RawURLEncoding.EncodeToString(leafSHA1[:]),
@@ -501,6 +506,10 @@ func TestAuthenticate_UnacceptableHeaderIsRejectedWithoutRetrieval(t *testing.T)
 		{"alg none", `{"alg":"none","kid":"` + testKeyID + `"}`},
 		{"no kid", `{"alg":"RS256"}`},
 		{"empty kid", `{"alg":"RS256","kid":""}`},
+		// 検証ライブラリが値を読む Header Parameter は、読めない値なら拒否する（GOJ-HEADER-KEY-REFERENCE、GOJ-HEADER-UNKNOWN）
+		{"jwk that is not a JWK", `{` + base + `,"jwk":"key"}`},
+		{"x5c that is not an array", `{` + base + `,"x5c":"MIIC"}`},
+		{"nonce that is not a string", `{` + base + `,"nonce":1}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
@@ -551,6 +560,13 @@ func TestAuthenticate_ObservedHeaderIsAccepted(t *testing.T) {
 func TestAuthenticate_UnknownHeaderIsIgnored(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	token := stub.tokenWithHeader(t, testKey(t), `{"alg":"RS256","kid":"`+testKeyID+`","unknown":{"nested":1}}`)
+
+	assertAuthenticated(t, stub.verifier(t), token)
+}
+
+func TestAuthenticate_StringNonceIsAccepted(t *testing.T) {
+	stub := newIssuerStub(t, testKey(t), testKeyID)
+	token := stub.tokenWithHeader(t, testKey(t), `{"alg":"RS256","kid":"`+testKeyID+`","nonce":"n"}`)
 
 	assertAuthenticated(t, stub.verifier(t), token)
 }
@@ -727,7 +743,7 @@ func TestAuthenticate_RequestsDocumentsWithoutCache(t *testing.T) {
 	}
 }
 
-//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-CONFIG-GET OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY RFC7515-TLS-CONFIDENTIALITY
+//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-CONFIG-GET OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY RFC7515-TLS-CONFIDENTIALITY GH-OIDC-DISCOVERY-TLS
 func TestAuthenticate_RequestsDiscoveryWithGetOverTLS(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	var recorder requestRecorder
@@ -738,7 +754,7 @@ func TestAuthenticate_RequestsDiscoveryWithGetOverTLS(t *testing.T) {
 	recorder.assertSecureGet(t, "discovery")
 }
 
-//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY RFC7515-TLS-CONFIDENTIALITY
+//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY RFC7515-TLS-CONFIDENTIALITY GH-OIDC-DISCOVERY-TLS
 func TestAuthenticate_RequestsJWKSOverTLS(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	var recorder requestRecorder

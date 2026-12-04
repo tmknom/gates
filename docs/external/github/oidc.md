@@ -50,6 +50,12 @@ Observed の条項が根拠にする JWT は、どれも個人アカウントの
 - **Source**：[GitHub OIDC Discovery](../../research/github/oidc-discovery.md)
 - **Statement**：Discovery の応答の `jwks_uri` は `https://token.actions.githubusercontent.com/.well-known/jwks` である
 
+### GH-OIDC-DISCOVERY-TLS Discovery と JWKS の TLS のバージョン
+
+- **Evidence**：Published
+- **Source**：[GitHub OIDC Discovery](../../research/github/oidc-discovery.md)、[GitHub OIDC JWKS](../../research/github/oidc-jwks.md)
+- **Statement**：Discovery と JWKS のエンドポイントは、TLS 1.3 だけを許した接続で応答を返す
+
 ### GH-OIDC-DISCOVERY-ALG Discovery の署名アルゴリズム
 
 - **Evidence**：Published

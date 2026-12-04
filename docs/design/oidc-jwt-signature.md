@@ -6,6 +6,14 @@ Claims Set の受理条件は [OIDC JWT Claims](oidc-jwt-claims.md) に定めま
 
 Discovery / JWKS の取得時刻、キャッシュの存続、再取得の上限、タイムアウト、応答サイズ、失敗時の戻り値は本ドキュメントの受理条件ではなく、OIDC Verifier のコンポーネント設計が扱います。
 
+本ドキュメントの規則が GitHub の発行に依存するのは、JWT と鍵情報の形（`alg`、`kid` の形と一意性、鍵の種類と法の長さ、Discovery と JWKS の置き場所と TLS 1.3 での提供）です。
+どの規則がどの発行に依存するかは、各規則の Accepts の行に示します。
+多くは Evidence が Published か Observed の条項で、GitHub が保証した形ではありません。
+GitHub が形を変えると、規則は変わった JWT か鍵を受理せず、GATES は認証に失敗するか、使用可能な鍵を得られずに終わります。
+受理する JWT の範囲は広がらず、影響は可用性にとどまります。
+いくつかの規則（GOJ-HEADER-KEY-REFERENCE、GOJ-HEADER-UNKNOWN、GOJ-X5C-KEY）は、受理と拒否の一部を検証ライブラリの解析の挙動で決めます。
+ライブラリを更新するときは、その挙動が規則のとおりであることを確かめます。
+
 ## Serialization
 
 ### GOJ-SERIALIZATION-COMPACT JWS Compact Serialization
@@ -164,9 +172,11 @@ JOSE Header で、エスケープ解除後に同一となる JSON 名の重複�
 
 `jku`、`jwk`、`x5u`、`x5c`、`x5t`、`x5t#S256` を、鍵の取得先・検証鍵選択の根拠にしません。存在だけを拒否理由にしませんが、`jwk` は JWK として、`x5c` は X.509 証明書の配列として読めなければ拒否します。
 
+GATES が使う検証ライブラリは `jwk` と `x5c` の値を読むため、GATES の実装はこの 2 つを理解する Header Parameter として扱います。読めない値の拒否は、理解した Header Parameter の値による判定で、理解しない Header Parameter の無視（RFC7515-HEADER-DEFINED-UNKNOWN-IGNORE）の対象ではありません。`jku`、`x5u`、`x5t`、`x5t#S256` は理解しない Header Parameter として、値を問わず無視します。
+
 | Relation | Clause | Note |
 |---|---|---|
-| Satisfies | RFC7515-HEADER-DEFINED-UNKNOWN-IGNORE | `jku`、`jwk`、`x5u`、`x5c`、`x5t`、`x5t#S256` の値を使わない |
+| Satisfies | RFC7515-HEADER-DEFINED-UNKNOWN-IGNORE | `jku`、`x5u`、`x5t`、`x5t#S256` は、値を問わず受理の判定を変えない。`jwk` と `x5c` は理解したうえで、値を鍵の取得と選択に使わない |
 | Satisfies | RFC8725-JKU-X5U-SSRF | `jku` と `x5u` の URL から取得しない |
 | Accepts | GH-OIDC-HEADER-EXAMPLE | なし |
 | Accepts | GH-OIDC-HEADER-OBSERVED | なし |
@@ -177,14 +187,16 @@ JOSE Header で、エスケープ解除後に同一となる JSON 名の重複�
 | `alignment` | `FR-AUTHN-001` | Functional Requirement |
 | `alignment` | `RULE-006` | Domain Rule |
 
-### GOJ-HEADER-UNKNOWN 理解しない Header Parameter
+### GOJ-HEADER-UNKNOWN RFC 7515 が定めない Header Parameter
 
-無視します。未知であることだけでは拒否しません。ただし `nonce` は、JSON の文字列でなければ拒否します。
+RFC 7515 が定めない Header Parameter のうち、GATES の実装が理解しないものは、値を問わず無視します。未知であることだけでは拒否しません。
+
+`nonce` は JSON の文字列でなければ拒否します。GATES が使う検証ライブラリが `nonce` を文字列として読むため、GATES の実装は `nonce` を理解する Header Parameter として扱います。この拒否は理解した Header Parameter の値による判定で、理解しない Header Parameter の無視（RFC7515-HEADER-EXTENSION-UNKNOWN-IGNORE）の対象ではありません。`b64` と `crit` は、GOJ-HEADER-B64 と GOJ-HEADER-CRIT が扱います。
 
 | Relation | Clause | Note |
 |---|---|---|
-| Satisfies | RFC7515-HEADER-EXTENSION-UNKNOWN-IGNORE | なし |
-| Satisfies | RFC7519-VALIDATE-HEADER-PARAMETERS | 理解しないときに無視すると RFC 7515 が定める Header Parameter だけを無視する。`crit` に挙げた拡張は GOJ-HEADER-CRIT が拒否する |
+| Satisfies | RFC7515-HEADER-EXTENSION-UNKNOWN-IGNORE | `nonce`、`b64`、`crit` のほかの、RFC 7515 が定めない Header Parameter は、値を問わず受理の判定を変えない |
+| Satisfies | RFC7519-VALIDATE-HEADER-PARAMETERS | 受理する JOSE Header は、理解して扱う Header Parameter と、RFC 7515 が理解しないときに無視するとした Header Parameter だけを含む。`crit` に挙げた拡張は GOJ-HEADER-CRIT が拒否する |
 | Possibly Rejects | GH-OIDC-HEADER-PARAMETERS | JSON の文字列でない `nonce` を持つ JWT を拒否する。検証ライブラリが `nonce` を文字列として解析するためで、ほかの未知の Header Parameter は拒否しない |
 
 ## Discovery
@@ -219,6 +231,7 @@ Issuer は GOJ-ISS が固定するため、Issuer の発見は行いません。
 | Satisfies | RFC7515-TLS-SERVER-IDENTITY | なし |
 | Accepts | GH-OIDC-DISCOVERY-ISSUER | なし |
 | Accepts | GH-OIDC-DISCOVERY-LOCATION | なし |
+| Accepts | GH-OIDC-DISCOVERY-TLS | なし |
 | Accepts | GH-OIDC-ISS | なし |
 
 | Relationship | Target | Target Type |
@@ -242,6 +255,7 @@ JWT の Header やリクエストが任意の鍵取得 URL を指定すること
 | Satisfies | RFC7515-TLS-SERVER-IDENTITY | なし |
 | Satisfies | RFC8725-ISS-KEY-VALIDATE | GOJ-ISS とともに満たす。`iss` を固定の Issuer に限り、鍵をその Issuer の `jwks_uri` だけから得る |
 | Accepts | GH-OIDC-DISCOVERY-JWKS-URI | なし |
+| Accepts | GH-OIDC-DISCOVERY-TLS | なし |
 
 | Relationship | Target | Target Type |
 |---|---|---|
@@ -339,7 +353,7 @@ JWK は、名前の重複のない JSON オブジェクトとします。未知�
 
 `x5c` があれば、1件以上の文字列を含む配列として読み、各要素が Base64 DER の X.509 証明書として解析できることを要求します。先頭証明書には RSA 公開鍵を要求し、その `n` / `e` を JWK と一致させます。証明書に Key Usage がある場合は、JWK の `use` と `key_ops` の有無によらず、`digitalSignature` を要求します。`alg=RS256` は証明書の公開鍵アルゴリズムと整合させ、**証明書自身の発行者による署名アルゴリズムが `RS256` と同じであることは要求しません**。RFC7517-X5C-MEMBERS-CONSISTENT は `alg` に対応する証明書のフィールドを定めていないため、GATES はこれを公開鍵のアルゴリズムと解釈します。発行者の署名アルゴリズムは発行者が証明書に署名した方式であり、この鍵で JWT を検証する方式ではないためです。これらに不一致があれば、その JWK は受理条件を満たしません。`x5c` 自体は必須ではありません。
 
-`x5t` と `x5t#S256` があれば、Base64url で正しく符号化された SHA-1 と SHA-256 の指紋の長さであることを要求し、`x5c` もあれば先頭証明書の指紋と一致させます。`x5c` がなければ、指紋の証明書の鍵が JWK の鍵と一致すること（RFC7517-X5T-KEY-MATCH、RFC7517-X5T-S256-KEY-MATCH）は確かめません。指紋だけでは証明書を得られないためです。`x5u` があれば、URL として解析できることを要求します。`x5u` の URL から証明書を取得しません。これらに不一致があれば、その JWK は受理条件を満たしません。
+`x5t` と `x5t#S256` があれば、Base64url で正しく符号化された SHA-1 と SHA-256 の指紋の長さであることを要求し、`x5c` もあれば先頭証明書の指紋と一致させます。`x5c` がなければ、指紋の証明書の鍵が JWK の鍵と一致すること（RFC7517-X5T-KEY-MATCH、RFC7517-X5T-S256-KEY-MATCH）は確かめません。指紋だけでは証明書を得られないためです。`x5u` があれば、検証ライブラリが URL として解析できることを要求します。`x5u` の URL から証明書を取得しません。ライブラリの解析が受理する範囲は RFC 3986 の URI と一致せず、URI でも拒否する値（IPvFuture のホスト、ホスト名の中のパーセントエンコードなど）と、URI でなくても受理する値（スキームのない相対参照など）があります。GATES は `x5u` の値を使わないため、URI でない値を受理しても署名の検証は変わりません。これらに不一致があれば、その JWK は受理条件を満たしません。
 
 `x5c` の証明書を新たな信頼アンカーにはせず、PKIX の認証パス全体の信頼性やルート証明書の信頼性を判定する方式も採りません。署名検証鍵は引き続き固定 Issuer の JWKS によって信頼します。
 
@@ -353,6 +367,7 @@ JWK は、名前の重複のない JSON オブジェクトとします。未知�
 | Satisfies | RFC7517-X5T-FORMAT | なし |
 | Satisfies | RFC7517-X5T-S256-FORMAT | なし |
 | Narrows | RFC7517-X5C-MEMBERS-CONSISTENT | `use` も `key_ops` もない JWK でも、Key Usage を持つ先頭の証明書に `digitalSignature` を求める。GATES は鍵を署名の検証だけに使うため |
+| Narrows | RFC7517-X5U-FORMAT | 検証ライブラリが URL として解析できない URI の `x5u` を持つ JWK を受理しない。JWK の解析を検証ライブラリだけに任せ、`x5u` を取り除くような入力の書き換えで、解析の扱いを二通りにしないため。記録した GitHub の JWKS は `x5u` を持たない（GH-OIDC-JWKS-RSA-MEMBERS） |
 | Accepts | GH-OIDC-JWKS-X5C | なし |
 | Accepts | GH-OIDC-JWKS-X5C-KEY | なし |
 
@@ -414,10 +429,12 @@ JWKS 内のいずれかの JWK が `kty=oct`、または `kty` を問わず秘�
 
 JWK の受理条件（GOJ-JWK-JSON、GOJ-JWK-RSA、GOJ-JWK-KID、GOJ-JWK-USAGE、GOJ-JWK-ALG、GOJ-X5C-KEY、GOJ-X5C-CHAIN）をすべて満たし、RSA 公開鍵として検証処理に渡せる JWK を **使用可能な鍵** とします。これは署名の一致を意味しません。受理条件を満たさない JWK は **除外した JWK** とし、保持しません。
 
-| 条件 | GATES の扱い・最終エラー |
+JWKS の扱いは、除外した後の使用可能な鍵の数で決まります。
+
+| 除外した後の使用可能な鍵の数 | GATES の扱い・最終エラー |
 |---|---|
-| 個別 JWK の構文・型・公開鍵構築・`x5c` 整合の失敗 | その鍵を除外。残りの使用可能な鍵で判定を続ける |
-| 除外後に使用可能な鍵が0件 | 検証基盤の異常。内部障害 |
+| 0 件 | 検証基盤の異常。内部障害 |
+| 1 件以上 | 使用可能な鍵だけで鍵の選択に進む（GOJ-JWKS-KID） |
 
 除外した JWK は、JWT の判定とは別に、運用者が Issuer の鍵情報の不整合に気付けるよう記録します。記録の方法はコンポーネント設計で定めます。
 
@@ -437,12 +454,15 @@ JWK の受理条件（GOJ-JWK-JSON、GOJ-JWK-RSA、GOJ-JWK-KID、GOJ-JWK-USAGE�
 
 ### GOJ-JWKS-KID `kid` による鍵の選択
 
-| 条件 | GATES の扱い・最終エラー |
-|---|---|
-| JWT の `kid` に一致する使用可能な鍵がなく（`kid` が元の JWKS に存在しない、または除外した JWK にだけ一致）、ほかに使用可能な鍵がある | 再取得規則を経て認証失敗 |
-| JWT の `kid` が使用可能な鍵に複数一致 | 一意に選べないため、再取得規則を経て認証失敗。総当たり検証しない |
+使用可能な鍵が 1 件以上ある JWKS で、JWT の `kid` に一致する使用可能な鍵の数によって扱いを決めます。
+使用可能な鍵が 0 件の JWKS は、GOJ-JWKS-USABLE が内部障害とするため、この規則の対象ではありません。
+除外した JWK は保持しないため、元の JWKS にない `kid` と、除外した JWK にだけ一致する `kid` は、どちらも一致する使用可能な鍵が 0 件の場合に当たります。
 
-同じ `kid` の除外した JWK と使用可能な鍵が混在しても、使用可能な鍵が1件だけならその鍵を選びます。
+| JWT の `kid` に一致する使用可能な鍵の数 | GATES の扱い・最終エラー |
+|---|---|
+| 0 件 | 再取得規則を経て認証失敗 |
+| 1 件 | その鍵を選び、署名を検証する（GOJ-SIGNATURE）。同じ `kid` の除外した JWK があっても同じ |
+| 2 件以上 | 一意に選べないため、再取得規則を経て認証失敗。総当たりで検証しない |
 
 | Relation | Clause | Note |
 |---|---|---|
@@ -524,16 +544,25 @@ GATES の役割に当たる推奨の規範の条項のうち、GATES に適用�
 | Clause | Reason |
 |---|---|
 | OIDCC-VALIDATION-NO-EARLY-TERMINATION | GATES の署名の検証は `RS256` の公開鍵による検証だけで（GOJ-SIGNATURE）、復号と MAC の検証を行わない。検証に使う公開鍵、署名、JWT は攻撃者も知り得る値で、誤りを見つけた時点で検証を終えても、処理時間の差から実効的な鍵長を縮める情報は得られない。標準ライブラリの検証は誤りを見つけた時点で終わるため、従うには検証を自前で実装し直すことになり、誤りを持ち込む余地のほうが大きい |
-| OIDCD-TLS-BCP195 | GATES は Discovery と JWKS を TLS 1.3 だけで取得する（GOJ-DISCOVERY-ISSUER、GOJ-DISCOVERY-JWKS-URI）。BCP 195 の RFC 9325 §3.1.1 は、実装に TLS 1.2 への対応を MUST とする。BCP 195 に含まれる RFC 9852 §5 は TLS 1.2 への対応を MAY に緩めるが、対象は TLS を使う新しいプロトコルで、GATES はこの緩和に頼らない。取得先は TLS 1.3 に対応する固定 Issuer だけで、TLS 1.2 に対応しても接続できる相手は増えないため、TLS 1.2 を省き、BCP 195 のすべてに従うとは主張しない |
+| OIDCD-TLS-BCP195 | GATES は Discovery と JWKS を TLS 1.3 だけで取得する（GOJ-DISCOVERY-ISSUER、GOJ-DISCOVERY-JWKS-URI）。BCP 195 の RFC 9325 §3.1.1 は、実装に TLS 1.2 への対応を MUST とする。BCP 195 に含まれる RFC 9852 §5 は TLS 1.2 への対応を MAY に緩めるが、対象は TLS を使う新しいプロトコルで、GATES はこの緩和に頼らない。取得先は TLS 1.3 で応答する固定 Issuer だけで（GH-OIDC-DISCOVERY-TLS）、TLS 1.2 に対応しても接続できる相手は増えないため、TLS 1.2 を省き、BCP 195 のすべてに従うとは主張しない |
 | RFC8725-TYP-NEW-USE | GATES 用 OIDC JWT の型付けは発行する GitHub が決め、GATES は型付けを求められない。GATES は、同じ Issuer が発行するほかの種類の JWT と Audience で区別する（GOJ-AUD の RFC8725-KIND-EXCLUSIVE） |
 
 ## Verification Cases
 
 | 対象 | 受理例・拒否例の焦点 | 期待結果 |
 |---|---|---|
+| 直列化 | 3 部分の JWS Compact Serialization、5 部分の JWE Compact Serialization、JSON Serialization、padding・空白を含む Base64url、CR / LF を含む JWT | 3 部分で、padding・空白・改行のない Base64url の JWT だけを受理 |
 | JSON の曖昧さ | Header の重複名、Unicode エスケープによる重複、不正 UTF-8、UTF-16 と UTF-32 で符号化した JSON | 署名が正しくても拒否 |
-| JOSE Header | 未知 Header、`crit`、`b64`、`cty=JWT` / `cty=jwt` / その他の `cty`、`alg=none`、`kid` 欠落、改行入り JWT | 未知 Header は無視し、`cty` を含む未対応の形式・拡張を拒否 |
-| JWKS | `kid` 不在、除外した JWK だけが一致、複数一致、2048 bit 未満の法、`use`・`key_ops`・`alg` の不整合、公開指数の境界、`x5c`・Key Usage の不整合、2 個以上の証明書を含む `x5c` の署名の関係、鍵ゼロ、秘密情報混入 | GOJ-JWKS-FORMAT、GOJ-JWKS-SECRET、GOJ-JWKS-USABLE、GOJ-JWKS-KID、GOJ-SIGNATURE の分類に一致し、すべて Fail Closed |
+| `alg` | `RS256`、`rs256`、`none`、`PS256`、`HS256`、欠落 | `RS256` だけを受理 |
+| `kid` | JWKS にある `kid`、空文字列、JSON 数値、欠落 | 空でない文字列だけを受理 |
+| `cty`・`crit`・`b64` | `cty=JWT` / `cty=jwt` / その他の `cty`、空の `crit`、不正な `crit`、`b64=true`、`b64=false` | 値を問わず拒否 |
+| 鍵を参照・運ぶ Header | 攻撃者の URL を指す `jku`・`x5u`、`x5t`、JWK として読める `jwk` と読めない `jwk`、証明書の配列として読める `x5c` と読めない `x5c` | URL から取得せず、値を鍵の選択に使わない。読めない `jwk` と `x5c` だけを拒否 |
+| `typ` と未知の Header | `typ` の欠落・`JWT`・その他の値、未知の Header Parameter、文字列の `nonce` と文字列でない `nonce` | 文字列でない `nonce` だけを拒否 |
+| Discovery | 固定 Issuer と一致する `issuer` と一致しない `issuer`、リダイレクト、TLS 1.2 だけに対応する応答元、Issuer と異なるホストかポートの `jwks_uri` | 一致を確かめた Metadata の、Issuer と同じホスト・ポートの `jwks_uri` から、TLS 1.3 でリダイレクトに従わずに取得した場合だけ鍵を得る |
+| JWK | 2048 bit 未満の法、偶数の `n`、`e` の 1・2・3・65537・`2^31 − 1`・`2^31`、`kid` の欠落と空文字列、`use`・`key_ops`・`alg` の不整合、メンバー名の重複 | 受理条件を満たさない JWK だけを除外し、残りの使用可能な鍵で判定を続ける。`e` は 3、65537、`2^31 − 1` だけを受理 |
+| 証明書のメンバー | `x5c` の先頭の証明書と `n`・`e` の不一致、`digitalSignature` のない Key Usage、2 個以上の証明書を含む `x5c` の署名の関係、`x5t`・`x5t#S256` の長さの誤りと指紋の不一致、URL として読めない `x5u`（IPvFuture のホストを持つ URI など） | 不整合のある JWK を除外する |
+| JWK Set | JSON の不正、配列でない `keys`、集合ルートの名前の重複、秘密情報を含む JWK（JWK として読めない JWK を含む）、使用可能な鍵が 0 件 | JWKS 全体を拒否し、内部障害とする。秘密情報を含む JWK は、ほかに使用可能な鍵があっても同じ |
+| 鍵の選択と署名 | 使用可能な鍵 1 件に一致する `kid`、JWKS にない `kid`、除外した JWK にだけ一致する `kid`、使用可能な鍵の複数に一致する `kid`、同じ `kid` の除外した JWK と使用可能な鍵 1 件、署名の不一致 | 使用可能な鍵 1 件に一致する場合だけ、その鍵で署名を検証する。一致しない、複数に一致する、署名が一致しない場合は、再取得規則を経て認証失敗 |
 
 ## References
 
