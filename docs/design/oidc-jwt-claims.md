@@ -100,7 +100,7 @@ GH-OIDC-DISCOVERY-CLAIMS の `claims_supported` は、サポートする Claim �
 | Possibly Rejects | GH-OIDC-SUB-CUSTOM-REPO-ONLY | リポジトリ部の後に `:` がない形式を拒否する。`repo` だけを指定するカスタマイズに対応しないのは、現在の GATES の対象範囲による |
 | Possibly Rejects | GH-OIDC-SUB-CUSTOM-WITHOUT-REPO | `repo` の部分を含まない形式を拒否する。カスタマイズ形式に対応しないのは、現在の GATES の対象範囲による |
 | Possibly Rejects | GH-OIDC-SUB-LEGACY-RETAINED | 旧形式を拒否する。名前の再利用で別のオーナーが同じ値を作れるため（GH-OIDC-SUB-IMMUTABLE-REASON）。許可オーナーのリポジトリには、不変形式の利用を選択させる |
-| Possibly Rejects | GH-OIDC-SUB-LENGTH | オーナーの名前が `/` を含む `sub` と、リポジトリの名前が `:` を含む `sub` を拒否する。オーナー部を最初の `/` で、リポジトリ部をその後の最初の `:` で区切り、名前と ID の位置を一つに決めるため。新しく作るリポジトリの名前は、公式資料の名前の規則により `:` を含まない（[GitHub Owner and Repository Constraints](../external/github/account.md)）。オーナーの名前（個人アカウントと Organization）の文字と、既存のリポジトリの例外的な名前は定まっていない |
+| Possibly Rejects | GH-OIDC-SUB-LENGTH | オーナーの名前が `/` を含む `sub` と、リポジトリの名前が `:` を含む `sub` を拒否する。オーナー部を最初の `/` で、リポジトリ部をその後の最初の `:` で区切り、名前と ID の位置を一つに決めるため。新しく作るリポジトリの名前は、公式資料の名前の規則により `:` を含まない（[GitHub Owner and Repository Constraints](../external/github/account.md) の GH-ACCOUNT-REPOSITORY-NAME-RULES）。オーナーの名前（個人アカウントと Organization）の文字と、既存のリポジトリの例外的な名前は定まっていない（同 GH-ACCOUNT-OWNER-NAME-RULES、GH-ACCOUNT-REPOSITORY-NAME-EXCEPTIONS） |
 
 | Relationship | Target | Target Type |
 |---|---|---|

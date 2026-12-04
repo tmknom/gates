@@ -12,6 +12,115 @@ module gates/issuance_temporal
 // docs/design/security.md 3.4 and 3.7;
 // docs/design/request-response.md 3.1; docs/design/lambda.md 4.3.
 
+// trace:unformalized GH-ACTIONS-OIDC-PERMISSION モデルはワークフローの権限と OIDC JWT の要求を扱わない
+// trace:unformalized GH-ACTIONS-OIDC-REQUEST-VARIABLES モデルは OIDC JWT の要求を扱わない
+// trace:unformalized GH-ACTIONS-OUTPUT-STEP モデルは Docker Action と呼び出し元のあいだの受け渡しを扱わない
+// trace:unformalized GH-ACTIONS-OUTPUT-COMPOSITE モデルは Action の Output を扱わない
+// trace:unformalized GH-ACTIONS-MASK モデルはログを扱わない
+// trace:unformalized GH-ACTIONS-MASK-SCOPE モデルはログを扱わない
+// trace:unformalized GH-ACTIONS-MASK-OUTPUT モデルはログと Output を扱わない
+// trace:unformalized GH-ACTIONS-MASK-WITHIN-JOB モデルはログと Output を扱わない
+// trace:unformalized GH-ACTIONS-MASK-BETWEEN-JOBS モデルはジョブをまたぐ受け渡しを扱わない
+// trace:unformalized GH-ACTIONS-MASK-OUTPUT-OBSERVED モデルはログと Output を扱わない
+// trace:unformalized GH-ACTIONS-JOB-OUTPUT-OBSERVED モデルはジョブの Output を扱わない
+// trace:unformalized GH-ACTIONS-MASK-OUTPUT-SCOPE モデルはログと Output を扱わない
+// trace:unformalized GH-ACTIONS-SECRETS-LEVELS モデルは Secrets を扱わない
+// trace:unformalized GH-ACTIONS-VARIABLES-LEVELS モデルは Variables を扱わない
+// trace:unformalized GH-ACTIONS-ORG-SECRETS-POLICY モデルは Secrets と Variables を扱わない
+// trace:unformalized GH-ACTIONS-ORG-SECRETS-FREE モデルは Secrets と Variables を扱わない
+// trace:unformalized GH-ACTIONS-USER-REPOSITORY-LEVELS モデルは Secrets と Variables を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-FORK-TREATMENT モデルは呼び出し元のワークフローの起動の仕方を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-PERMISSIONS モデルは GITHUB_TOKEN を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-SECRETS モデルは Secrets を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-SECRETS-CONTEXT モデルは Secrets を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-ACTIONS-DIRECTORY モデルは依存の更新を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-DIRECTORIES モデルは依存の更新を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-DOCKER-EXAMPLE モデルは依存の更新を扱わない
+// trace:unformalized GH-ACTIONS-DEPENDABOT-DOCKER-TAGS モデルは依存の更新を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-LINUX モデルは Runner と Docker Action の実行環境を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-IMAGE-DOCKERFILE モデルは Docker Action のイメージを扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-INPUT-ENV モデルは Docker Action の入力を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-ARGS モデルは Docker Action の起動の仕方を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-ENTRYPOINT モデルは Docker Action の起動の仕方を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-POST-ENTRYPOINT モデルは Docker Action のメインと post-entrypoint を区別しない
+// trace:unformalized GH-ACTIONS-POST-IF-DEFAULT モデルは Docker Action のメインと post-entrypoint を区別しない
+// trace:unformalized GH-ACTIONS-STATE モデルは Docker Action の中の状態の受け渡しを扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-ROOT モデルは Docker Action の実行ユーザーを扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-WORKDIR モデルは Docker Action のイメージを扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-ENTRYPOINT-FORM モデルは Docker Action のイメージを扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-EXEC-ARGS モデルは Docker Action の起動の仕方を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-INPUT-ENV-OBSERVED モデルは Docker Action の入力を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-OIDC-ENV-OBSERVED モデルは Docker Action の実行環境を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-MOUNTS-OBSERVED モデルは Docker Action の実行環境を扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-NONROOT-OBSERVED モデルは Docker Action の実行ユーザーを扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-MASK-OBSERVED モデルはログと Output を扱わない
+// trace:unformalized GH-ACTIONS-POST-ENTRYPOINT-OBSERVED モデルは Docker Action のメインと post-entrypoint を区別しない
+// trace:unformalized GH-ACTIONS-CANCEL-DURATION-OBSERVED モデルは時間を扱わない
+// trace:unformalized GH-ACTIONS-SIGINT-OBSERVED モデルはプロセスとシグナルを扱わない
+// trace:unformalized GH-ACTIONS-DOCKER-ROOT-REQUIRED モデルは Docker Action の実行ユーザーを扱わない
+// trace:unformalized GH-ACTIONS-HOSTED-RUNNER-ISOLATION モデルは Runner を扱わない
+// trace:unformalized GH-ACTIONS-JOB-INTERACTION モデルはジョブとステップを扱わない
+// trace:unformalized GH-ACTIONS-HOSTED-RUNNER-SUDO モデルは Runner を扱わない
+// trace:unformalized GH-ACTIONS-RUNNER-SOCKET-OBSERVED モデルは Runner を扱わない
+// trace:unformalized GH-ACTIONS-FILE-COMMANDS-OBSERVED モデルはジョブとステップを扱わない
+// trace:unformalized GH-ACTIONS-BACKGROUND-PROCESS-OBSERVED モデルはジョブとステップを扱わない
+// trace:unformalized GH-ACTIONS-RUNNER-TOKENS-OBSERVED モデルは Runner のトークンを扱わない
+// trace:unformalized GH-APP-API-VERSION-HEADER HTTP の要求ヘッダーの定めで、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-API-VERSION-SUPPORT API のバージョンのサポート期間の定めで、モデルは時間とバージョンを表さない
+// trace:unformalized GH-APP-API-VERSION-CLOSING API のバージョンのサポート終了後の応答で、モデルはバージョンを表さない
+// trace:unformalized GH-APP-USER-AGENT HTTP の要求ヘッダーの定めで、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-USER-AGENT-VALUE HTTP の要求ヘッダーの値の推奨で、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-ID-CLIENT-ID GitHub App の識別子の区別で、モデルは GitHub App の登録を表さない
+// trace:unformalized GH-APP-JWT-ISS GitHub App JWT の値の定めで、モデルは GATES が生成する GitHub App JWT を表さない
+// trace:unformalized GH-APP-JWT-CLAIMS GitHub App JWT の署名と Claim の定めで、モデルは GATES が生成する GitHub App JWT を表さない
+// trace:unformalized GH-APP-JWT-EXP GitHub App JWT の時刻の上限で、モデルは GATES が生成する GitHub App JWT を表さない
+// trace:unformalized GH-APP-JWT-IAT GitHub App JWT の時刻の推奨で、モデルは GATES が生成する GitHub App JWT を表さない
+// trace:unformalized GH-APP-JWT-BEARER HTTP の認証ヘッダーの定めで、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-PRIVATE-KEY-FORMAT Private Key の符号化の定めで、モデルは鍵の符号化を表さない
+// trace:unformalized GH-APP-PRIVATE-KEY-COUNT GitHub App の鍵の数の上限で、モデルは鍵の管理を表さない
+// trace:unformalized GH-APP-PRIVATE-KEY-EXPIRY 鍵の失効の運用の定めで、モデルは鍵の管理を表さない
+// trace:unformalized GH-APP-PRIVATE-KEY-PUBLIC-PORTION GitHub が保存する鍵の部分で、モデルは鍵の管理を表さない
+// trace:unformalized GH-APP-PRIVATE-KEY-FINGERPRINT 鍵の Fingerprint の計算で、モデルは鍵の符号化と暗号を表さない
+// trace:unformalized GH-APP-PRIVATE-KEY-DELETE-LAST 鍵の削除の手順の定めで、モデルは鍵の管理を表さない
+// trace:unformalized GH-APP-PRIVATE-KEY-NOT-RETRIEVABLE 鍵の再取得の可否で、モデルは鍵の管理を表さない
+// trace:unformalized GH-APP-ISSUANCE-ENDPOINT 発行 API の HTTP の定めで、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-ISSUANCE-REPOSITORIES 発行の要求の JSON の要素の定めで、モデルは要求の JSON を表さない
+// trace:unformalized GH-APP-ISSUANCE-REPOSITORY-IDS 発行の要求の JSON の要素の定めで、モデルは要求の JSON を表さない
+// trace:unformalized GH-APP-ISSUANCE-REPOSITORY-MAX 発行の要求の件数の上限で、GATES の件数の上限は Go のテストで確かめる
+// trace:unformalized GH-APP-ISSUANCE-PERMISSIONS 発行の要求の JSON の要素の定めで、モデルは要求の JSON を表さない
+// trace:unformalized GH-APP-ISSUANCE-DEFAULT-REPOSITORIES 対象を省いた発行の定めで、GATES は対象を省かずに要求する
+// trace:unformalized GH-APP-ISSUANCE-DEFAULT-PERMISSIONS 権限を省いた発行の定めで、GATES は権限を省かずに要求する
+// trace:unformalized GH-APP-ISSUANCE-REPOSITORY-LIMIT GitHub が付与する範囲の定めで、モデルは発行結果を照合の入力として任意に置く
+// trace:unformalized GH-APP-ISSUANCE-PERMISSION-LIMIT GitHub が付与する範囲の定めで、モデルは発行結果を照合の入力として任意に置く
+// trace:unformalized GH-APP-TOKEN-LIFETIME トークンの有効期間で、モデルは時間を表さない
+// trace:unformalized GH-APP-ISSUANCE-CODES API の応答コードの一覧で、モデルは HTTP の応答コードを表さない
+// trace:unformalized GH-APP-ISSUANCE-422-MEANING HTTP の応答コードの意味で、モデルは HTTP の応答コードを表さない
+// trace:unformalized GH-APP-ISSUANCE-REJECTION-OBSERVED 発行 API の応答コードと本文の記録で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-ISSUANCE-RENAMED-OBSERVED 改名の前と後の要求の応答の記録で、モデルは改名と HTTP の応答を表さない
+// trace:unformalized GH-APP-ISSUANCE-RESPONSE-FIELDS 発行応答の内容の説明で、モデルは発行応答の JSON を表さない
+// trace:unformalized GH-APP-ISSUANCE-RESPONSE-EXAMPLE 応答の例で、発行の制約を定めない
+// trace:unformalized GH-APP-ISSUANCE-RESPONSE-SCHEMA JSON のスキーマの定めで、モデルは発行応答の JSON を表さない
+// trace:unformalized GH-APP-ISSUANCE-RESPONSE-OBSERVED 発行応答の JSON の記録で、モデルは発行応答の JSON を表さない
+// trace:unformalized GH-APP-TOKEN-FORMAT トークンの文字列の形式で、モデルはトークンの値を表さない
+// trace:unformalized GH-APP-TOKEN-LENGTH-VARIES トークンの文字列の長さで、モデルはトークンの値を表さない
+// trace:unformalized GH-APP-TOKEN-OPAQUE トークンを扱う側への求めで、モデルはトークンの値を表さない
+// trace:unformalized GH-APP-TOKEN-JWT-CONTENTS トークン内の JWT の扱いで、モデルはトークンの値を表さない
+// trace:unformalized GH-APP-TOKEN-FORMAT-HEADER HTTP の要求ヘッダーの廃止の告知で、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-TOKEN-FORMAT-UNCHANGED 形式の変更の前と後の関係で、モデルはトークンの形式を表さない
+// trace:unformalized GH-APP-REVOKE 失効 API の HTTP の定めで、モデルは失効を成功か失敗の結果だけで表す
+// trace:unformalized GH-APP-REVOKE-OBSERVED 失効の後の時間ごとの応答の記録で、モデルは時間を表さない
+// trace:unformalized GH-APP-REVOKE-AFTER-401-OBSERVED 失効の後の時間ごとの応答の記録で、モデルは時間を表さない
+// trace:unformalized GH-APP-REVOKE-TOKEN-REQUIRED 失効 API の認証の定めで、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-PRIMARY-EXCEEDED レート制限の応答コードとヘッダーで、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-SECONDARY-EXCEEDED レート制限の応答コードとヘッダーで、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-REMAINING-AMBIGUOUS レート制限のヘッダーの読み方で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-ISSUANCE-429 発行 API の応答コードの読み方で、モデルは HTTP の応答コードを表さない
+// trace:unformalized GH-APP-RATE-LIMIT-INSTALLATION 時間あたりの要求の回数の上限で、モデルは時間と要求の回数を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-SECONDARY-LIMITS 時間あたりの要求の量の上限で、モデルは時間と要求の回数を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-REMAINING-VARIES レート制限のヘッダーの値の変わり方で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-APP-JWT-HEADERS-OBSERVED 応答のヘッダーの記録で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-RATE-LIMIT-TOKEN-HEADERS-OBSERVED 応答のヘッダーの記録で、モデルは HTTP の応答を表さない
+
 abstract sig Phase {}
 one sig Dormant, Start, PolicyReadGranted, PolicyReadRequested, PolicyTokenHeld,
         PolicyRevokePending, PolicyRevoking, PoliciesRead,

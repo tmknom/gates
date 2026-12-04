@@ -1,9 +1,11 @@
-; expect: sat sat sat sat sat sat sat
+; expect: sat sat sat sat sat sat sat sat sat
 ; trace:checks GH-OIDC-ISS GH-OIDC-CLAIMS-TOKEN-TABLE GH-OIDC-REGISTERED-CLAIMS GH-OIDC-REPOSITORY-ID GH-OIDC-REPOSITORY-OWNER-ID GH-OIDC-EVENT-NAME-DEPENDABOT GH-OIDC-REPO-PROPERTY-VALUE GH-OIDC-REPO-PROPERTY-PRESENCE GH-OIDC-AUD-DEFAULT GH-OIDC-AUD-CUSTOM GH-OIDC-SUB-IMMUTABLE-REASON GH-OIDC-SUB-IMMUTABLE-FORMAT GH-OIDC-SUB-AT-SEPARATOR GH-OIDC-SUB-CONTEXT GH-OIDC-SUB-IMMUTABLE-DEFAULT GH-OIDC-SUB-LEGACY-RETAINED GH-OIDC-SUB-RENAME-TRANSFER GH-OIDC-SUB-CUSTOM-REPLACE GH-OIDC-SUB-CUSTOM-IMMUTABLE-IDS GH-OIDC-DISCOVERY-ALG GH-OIDC-DISCOVERY-CLAIMS GH-OIDC-CLAIMS-UNDESCRIBED GH-OIDC-JWKS-KID-FORMAT GH-OIDC-HEADER-OBSERVED GH-OIDC-HEADER-KID-JWKS GH-OIDC-CLAIM-TYPE-OBSERVED GH-OIDC-CLAIM-PRESENCE-OBSERVED GH-OIDC-REPOSITORY-OWNER-ID-OBSERVED GH-OIDC-RUN-ATTEMPT-OBSERVED GH-OIDC-WORKFLOW-REF-OBSERVED GH-OIDC-TIME-OBSERVED GH-OIDC-AUD-DEFAULT-OBSERVED GH-OIDC-SUB-OBSERVED
 ; The GitHub clauses do not contradict each other. Some issuance satisfies
 ; every Documented clause for a repository with the legacy form, and some for
 ; one with the immutable form. Some issuance with a Header satisfies every
 ; Documented, Published and Observed clause, without an Audience requested.
+; A repository created before the date, not opted in and renamed on the date
+; may have either form, since no clause names a rename on the date.
 ; The last four are the issuances of checks/fixtures.smt2 with the premises
 ; the compatibility checks add, so the checks that expect unsat do not hold
 ; vacuously. The fixed names, IDs, contexts and kid only guide the search.
@@ -19,8 +21,8 @@
        (gh-repo-property-presence c property true true)
        (gh-aud-default c ownerUrl)
        (gh-name-without-at owner) (gh-name-without-at repo)
-       (gh-sub-immutable-default createdAfter false form)
-       (gh-sub-legacy-retained createdAfter optedIn renamed false form)
+       (gh-sub-immutable-default created false form)
+       (gh-sub-legacy-retained created optedIn renamed false form)
        (gh-sub-rename-transfer renamed false form)
        (gh-sub-custom-replace false form)
        (gh-sub-custom-immutable-ids c form true true owner ownerId repo repositoryId)
@@ -63,6 +65,22 @@
 (assert (gh-sub-observed anyClaims owner ownerId repo repositoryId context))
 (assert (gh-claims-undescribed-name "sha"))
 (assert (gh-discovery-claims-name "sub"))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (documented anyClaims))
+(assert (= created CreatedBefore))
+(assert (not optedIn))
+(assert (= renamed RenamedOnDate))
+(assert (= form LegacyForm))
+(check-sat)
+(pop 1)
+(push 1)
+(assert (documented anyClaims))
+(assert (= created CreatedBefore))
+(assert (not optedIn))
+(assert (= renamed RenamedOnDate))
+(assert (= form ImmutableForm))
 (check-sat)
 (pop 1)
 (push 1)

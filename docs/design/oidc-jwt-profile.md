@@ -55,7 +55,7 @@ Satisfies と Narrows は標準仕様の条項に、Accepts と Possibly Rejects
 
 条項の内容は、標準仕様は `docs/external/standards/` の文書、GitHub の仕様と観測は [GitHub Actions OIDC Constraints](../external/github/oidc.md) を正本とし、規則の本文には繰り返しません。
 規則の本文には、GATES の判断とその理由を書きます。
-GitHub が定めていない事柄は GitHub Actions OIDC Constraints の Evidence が Unconfirmed の条項に、GATES がそれによって拒否し得る発行は各規則の Possibly Rejects の行に書きます。
+公式資料から確定できない GitHub の振る舞いは GitHub Actions OIDC Constraints の Evidence が Unconfirmed の条項に、GATES がそれによって拒否し得る発行は各規則の Possibly Rejects の行に書きます。
 
 ### 標準仕様に従う範囲
 
@@ -94,7 +94,7 @@ MAY と OPTIONAL の条項は、GATES が自由に選べる選択を表すため
 ### ID Token として扱わないこと
 
 OpenID Connect Core の ID Token は、Client が送った認証要求に応えて、OpenID Provider が End-User の認証の結果を Client に伝えるトークンです（[OIDC Core §1.3](https://openid.net/specs/openid-connect-core-1_0.html#Overview)、[§2](https://openid.net/specs/openid-connect-core-1_0.html#IDToken)）。
-GATES 用 OIDC JWT は、GitHub Actions のジョブが実行環境から要求して受け取る JWT で（[GitHub Actions Integration Constraints](../external/github/actions.md)）、GATES は認証要求を送らず、GitHub に登録した Client でもありません。
+GATES 用 OIDC JWT は、GitHub Actions のジョブが実行環境から要求して受け取る JWT で（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-OIDC-REQUEST-VARIABLES）、GATES は認証要求を送らず、GitHub に登録した Client でもありません。
 Audience も `client_id` ではなく、ジョブが指定する値です（GH-OIDC-AUD-CUSTOM）。
 GitHub の Discovery は、認証要求を受ける `authorization_endpoint` と `token_endpoint` を持ちません（GH-OIDC-DISCOVERY-MEMBERS）。
 同じ Discovery は `response_types_supported` に `id_token` を、`id_token_signing_alg_values_supported` に `RS256` を挙げますが、Metadata の名前は GATES の扱いを決めません。GATES が受け取る JWT が、認証要求への応答として発行されたものではないためです。

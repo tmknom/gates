@@ -181,6 +181,44 @@ definitions:
           - "Subject Customization"
     target_type: "GitHub Actions OIDC Clause"
     id_format: name
+  GH-ACCOUNT:
+    declarations:
+      - file: docs/external/github/account.md
+        sections:
+          - "Owners and Repositories"
+          - "Names"
+          - "Enterprise Managed Users"
+          - "Repository ID"
+    target_type: "GitHub Owner and Repository Clause"
+    id_format: name
+  GH-APP:
+    declarations:
+      - file: docs/external/github/app.md
+        sections:
+          - "REST API"
+          - "GitHub App and App JWT"
+          - "Installation"
+          - "Token Issuance"
+          - "Issuance Response"
+          - "Token Format"
+          - "Revocation"
+          - "Rate Limits"
+          - "Permissions"
+          - "Single File and Contents"
+    target_type: "GitHub App Clause"
+    id_format: name
+  GH-ACTIONS:
+    declarations:
+      - file: docs/external/github/actions.md
+        sections:
+          - "OIDC JWT Request"
+          - "Outputs and Masking"
+          - "Secrets and Variables"
+          - "Dependabot"
+          - "Docker Action"
+          - "Runner"
+    target_type: "GitHub Actions Integration Clause"
+    id_format: name
 scan:
   markdown:
     - "docs/**/*.md"

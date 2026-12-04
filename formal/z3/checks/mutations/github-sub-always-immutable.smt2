@@ -5,8 +5,8 @@
 ; GH-OIDC-SUB-LEGACY-RETAINED would then fail the check.
 (assert documented-issuance)
 (assert (bad-gh-sub-always-immutable form))
-(assert (not createdAfter))
+(assert (= created CreatedBefore))
 (assert (not optedIn))
-(assert (not renamed))
+(assert (= renamed NotRenamed))
 (assert (not customized))
 (check-sat)

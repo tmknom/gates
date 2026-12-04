@@ -114,7 +114,7 @@ GATES はこの設定を実行時に確認しません。
 
 ここでの上限は、Installation Access Token の対象に指定できる範囲を指します。
 「インストール対象の外にある公開リポジトリは読めない」を意味しません。
-選択対象外の公開リポジトリは、発行の要求に含めると拒否されますが、発行したトークンでは公開の内容として読めます（[GitHub App Constraints](../external/github/app.md)）。
+選択対象外の公開リポジトリは、発行の要求に含めると拒否されますが、発行したトークンでは公開の内容として読めます（[GitHub App Constraints](../external/github/app.md) の GH-APP-ISSUANCE-REJECTION-OBSERVED、GH-APP-TOKEN-SCOPE-OBSERVED、GH-APP-PUBLIC-READ-SCOPE）。
 公開の内容は誰でも読めるため、この振る舞いは読み取れる範囲を広げません。
 `contents:write` のトークンは選択対象外のリポジトリに書き込めませんでしたが（同）、ほかの読み取り以外の権限で選択対象外の公開リポジトリに何ができるかは確かめていません。
 
@@ -127,12 +127,12 @@ Lambda は Installation ID を設定として持たず、固定したオーナ�
 
 GATES が発行を許可する Permission Entry の集合を、許可権限と呼びます。
 許可権限は、GitHub が Repository permissions に分類する権限名と、GitHub が要求どおりに発行する水準の組です。
-権限名、水準、分類の根拠は [GitHub App Constraints](../external/github/app.md) の「権限名と分類」を参照します。
+権限名、水準、分類の根拠は [GitHub App Constraints](../external/github/app.md) の「Permissions」の節を参照します。
 
 許可権限は、次の規則で定めます。
 
 - **列挙して固定する**：発行 API のスキーマは、権限名を Repository、Organization、Account、Enterprise に分けて示さない。そのため GATES は、許可する権限名と水準を列挙して持ち、列挙にない権限名と水準を認可拒否にする。GitHub が権限を加えても、GATES が列挙に加えるまで発行しない。権限名の形から分類を推定すると、GitHub が加えた Organization permissions を発行し得るためである
-- **分類と水準を確かめたものだけを加える**：列挙に加えるのは、ユーザーアカウントの Installation の `permissions` に現れた権限名と、その権限名で要求どおりに発行されることを確かめた水準に限る。Organization permissions と Enterprise permissions は Organization か Enterprise にインストールした場合にだけ効き、Account permissions はインストールではなくユーザーの認可で付与されるため、ユーザーアカウントの Installation に現れた権限名を Repository permissions に当たるものとして扱う（[GitHub App Constraints](../external/github/app.md)）
+- **分類と水準を確かめたものだけを加える**：列挙に加えるのは、ユーザーアカウントの Installation の `permissions` に現れた権限名と、その権限名で要求どおりに発行されることを確かめた水準に限る。Organization permissions と Enterprise permissions は Organization か Enterprise にインストールした場合にだけ効き、Account permissions はインストールではなくユーザーの認可で付与されるため、ユーザーアカウントの Installation に現れた権限名を Repository permissions に当たるものとして扱う（[GitHub App Constraints](../external/github/app.md) の GH-APP-PERMISSIONS-CATEGORY-EFFECT、GH-APP-PERMISSIONS-INSTALLATION-OBSERVED、GH-APP-PERMISSIONS-MAPPING）
 - **発行 API のスキーマに権限名があることを条件にしない**：スキーマに権限名がない Repository permissions も、上の条件を確かめたものは列挙に含め、水準もスキーマではなく GitHub の応答で決める。GitHub App に付与された権限を利用者が明示して要求したとき、スキーマの有無で拒否すると、GitHub が発行する権限を GATES の判断で狭めることになるためである。スキーマにない権限名は、GitHub が名前や扱いを予告なく変える可能性があるが、変わった場合も、発行 API の拒否か照合（§3.4）の失敗でトークンを返さずに終わる
 - **Organization permissions、Account permissions、Enterprise permissions は発行しない**：これらは対象リポジトリを明示しても影響範囲が狭まらず、リポジトリを単位とする認可条件と照合（§3.4）では範囲を限定できない
 - **Caller と対象によって変えない**：許可権限は、どの Caller にも、どの対象リポジトリにも同じである。一つの要求の Permissions は、その要求のすべての対象に同じく適用される。保護対象の一覧（§3.6）は、許可権限の中で、保護対象ごとに Caller と権限を狭めるだけである
@@ -146,7 +146,7 @@ GitHub App に付与する権限は GitHub の画面だけで変えられ、コ�
 発行上限は、次の規則で定めます。
 
 - **許可権限の一部に限る**：許可権限に含まれない Permission Entry を発行上限に含めると、Lambda の初期化が失敗し、どの要求も受け付けない。許可権限は Organization permissions などを発行しないための最後の上限であり、設定から広げる手段を持たない
-- **水準の包含で照合する**：発行上限は許可権限と同じく Permission Entry の集合で、一つの権限名に複数の水準を含められる。要求の Permission Entry は、許可権限に含まれ、発行上限が同じ権限名の同じかより高い水準を含むときに許す（水準は `read`、`write`、`admin` の順に高い）。`contents:write` だけを含めた発行上限は、`contents:read` の要求を許す。GitHub App に付与した水準より低い水準の要求は要求どおりに発行されたため（[GitHub App Constraints](../external/github/app.md) §4.4 の観測）、高い水準を発行してよいデプロイで低い水準を拒否しても、守れる範囲は増えない
+- **水準の包含で照合する**：発行上限は許可権限と同じく Permission Entry の集合で、一つの権限名に複数の水準を含められる。要求の Permission Entry は、許可権限に含まれ、発行上限が同じ権限名の同じかより高い水準を含むときに許す（水準は `read`、`write`、`admin` の順に高い）。`contents:write` だけを含めた発行上限は、`contents:read` の要求を許す。GitHub App に付与した水準より低い水準の要求は要求どおりに発行されたため（[GitHub App Constraints](../external/github/app.md) の GH-APP-PERMISSIONS-LEVELS-OBSERVED）、高い水準を発行してよいデプロイで低い水準を拒否しても、守れる範囲は増えない
 - **要求した水準で発行する**：発行上限は要求を許すかだけを決め、発行する水準を変えない。上限が `contents:write` でも、`contents:read` の要求には `contents:read` を発行し、発行結果の照合（§3.4）も要求した水準との一致を求める
 - **空にしない**：空の発行上限はどの要求も認可しない設定で、書き損じと区別できないため、初期化の失敗にする
 - **付随権限には適用しない**：付随権限 `metadata:read` は要求にかかわらず GitHub が付与するもので、発行結果の照合で許容する。発行上限に含まれなくても、保護対象の一覧（§3.6）とリポジトリポリシー（§3.7）で Caller が当たる許可 Caller の権限の上限の和に含まれなくても許容する。`metadata` を明示して要求するときは、ほかの権限と同じく発行上限に含まれている必要がある
@@ -161,7 +161,7 @@ Lambda の設定やコードを変更できる主体による悪用は抑えま�
 
 発行できる権限は、許可権限と発行上限に加えて、GitHub App と Installation に付与された権限にも拘束されます。
 GATES は Installation に付与された権限を事前に確かめません。
-付与されていない権限か水準を含む要求は、発行 API が拒否するか、その権限を除いて発行するかのどちらかで（[GitHub App Constraints](../external/github/app.md)）、後者は照合が実効権限の欠落として検出します（[Requirements](../spec/requirements.md) FR-AUTHZ-007）。
+付与されていない権限か水準を含む要求は、発行 API が拒否するか、その権限を除いて発行するかのどちらかで（[GitHub App Constraints](../external/github/app.md) の GH-APP-PERMISSIONS-UNGRANTED-OBSERVED、GH-APP-PERMISSIONS-UNGRANTED-RESPONSE）、後者は照合が実効権限の欠落として検出します（[Requirements](../spec/requirements.md) FR-AUTHZ-007）。
 どちらになるかは GitHub の振る舞いに依存するため、トークンを返さないことは照合で保証します。
 GitHub App / Installation の付与権限が要求より広くても、発行するトークンの権限は要求した Permissions から拡大しません。付随する `metadata:read` のみ、照合時に許容します。
 
@@ -171,7 +171,7 @@ GitHub App / Installation の付与権限が要求より広くても、発行す
 - 発行応答の対象リポジトリと実効権限を発行許可に照合する。Owner ID、Repository ID の有効性・一意性、対象の全件一致を確認し、必要な情報の欠落、対象外のリポジトリ、過大な権限があればトークンを返却しない。この拒否は GitHub API の通信障害とは別のエラーとして返し、監査記録に Caller とともに残す。
 - GitHub の発行応答からトークン文字列を取得でき、照合に失敗した場合は、利用者へ返却せず失効 API の呼び出しを試みる。失効はベストエフォートとし、試行の成否を監査記録に残す。API 応答が失われた場合はトークンの発行有無が不明となり得る。
 - 実効権限は、権限名と水準の組で発行許可の Permissions に照合する。発行許可の Permission Entry が実効権限に一つでも欠けているか、水準が異なれば、トークンを返却しない。水準が要求より低い場合も、要求を縮小した発行として拒否する。
-- 要求にかかわらず GitHub が付与する `metadata:read` だけは、発行許可の Permissions になくても、応答に含まれていれば許容する。付与の条件は未確認であり（[GitHub App Constraints](../external/github/app.md)）、含まれなくても拒否しない。`metadata` を要求した場合は、ほかの権限と同じく発行許可の水準に照合する。GitHub がほかの権限を加えるように変えた場合、その応答は照合の失敗になる。
+- 要求にかかわらず GitHub が付与する `metadata:read` だけは、発行許可の Permissions になくても、応答に含まれていれば許容する。付与の条件は未確認であり（[GitHub App Constraints](../external/github/app.md) の GH-APP-METADATA-READ）、含まれなくても拒否しない。`metadata` を要求した場合は、ほかの権限と同じく発行許可の水準に照合する。GitHub がほかの権限を加えるように変えた場合、その応答は照合の失敗になる。
 - 発行応答の `repository_selection` が `selected` であることを確認する。`all` は Installation の全リポジトリを対象にしたことを意味し、要求外の対象を含むため返却しない。
 - 各実効対象と各保護対象の組について、実効対象のリポジトリ名が保護対象の名前と一致することと、実効対象の Repository ID が保護対象の ID と一致することが、両方成り立つか両方成り立たないことを確認する。一方だけが成り立つ実効対象は、保護対象の一覧と GitHub の現在の状態が食い違っており（§3.6）、照合の失敗としてトークンを返却しない。
 - リポジトリポリシーを適用するデプロイでは、各実効対象の Repository ID が、同じ完全名でリポジトリポリシーを読んだ対象（照合済みのポリシー読み取りトークンの実効対象）の Repository ID と一致することを確認する。一致しない実効対象を含む発行結果は、リポジトリポリシーを読んだ後に対象が削除され、同じ名前で作り直された場合などに当たり、照合の失敗としてトークンを返却しない。
@@ -180,7 +180,7 @@ GitHub App / Installation の付与権限が要求より広くても、発行す
 ポリシー読み取りトークンの発行応答も、権限を除き、利用者に返すトークンと同じ条件（対象の全件一致、Owner ID、Repository ID の有効性と一意性、`repository_selection`、保護対象の名前と ID の対応）で照合します。
 実効権限は `single_file:read` と付随権限だけで、`single_file:read` を欠いてはならず、読めるファイルのパスは GATES が固定したパスだけでなければなりません。
 照合に失敗したポリシー読み取りトークンは、リポジトリポリシーの取得に使わず、失効を試みます。
-発行応答のパスの値は、`README.md` をパスに指定した観測でだけ確かめており（[GitHub App Constraints](../external/github/app.md) §4.4、§4.5）、パスの値を読み取れない応答は照合の失敗になります。
+発行応答のパスの値は、`README.md` をパスに指定した観測でだけ確かめており（[GitHub App Constraints](../external/github/app.md) の GH-APP-SINGLE-FILE-RESPONSE-OBSERVED、GH-APP-SINGLE-FILE-RESPONSE-PATHS-FORMAT）、パスの値を読み取れない応答は照合の失敗になります。
 
 対象の全件一致を照合するため、[Requirements](../spec/requirements.md) FR-AUTHZ-005 のうち範囲外の対象を含む要求にトークンを返さないことは、GitHub が範囲外の対象を拒否するかどうかに依存しません。
 GitHub が範囲外の対象を黙って除いて発行した場合は、応答の対象と発行許可の不一致を検出し、トークンを返さず、取得したトークンの失効を試みます。
@@ -222,7 +222,7 @@ GATES 運用者は、操作できるワークフローを一部のリポジト�
 
 保護対象の一覧は、次の規則で定めます。
 
-- **Repository ID で同定し、名前で発行前に見分ける**：発行要求は対象を完全名だけで示すため、要求のリポジトリ名が保護対象の名前と一致する対象を保護対象として、発行前に §3.1 の条件 4 を判定する。発行の後は、実効対象の Repository ID を保護対象の ID と照合する（§3.4）。Repository ID を同定に使うのは、改名で変わらないと GitHub が定め（[GitHub Actions OIDC Constraints](../external/github/oidc.md) の GH-OIDC-REPOSITORY-ID-RENAME）、削除して作り直したリポジトリでは別の値だったため（[GitHub Owner and Repository Constraints](../external/github/account.md) §3 の観測）である。ほかのリポジトリに再び割り当てられないことは、GitHub が ID を「immutable」と呼ぶことからの推論で、明記はない（同 §3）
+- **Repository ID で同定し、名前で発行前に見分ける**：発行要求は対象を完全名だけで示すため、要求のリポジトリ名が保護対象の名前と一致する対象を保護対象として、発行前に §3.1 の条件 4 を判定する。発行の後は、実効対象の Repository ID を保護対象の ID と照合する（§3.4）。Repository ID を同定に使うのは、改名で変わらないと GitHub が定め（[GitHub Actions OIDC Constraints](../external/github/oidc.md) の GH-OIDC-REPOSITORY-ID-RENAME）、削除して作り直したリポジトリでは別の値だったため（[GitHub Owner and Repository Constraints](../external/github/account.md) の GH-ACCOUNT-RECREATE-OBSERVED）である。ほかのリポジトリに再び割り当てられないことは、GitHub が ID を「immutable」と呼ぶことからの推論で、明記はない（同 GH-ACCOUNT-REPOSITORY-ID-STABLE、GH-ACCOUNT-REPOSITORY-ID-REUSE）
 - **一覧と GitHub の食い違いを拒否に倒す**：名前で見分ける発行前の判定と、ID で突き合わせる発行後の照合は、片方だけでは保護にならない。組にすると、一覧と GitHub の現在の状態が食い違ったどの場合も、トークンを返さずに終わる（次の表）
 - **許可 Caller は Claim の条件で照合する**：許可 Caller は、Claim の名前と値の組の集合（Claim の条件）と、権限の上限を持つ。Caller が許可 Caller に当たるのは、Caller を確定した JWT の Claims Set が、Claim の条件のすべての組と一致する場合に限る。照合は文字列の完全一致だけで、大文字小文字を同一視せず、JWT にない Claim と文字列でない Claim はどの値とも一致しない（[OIDC JWT Claims](oidc-jwt-claims.md) の GOJ-CLAIM-CONDITION）
 - **`repository_id` と `repository` を必須にする**：どの許可 Caller の Claim の条件も、`repository_id` と `repository` の組を含む。`repository_id` を求めるのは、ほかの Claim だけの条件（`event_name` だけなど）が、許可オーナーのどのリポジトリの Caller にも当たり得るためである。`repository` を求めるのは、一覧を読む人がオーナー名を含む完全名で許可を判断するためで、`repository_id` だけを照合すると、名前の示すリポジトリとは別のリポジトリを許す書き誤りに気付けない。`repository_id` と `repository` のどちらを書き誤っても、その許可 Caller はどの Caller にも当たらず、拒否に倒れる
@@ -240,7 +240,7 @@ GATES 運用者は、操作できるワークフローを一部のリポジト�
 | 出来事 | 発行前 | 発行後 | 結果 |
 |---|---|---|---|
 | 保護対象を改名し、新しい名前で要求 | 名前が一覧にないため通る | Repository ID が保護対象の ID で、名前が一致しない | 照合失敗 |
-| 保護対象を改名し、旧名で要求 | 名前で保護対象と判定する | GitHub が `422` で拒否し、発行結果がない（[GitHub App Constraints](../external/github/app.md) §4.2 の観測。GitHub は保証していない） | 認可拒否か GitHub 発行拒否 |
+| 保護対象を改名し、旧名で要求 | 名前で保護対象と判定する | GitHub が `422` で拒否し、発行結果がない（[GitHub App Constraints](../external/github/app.md) の GH-APP-ISSUANCE-RENAMED-OBSERVED。GitHub は保証していない。同 GH-APP-ISSUANCE-RENAMED-OLD-NAME） | 認可拒否か GitHub 発行拒否 |
 | 保護対象を削除し、同じ名前で作り直して要求 | 名前で保護対象と判定する | 名前が一致し、Repository ID が一致しない | 認可拒否か照合失敗 |
 | 一覧の保護対象の ID を書き誤る | 名前で保護対象と判定する | 名前が一致し、Repository ID が一致しない | 認可拒否か照合失敗 |
 | 一覧の保護対象の名前を書き誤る | 名前が一覧にないため通る | Repository ID が保護対象の ID で、名前が一致しない | 照合失敗 |
@@ -301,7 +301,7 @@ GATES 運用者は、リポジトリポリシーを適用するかしないか�
 6. 利用者に返すトークンを要求した完全名で発行し、照合する。照合は、各実効対象の Repository ID が、手順 2 の実効対象の Repository ID と一致することを含む
 
 対象の Repository ID は、ポリシー読み取りトークンの発行応答から得ます。
-発行応答は、名前で指定した対象ごとに Repository ID、Owner ID、完全名を返すため（[GitHub App Constraints](../external/github/app.md) §4.2 の公式資料の応答例と観測）、ID を調べるための呼び出しを加えません。
+発行応答は、名前で指定した対象ごとに Repository ID、Owner ID、完全名を返すため（[GitHub App Constraints](../external/github/app.md) の GH-APP-ISSUANCE-RESPONSE-EXAMPLE、GH-APP-ISSUANCE-RESPONSE-OBSERVED）、ID を調べるための呼び出しを加えません。
 
 リポジトリポリシーの取得は名前でファイルを読み、その応答は、読んだリポジトリを Repository ID で示しません。
 そのため、ポリシー読み取りトークンの発行と取得の間に、名前が別のリポジトリを指すように変わる競合は残ります。
@@ -317,7 +317,7 @@ GATES 運用者は、リポジトリポリシーを適用するかしないか�
 - **使い終えたら失効を試みる**：取得の成否と、その後の発行処理の結果にかかわらず失効を試み、成否を監査記録に残す。発行応答の照合に失敗した場合も、取得に使わずに失効を試みる
 
 GitHub App には、適用するデプロイで `Single file` を `Read-only` で付与し、パスは GATES が固定したパスだけにします。
-`Read and write` にしないのは、`single_file:write` のトークンでリポジトリポリシーを書き換えられ得るためです（書き込めるかは公式資料にない。[GitHub App Constraints](../external/github/app.md) §4.5）。
+`Read and write` にしないのは、`single_file:write` のトークンでリポジトリポリシーを書き換えられ得るためです（書き込めるかは公式資料にない。[GitHub App Constraints](../external/github/app.md) の GH-APP-SINGLE-FILE-WRITE）。
 `Contents` の `read` でリポジトリポリシーを読む方式は採りません。
 GitHub App に付与した権限は署名能力の悪用で得られるため（§5.1）、読める範囲が Installation の全リポジトリの内容に広がるためです。
 
@@ -329,11 +329,11 @@ GitHub App に付与した権限は署名能力の悪用で得られるため（
 
 リポジトリポリシーについて、次のリスクを受容します。
 
-- **書き込める主体による変更**：対象の既定ブランチに書き込める主体は、Admin でなくても、リポジトリポリシーを書き換えられる。固定のパスにシンボリックリンクを置くと、リンク先がファイルであれば、GitHub はリンク先の内容を通常のファイルと見分けられない形で返すため（[GitHub App Constraints](../external/github/app.md) §4.5）、リンク先を書き換えられる主体もリポジトリポリシーを変えられる。シンボリックリンクを置けるのは固定のパスに書き込める主体だけで、リポジトリポリシーを決められる主体の範囲は、その主体がリンク先を選ぶことで決めた範囲を超えない
-- **書き込みのトークンによる書き換え**：リポジトリポリシーで `contents:write` を許された Caller は、そのトークンで対象のリポジトリポリシーを書き換え（`contents:write` で固定のパスを書き換えられることは同 §4.5）、自分に別の権限を許せる。そのため、ある Caller に `contents:write` を許すことは、発行上限と GitHub App の権限の範囲で、その対象へのすべての権限を許すことに等しい。`administration:write` は、コラボレーターやデプロイキーを加えて既定ブランチへの書き込みを得られ、ブランチ保護も外せるため（§3.5）、同じ扱いになる。この書き換えで越えさせたくない上限は、保護対象の一覧で決める（§3.6）
+- **書き込める主体による変更**：対象の既定ブランチに書き込める主体は、Admin でなくても、リポジトリポリシーを書き換えられる。固定のパスにシンボリックリンクを置くと、リンク先がファイルであれば、GitHub はリンク先の内容を通常のファイルと見分けられない形で返すため（[GitHub App Constraints](../external/github/app.md) の GH-APP-CONTENTS-DIRECTORY-SYMLINK、GH-APP-SINGLE-FILE-PATH-STATE-OBSERVED）、リンク先を書き換えられる主体もリポジトリポリシーを変えられる。シンボリックリンクを置けるのは固定のパスに書き込める主体だけで、リポジトリポリシーを決められる主体の範囲は、その主体がリンク先を選ぶことで決めた範囲を超えない
+- **書き込みのトークンによる書き換え**：リポジトリポリシーで `contents:write` を許された Caller は、そのトークンで対象のリポジトリポリシーを書き換え（`contents:write` で固定のパスを書き換えられることは同 GH-APP-CONTENTS-WRITE-PERMISSION）、自分に別の権限を許せる。そのため、ある Caller に `contents:write` を許すことは、発行上限と GitHub App の権限の範囲で、その対象へのすべての権限を許すことに等しい。`administration:write` は、コラボレーターやデプロイキーを加えて既定ブランチへの書き込みを得られ、ブランチ保護も外せるため（§3.5）、同じ扱いになる。この書き換えで越えさせたくない上限は、保護対象の一覧で決める（§3.6）
 - **条件を決める主体**：許可 Caller の Claim の条件も、リポジトリポリシーの一部として、対象の既定ブランチに書き込める主体が決める。条件を外せばリポジトリからのどの要求も許せるため、書き込める主体と書き込みのトークンを許された Caller に条件を外させたくない場合は、保護対象の一覧に条件を書く（§3.6）
 - **必須の Claim だけを条件にした許可 Caller と、値を要求する側が決められる Claim**：§3.6 と同じく、必須の 2 つだけを条件にした許可 Caller には、そのリポジトリでワークフローを動かせる者のどの要求も当たる。値を要求する側が決められる Claim は、条件に書いても制限にならない。どの Claim を条件にするかは、リポジトリポリシーを書く主体が判断する
-- **認可の前に取得するトークン**：ポリシー読み取りトークンは GATES の外に出さないが、Lambda の侵害、失効の失敗、中断で、GitHub の有効期限まで GitHub 側に残り得る。失効が `204` を返した後も、短い間使えた事例がある（同 §4.3）。読める範囲が、固定のパスのファイル、そこに置いたシンボリックリンクのリンク先、Installation の対象外の公開リポジトリのファイルに限られることは観測だけによる（同 §4.5）
+- **認可の前に取得するトークン**：ポリシー読み取りトークンは GATES の外に出さないが、Lambda の侵害、失効の失敗、中断で、GitHub の有効期限まで GitHub 側に残り得る。失効が `204` を返した後も、短い間使えた事例がある（同 GH-APP-REVOKE-OBSERVED）。読める範囲が、固定のパスのファイル、そこに置いたシンボリックリンクのリンク先、Installation の対象外の公開リポジトリのファイルに限られることは観測だけによる（同 GH-APP-SINGLE-FILE-READ-OBSERVED、GH-APP-SINGLE-FILE-OTHER-PATHS-OBSERVED、GH-APP-SINGLE-FILE-ENDPOINTS）
 - **取得と発行の間の変更**：発行処理がリポジトリポリシーを読んだ後の変更は、その発行処理に反映されない。発行済みのトークンも失効しない
 - **名前による取得**：上に述べた、取得の間に名前が別のリポジトリを指す競合である。得られる許可が、リポジトリポリシーを書き換えられる主体の範囲を超えないため受容する
 - **公開範囲**：リポジトリポリシーは、対象のリポジトリを読める主体が読める。資格情報ではないが、許可 Caller を経由した到達（§3.6）の標的を選ぶ手がかりになる
@@ -377,14 +377,14 @@ GitHub App Private Key の鍵素材は、Terraform の State / Plan と Go ア�
 
 次のリスクを受容します。
 
-- **ワークフロー内の信頼できないコード**：許可オーナー配下のリポジトリであることは、ワークフロー内のコードの信頼性を保証しない。`pull_request_target` と `workflow_run` のジョブは、base のリポジトリの既定のブランチのワークフローで動き、fork からの Pull Request が起点でもトークンを得られる見込みである（[GitHub Workflow Event Contexts](../research/github/workflow-event-contexts.md)）。そのジョブが Pull Request のコードや起点のワークフローの成果物を実行すると、そのコードがトークンを得る。`pull_request_target` の `sub` は `pull_request` と同じ形のため、Trust Policy ではこの 2 つを区別できない。GATES は、許可 Caller の Claim の条件に `event_name` を書いた場合を除き、イベントの種別で拒否しない。`event_name` で区別できても、そのイベントのジョブが信頼できないコードを実行しないことまでは保証されない。利用者は資格情報を取得するジョブで信頼できないコードを実行しない
+- **ワークフロー内の信頼できないコード**：許可オーナー配下のリポジトリであることは、ワークフロー内のコードの信頼性を保証しない。`pull_request_target` と `workflow_run` のジョブは、base のリポジトリの既定のブランチのワークフローで動き、fork からの Pull Request が起点でもトークンを得られる見込みである（[GitHub Workflow Event Contexts](../research/github/workflow-event-contexts.md)）。そのジョブが Pull Request のコードや起点のワークフローの成果物を実行すると、そのコードがトークンを得る。`pull_request_target` の `sub` は `pull_request` と同じ形のため、Trust Policy ではこの 2 つを区別できない（[GitHub Actions OIDC Constraints](../external/github/oidc.md) の GH-OIDC-SUB-EVENTS-OBSERVED、GH-OIDC-SUB-PULL-REQUEST-EVENTS）。GATES は、許可 Caller の Claim の条件に `event_name` を書いた場合を除き、イベントの種別で拒否しない。`event_name` で区別できても、そのイベントのジョブが信頼できないコードを実行しないことまでは保証されない。利用者は資格情報を取得するジョブで信頼できないコードを実行しない
 - **`pull_request_target` と `workflow_run` の起点の追跡**：これらの監査記録の `ref` と `sha` は既定のブランチの値で、署名検証済みの Claims Set からも起点の Pull Request やワークフロー実行を一意に特定できるとは限らない。起点は、ワークフロー実行 ID から GitHub をたどって調べ、GitHub 側の記録の保持期間を過ぎると調べられない
 - **資格情報の漏えいと再利用**：JWT、AWS 認証情報、Installation Access Token の漏えい・再利用を完全には防止しない。許可範囲、期限、権限とインストール対象の限定で影響を抑える
-- **Docker Action のコンテナが持つ権限**：Docker Action のコンテナは root で動き、Runner は Docker ソケットと、同じジョブのほかのステップと共有する `RUNNER_TEMP` と `HOME` をマウントし、`ACTIONS_RUNTIME_TOKEN` と要求用トークンを渡す（[GitHub Actions Integration Constraints](../external/github/actions.md)）。コンテナの中のコードは、ソケットを通じて Runner のホストの root に相当する権限を得られ、ジョブのランタイムを操作するトークンも持つ。どれも Runner が決め、Docker Action からは外せず、同じジョブの `run` のステップもパスワードなしの `sudo` と同じ値の要求用トークンを持つため、Docker Action のコンテナに固有の権限ではない。Docker Action のプログラムはソケットと `ACTIONS_RUNTIME_TOKEN` を使わないため、このリスクが現れるのは、プログラム、その依存、ビルド用のイメージが改ざんされた場合である。依存とビルド用のイメージをバージョンと digest で固定し、利用者が Docker Action を commit SHA で参照することで、改ざんされたものが取り込まれる機会を抑える
-- **同じジョブのほかのステップからの読み取り**：Docker Action が Runner の上に書く資格情報は、Output と `GITHUB_STATE` のファイルの中のトークンだけである（[GitHub Docker Action Runtime](../research/github/docker-action-runtime.md#files-left-by-the-gates-action)）。Runner はファイルコマンドのファイルをステップの後も消さず、前のステップが起動したバックグラウンドのプロセスはステップをまたいで動き続けるため（[GitHub Actions Integration Constraints](../external/github/actions.md)）、トークンを同じジョブのほかのステップから隠すことはできない。資格情報を守る境界はジョブであり、資格情報を取得するジョブで信頼できないコードを実行しない前提（前述）で受容する
-- **失効の取りこぼし**：ジョブの終了時の失効と失敗時の失効はベストエフォートであり、失効の要求が失敗した場合と、Runner がコンテナを強制終了するか Runner が停止して失効を試みる前に Docker Action が終わった場合に、Runner へ返したトークンが GitHub 側の有効期限まで有効なまま残る。残ったトークンの範囲は要求した対象と Permissions に限られ、読み取り以外の権限を要求していれば、その操作ができる。失効の要求が `204` を返した後も、短い間はトークンが使えることがある（[GitHub App Constraints](../external/github/app.md)）。その間にトークンを使えるのは、失効の前からトークンを読める同じジョブのステップとプロセスだけである
+- **Docker Action のコンテナが持つ権限**：Docker Action のコンテナは root で動き、Runner は Docker ソケットと、同じジョブのほかのステップと共有する `RUNNER_TEMP` と `HOME` をマウントし、`ACTIONS_RUNTIME_TOKEN` と要求用トークンを渡す（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-DOCKER-ROOT、GH-ACTIONS-DOCKER-MOUNTS-OBSERVED、GH-ACTIONS-DOCKER-OIDC-ENV-OBSERVED）。コンテナの中のコードは、ソケットを通じて Runner のホストの root に相当する権限を得られ、ジョブのランタイムを操作するトークンも持つ。どれも Runner が決め、Docker Action からは外せず、同じジョブの `run` のステップもパスワードなしの `sudo` と同じ値の要求用トークンを持つため、Docker Action のコンテナに固有の権限ではない。Docker Action のプログラムはソケットと `ACTIONS_RUNTIME_TOKEN` を使わないため、このリスクが現れるのは、プログラム、その依存、ビルド用のイメージが改ざんされた場合である。依存とビルド用のイメージをバージョンと digest で固定し、利用者が Docker Action を commit SHA で参照することで、改ざんされたものが取り込まれる機会を抑える
+- **同じジョブのほかのステップからの読み取り**：Docker Action が Runner の上に書く資格情報は、Output と `GITHUB_STATE` のファイルの中のトークンだけである（[GitHub Docker Action Runtime](../research/github/docker-action-runtime.md#files-left-by-the-gates-action)）。Runner はファイルコマンドのファイルをステップの後も消さず、前のステップが起動したバックグラウンドのプロセスはステップをまたいで動き続けるため（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-FILE-COMMANDS-OBSERVED、GH-ACTIONS-BACKGROUND-PROCESS-OBSERVED）、トークンを同じジョブのほかのステップから隠すことはできない。資格情報を守る境界はジョブであり、資格情報を取得するジョブで信頼できないコードを実行しない前提（前述）で受容する
+- **失効の取りこぼし**：ジョブの終了時の失効と失敗時の失効はベストエフォートであり、失効の要求が失敗した場合と、Runner がコンテナを強制終了するか Runner が停止して失効を試みる前に Docker Action が終わった場合に、Runner へ返したトークンが GitHub 側の有効期限まで有効なまま残る。残ったトークンの範囲は要求した対象と Permissions に限られ、読み取り以外の権限を要求していれば、その操作ができる。失効の要求が `204` を返した後も、短い間はトークンが使えることがある（[GitHub App Constraints](../external/github/app.md) の GH-APP-REVOKE-OBSERVED、GH-APP-REVOKE-DELAY）。その間にトークンを使えるのは、失効の前からトークンを読める同じジョブのステップとプロセスだけである
 - **取り下げた Issuer の鍵による検証**：保持した Issuer の公開鍵に有効期限を設けないため、Issuer が JWKS から鍵を取り下げても、JWKS の再取得に成功するか実行環境が入れ替わるまで、取り下げた鍵で検証できる JWT を受理し続ける。Lambda は実行環境を数時間ごとに終了する見込みだが、AWS は正確な間隔を公開しておらず、GATES はこの期間の上限を保証しない。新しい JWT を偽造するには取り下げた鍵の秘密鍵が要るが、取り下げ前に発行された JWT の再提示には要らず、その `exp` までは受理され得る。どちらの悪用にも、Lambda の Invoke を許可された IAM 認証情報が別に必要である。期限を設けると、期限切れのたびに取得が発生し、Issuer の障害で正当な JWT まで拒否し得るため、この可用性の低下を避ける。Issuer の鍵の漏えいが判明したときは、運用者が関数のコードか設定を更新し、保持した鍵を持たない実行環境に入れ替える（更新の後の呼び出しが新しい実行環境で動くことは、AWS の定めからの推論と [AWS Fault Injection](../research/aws/fault-injection.md) の観測による）
-- **GitHub API の呼び出しの増加**：リポジトリポリシーを適用するデプロイでは、1 回の発行処理の GitHub API の呼び出しが、ポリシー読み取りトークンの発行と失効、対象ごとのリポジトリポリシーの取得の分だけ増える。Installation Access Token による呼び出しは Installation のレート制限に数えられ（[GitHub App Constraints](../external/github/app.md) §4.1）、許可オーナーのワークフローは、事前認可を通り、リポジトリポリシーで拒否される要求を繰り返すことで、このレート制限を消費させ、ほかのワークフローの発行を止め得る。影響は可用性にとどまり、GATES はトークンを返さない。対象の件数の上限（§3.7）は 1 回の要求の消費を抑えるが、要求の回数は限らない。連続した要求の制限は [Scope](../spec/scope.md) の将来の機能である
+- **GitHub API の呼び出しの増加**：リポジトリポリシーを適用するデプロイでは、1 回の発行処理の GitHub API の呼び出しが、ポリシー読み取りトークンの発行と失効、対象ごとのリポジトリポリシーの取得の分だけ増える。Installation Access Token による呼び出しは Installation のレート制限に数えられ（[GitHub App Constraints](../external/github/app.md) の GH-APP-RATE-LIMIT-INSTALLATION）、許可オーナーのワークフローは、事前認可を通り、リポジトリポリシーで拒否される要求を繰り返すことで、このレート制限を消費させ、ほかのワークフローの発行を止め得る。影響は可用性にとどまり、GATES はトークンを返さない。対象の件数の上限（§3.7）は 1 回の要求の消費を抑えるが、要求の回数は限らない。連続した要求の制限は [Scope](../spec/scope.md) の将来の機能である
 - **Discovery と JWKS の取得の誘発**：再取得の上限は実行環境ごとで、関数全体の上限を設けない。IAM の認可を得た呼び出し元は、手元の鍵で検証できない JWT を送ることで、実行環境ごとに、再取得の上限が許す頻度まで取得を起こせる。署名の検証には鍵が要るため、取得の前に不正な JWT を見分けることはできない。Issuer がレート制限を返すと、鍵を持たない実行環境とローテーション後の鍵を要する JWT は、再試行できる失敗で拒否され続け得る（Issuer のレート制限の有無は未確認）。影響は可用性にとどまり、GATES はトークンを返さない。実行環境をまたいで上限を共有すると、そのためだけに外部の状態、権限、障害の経路が増えるため採らない。同時に動く実行環境の数は Reserved Concurrency で抑えられるが、新しい実行環境は取得の履歴を持たないため、厳密な上限にはならない
 
 ### 5.1 KMS Signing Key Risks
@@ -429,10 +429,10 @@ KMS Key の署名能力は、GitHub App として認証する手段そのもの�
 不正に署名されると、GATES の認可を経ずに GitHub App JWT を作れるため、§3.1 と §3.3 の制限（発行上限、保護対象の一覧、リポジトリポリシーを含む）は効きません。
 得られるトークンの上限は、GitHub App の権限と Installation の対象で決まります。
 リポジトリポリシーを適用するデプロイで GitHub App に付与する `single_file:read` もこの上限に含まれ、Installation の全リポジトリのリポジトリポリシーを読めます。
-この権限で読める範囲は、`Contents` の `read` を付与した場合と異なり、固定のパスのファイル、そこに置いたシンボリックリンクのリンク先、Installation の対象外の公開リポジトリのファイルにとどまります（観測による。[GitHub App Constraints](../external/github/app.md) §4.5）。
+この権限で読める範囲は、`Contents` の `read` を付与した場合と異なり、固定のパスのファイル、そこに置いたシンボリックリンクのリンク先、Installation の対象外の公開リポジトリのファイルにとどまります（観測による。[GitHub App Constraints](../external/github/app.md) の GH-APP-SINGLE-FILE-READ-OBSERVED、GH-APP-SINGLE-FILE-OTHER-PATHS-OBSERVED）。
 リポジトリポリシーは資格情報ではなく、もともと対象のリポジトリを読める主体には読めるものです（§3.7）。
 GATES が発行しない Organization permissions と Enterprise permissions も、GitHub App に付与され、GitHub App が Organization か Enterprise にインストールされていれば、この上限に含まれます。
-Account permissions は、GitHub App JWT から得られる Installation Access Token には付かず、署名能力の悪用だけでは得られないと推論されます（[GitHub App Constraints](../external/github/app.md)）。
+Account permissions は、GitHub App JWT から得られる Installation Access Token には付かず、署名能力の悪用だけでは得られないと推論されます（[GitHub App Constraints](../external/github/app.md) の GH-APP-ACCOUNT-PERMISSIONS-TOKEN）。
 GitHub App に付与する権限を広げるほど、署名能力の悪用で得られる権限も広がります。
 GATES は不正な変更や署名を通知する仕組みを持たないため、悪用に気付くまでの時間は保証できません。
 悪用が判明したときは、GitHub 側で Private Key を失効させて止めます。

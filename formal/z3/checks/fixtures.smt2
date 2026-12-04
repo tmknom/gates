@@ -45,9 +45,9 @@
 (declare-const usedAt Int)
 (declare-const expected String)
 (declare-const form SubjectForm)
-(declare-const createdAfter Bool)
+(declare-const created CreationTime)
 (declare-const optedIn Bool)
-(declare-const renamed Bool)
+(declare-const renamed RenameTime)
 (declare-const customized Bool)
 (declare-const owner String)
 (declare-const ownerId String)
@@ -70,8 +70,8 @@
        (gh-repository-owner-id issued ownerId)
        (gh-aud-custom issued expected)
        (gh-name-without-at owner) (gh-name-without-at repo)
-       (gh-sub-immutable-default createdAfter customized form)
-       (gh-sub-legacy-retained createdAfter optedIn renamed customized form)
+       (gh-sub-immutable-default created customized form)
+       (gh-sub-legacy-retained created optedIn renamed customized form)
        (gh-sub-rename-transfer renamed customized form)
        (gh-sub-custom-replace customized form)
        (gh-sub-form issued form owner ownerId repo repositoryId context)))
@@ -102,7 +102,7 @@
 ; date, and no template applies. This excludes the issuance of
 ; GH-OIDC-SUB-LEGACY-RETAINED and GH-OIDC-SUB-CUSTOM-REPLACE.
 (define-fun immutable-repository () Bool
-  (and createdAfter (not customized)))
+  (and (= created CreatedAfter) (not customized)))
 ; Both clocks are within the range of GOJ-EXP, with room for the 300 seconds
 ; between nbf, iat and exp that GH-OIDC-TIME-OBSERVED records.
 (define-fun clocks-in-range () Bool

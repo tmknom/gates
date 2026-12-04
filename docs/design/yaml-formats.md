@@ -188,7 +188,7 @@ Lambda は、次のどれかに当たる文書を不正な値にします。
 
 64 KiB は、正当な文書を拒否しない大きさで、Discovery と JWKS の応答サイズの上限と同じ値です。
 許可 Caller 1 件は、必須の 2 つの Claim のほかに Claim を 2 つ、権限を 2 行書き、コメントを添えても 400 バイト程度で、64 KiB には 150 件以上が入ります。
-GitHub の Contents API は、GATES が使う既定のメディアタイプ（`application/vnd.github+json`）では 1 MB を超えるファイルの内容を返さないため（[GitHub App Constraints](../external/github/app.md) §4.5）、上限を 1 MB より十分小さくしておけば、内容を返さない応答の形に出会う前に、応答の `size` で大きすぎると判定できます。
+GitHub の Contents API は、GATES が使う既定のメディアタイプ（`application/vnd.github+json`）では 1 MB を超えるファイルの内容を返さないため（[GitHub App Constraints](../external/github/app.md) の GH-APP-CONTENTS-SIZE）、上限を 1 MB より十分小さくしておけば、内容を返さない応答の形に出会う前に、応答の `size` で大きすぎると判定できます。
 大きさは、取得したときの応答の `size` と、読み取るときの文書の長さの両方で確かめます。
 文書を読む側の制限を、取得する側の確認に依存させないためです。
 
