@@ -199,7 +199,7 @@ AWS CLI の再試行は止め、1 つの事例で 1 回だけ Invoke します�
 GATES はどの名前も未知のフィールドとして同じ経路で拒否するため、項目の種類ごとに 1 件ずつとしています。
 許可オーナー以外のオーナーのリポジトリは、GATES がオーナー名の照合で GitHub API を呼ぶ前に拒否するため、公開か非公開か、実在するかで結果は変わりません。
 許可権限か発行上限から外れた権限を含む要求は、外れた権限を除いて発行せず、要求の全体を `authorization_denied` で拒否します。
-GitHub App に付与されていない権限と水準を含む要求は、GitHub の発行 API が `422` で拒否し、GATES は権限を除いて発行し直さずに `github_issuance_rejected` を返します（[GitHub App Constraints](../external/github/app.md)）。
+GitHub App に付与されていない権限と水準を含む要求は、GitHub の発行 API が `422` で拒否し、GATES は権限を除いて発行し直さずに `github_issuance_rejected` を返します（[GitHub App Constraints](../external/github/app.md) の GH-APP-PERMISSIONS-UNGRANTED-OBSERVED）。
 `not-issuable` から `partially-not-granted` までの事例は、発行上限と GitHub App の権限が [Testing Environment Setup](setup-environment.md) のとおりであることを前提とします。
 GitHub App に `read` で付与した権限の `write` の要求も GitHub が `422` で拒否しますが、事例にしていません。
 試すには、GitHub App に `read` だけを付与した権限を発行上限に `write` で書く必要があり、検証環境の発行上限に、コードやワークフローに作用しやすい書き込みを置くことになるためです。

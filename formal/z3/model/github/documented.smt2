@@ -60,6 +60,7 @@
 ; trace:unformalized GH-OIDC-REF Claim の意味だけを定め、値の型と形式を定めない
 ; trace:unformalized GH-OIDC-WORKFLOW-REF Claim の意味だけを定め、値の型と形式を定めない
 ; trace:unformalized GH-OIDC-ENVIRONMENT Claim の意味だけを定め、値の型と形式を定めない
+; trace:unformalized GH-OIDC-ENVIRONMENT-REQUIRED Claim を含める設定とジョブの Environment の関係で、発行される Claims Set の値の制約ではない
 ; trace:unformalized GH-OIDC-REUSABLE-CALLER-CLAIMS Claim がどのワークフローを指すかを定め、値の型と形式を定めない
 ; trace:unformalized GH-OIDC-REPOSITORY-ID-RENAME 改名の前と後に発行された二つの Claims Set の関係で、一つの Claims Set の値の制約ではない
 ; dependabot tells that a Dependabot update job requested the JWT.
@@ -115,22 +116,31 @@
       (and (str.prefixof "ref:" context)
            (not (str.contains (str.substr context 4 (- (str.len context) 4)) ":")))))
 
-; The form of the default sub of a repository. createdAfter tells that the
-; repository was created after the date the clauses name, optedIn that the
-; organization or the repository opted in to the immutable form, renamed that
-; it was renamed or transferred after that date, and customized that a
-; template applies to it.
+; The form of the default sub of a repository. created tells whether the
+; repository was created before, on, or after the date the clauses name,
+; optedIn that the organization or the repository opted in to the immutable
+; form, renamed whether and when it was last renamed or transferred relative to
+; that date, and customized that a template applies to it. The clauses name
+; the cases before and after the date only, so CreatedOnDate and RenamedOnDate
+; are constrained by no clause: neither is "not after", which would read it as
+; before.
 (declare-datatypes () ((SubjectForm ImmutableForm LegacyForm CustomizedForm)))
+(declare-datatypes () ((CreationTime CreatedBefore CreatedOnDate CreatedAfter)))
+(declare-datatypes () ((RenameTime NotRenamed RenamedBefore RenamedOnDate RenamedAfter)))
 ; trace:formalizes GH-OIDC-SUB-IMMUTABLE-DEFAULT
-(define-fun gh-sub-immutable-default ((createdAfter Bool) (customized Bool) (form SubjectForm)) Bool
-  (=> (and createdAfter (not customized)) (= form ImmutableForm)))
+(define-fun gh-sub-immutable-default ((created CreationTime) (customized Bool) (form SubjectForm)) Bool
+  (=> (and (= created CreatedAfter) (not customized)) (= form ImmutableForm)))
+; A rename or transfer after the date falls under GH-OIDC-SUB-RENAME-TRANSFER
+; instead, and one on the date is left unconstrained.
 ; trace:formalizes GH-OIDC-SUB-LEGACY-RETAINED
-(define-fun gh-sub-legacy-retained ((createdAfter Bool) (optedIn Bool) (renamed Bool) (customized Bool) (form SubjectForm)) Bool
-  (=> (and (not createdAfter) (not optedIn) (not renamed) (not customized))
+(define-fun gh-sub-legacy-retained ((created CreationTime) (optedIn Bool) (renamed RenameTime) (customized Bool) (form SubjectForm)) Bool
+  (=> (and (= created CreatedBefore) (not optedIn)
+           (or (= renamed NotRenamed) (= renamed RenamedBefore))
+           (not customized))
       (= form LegacyForm)))
 ; trace:formalizes GH-OIDC-SUB-RENAME-TRANSFER
-(define-fun gh-sub-rename-transfer ((renamed Bool) (customized Bool) (form SubjectForm)) Bool
-  (=> (and renamed (not customized)) (= form ImmutableForm)))
+(define-fun gh-sub-rename-transfer ((renamed RenameTime) (customized Bool) (form SubjectForm)) Bool
+  (=> (and (= renamed RenamedAfter) (not customized)) (= form ImmutableForm)))
 ; The template replaces the whole default form; what it yields is Unconfirmed
 ; (GH-OIDC-SUB-CUSTOM-WITHOUT-REPO, GH-OIDC-SUB-CUSTOM-REPO-ONLY).
 ; trace:formalizes GH-OIDC-SUB-CUSTOM-REPLACE

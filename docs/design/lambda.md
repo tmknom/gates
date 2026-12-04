@@ -183,7 +183,7 @@ Caller はリポジトリ名を持ちません。
 
 ### 4.2 GitHub App JWT
 
-GitHub App JWT の GitHub 側の仕様は [GitHub App Constraints](../external/github/app.md) を参照します。
+GitHub App JWT の GitHub 側の仕様は [GitHub App Constraints](../external/github/app.md) の「GitHub App and App JWT」の節を参照します。
 本節は、GATES が作る GitHub App JWT の内容と使い方を定めます。
 
 - **`iss`**：デプロイ時の固定設定にある GitHub App の Client ID にする。GitHub は App ID も受け付けるが、Client ID を推奨している。Installation ID、Owner ID、要求の値を使わない。
@@ -205,12 +205,12 @@ Installation の取得、トークンの発行と失効、リポジトリポリ�
 - **Installation の取得**：GitHub App JWT で、許可オーナーの種別が Organization なら `GET /orgs/{org}/installation`、ユーザーアカウントなら `GET /users/{username}/installation` を呼び出す。`GET /repos/{owner}/{repo}/installation` はどちらの種別にも使えるが、採用しない。要求されたリポジトリから Installation を引くことになり、固定した設定から Installation を導出する [Requirements](../spec/requirements.md) FR-OPS-001 から外れるためである。停止の判定は Authorization が行う。
 - **トークンの発行**：`POST /app/installations/{installation_id}/access_tokens` に、発行許可の対象と Permissions を必ず指定する。発行 API の `repositories` はリポジトリ名だけを受け取るため、発行許可の各完全名を一度だけ `/` で分割し、リポジトリ名の部分を渡す。分割前の完全名は、発行応答の `full_name` との照合に使う。
 - **ポリシー読み取りトークンの発行**：トークンの発行と同じエンドポイントに、ポリシー読み取り許可の対象のリポジトリ名と `{"single_file":"read"}` を指定する。発行応答は、トークンの発行と同じ規則で読み、読めるファイルのパスを加えて読む（下の表）。
-- **リポジトリポリシーの取得**：ポリシー読み取りトークンで、`GET /repos/{owner}/{repo}/contents/gates.yaml` を呼び出す。対象は、照合済みのポリシー読み取りトークンの実効対象に当たる、ポリシー読み取り許可の完全名だけとし、一度だけ `/` で分割したオーナー名とリポジトリ名を、それぞれパスの 1 区画としてエスケープして置く。パスはリポジトリポリシーのパスの定数で、`ref` は付けない。`ref` を省くと既定ブランチを読み（[GitHub App Constraints](../external/github/app.md) §4.5）、呼び出し元が ref を選ぶ余地がない。応答は下の[リポジトリポリシーの取得の応答の分類](#リポジトリポリシーの取得の応答の分類)で読む。
+- **リポジトリポリシーの取得**：ポリシー読み取りトークンで、`GET /repos/{owner}/{repo}/contents/gates.yaml` を呼び出す。対象は、照合済みのポリシー読み取りトークンの実効対象に当たる、ポリシー読み取り許可の完全名だけとし、一度だけ `/` で分割したオーナー名とリポジトリ名を、それぞれパスの 1 区画としてエスケープして置く。パスはリポジトリポリシーのパスの定数で、`ref` は付けない。`ref` を省くと既定ブランチを読み（[GitHub App Constraints](../external/github/app.md) の GH-APP-CONTENTS-REF-DEFAULT）、呼び出し元が ref を選ぶ余地がない。応答は下の[リポジトリポリシーの取得の応答の分類](#リポジトリポリシーの取得の応答の分類)で読む。
 - **トークンの失効**：照合に失敗したトークンと、ポリシー読み取りトークンの失効には `DELETE /installation/token` を使う。このエンドポイントは App JWT ではなく、失効させる Installation Access Token 自体で認証する。`204` だけを失効の成功とし、失敗しても再試行せずに監査記録へ残す。
 - **API Host**：`https://api.github.com` に固定し、利用者入力から変更しない。GATES が対象とするのは GitHub.com だけである。
 - **リダイレクト**：従わず、`3xx` は成功以外の応答として扱う。リダイレクト先は GATES が選んだエンドポイントではなく、その応答を Installation や発行応答、リポジトリポリシーとして読む根拠がないためである。また、従うと、固定した API Host の外へ GitHub App JWT かポリシー読み取りトークンを送り得る。
 - **TLS**：TLS 1.3 だけを使い、TLS 1.3 に対応しない相手とは接続せず、一時的な障害にする。API Host は TLS 1.3 に対応し、TLS 1.2 を使わなければ、TLS 1.2 の暗号スイートの選び方が問題にならないためである。BCP 195 の RFC 9325 は実装に TLS 1.2 への対応を求めるため、GATES は BCP 195 のすべてに従うとは主張しない。Discovery と JWKS の取得も同じく TLS 1.3 だけを使う（[OIDC JWT Signature](oidc-jwt-signature.md) の GOJ-DISCOVERY-ISSUER と、従わない標準の条項の OIDCD-TLS-BCP195）。
-- **API バージョン**：すべての要求の `X-GitHub-Api-Version` に、[GitHub App Constraints](../external/github/app.md) が REST API を確認したバージョンを付ける。省略すると既定のバージョンが使われ、そのサポートが終わると既定が変わるため、GATES のコードを変えずに応答の形が変わり得る。指定したバージョンのサポートが終わると、GitHub は `410 Gone` を返し、`installation_unavailable` になる。再試行では解消せず、バージョンを更新するまで発行が止まる。更新するときは、GitHub App Constraints と調査記録を新しいバージョンで確かめ直す。
+- **API バージョン**：すべての要求の `X-GitHub-Api-Version` に、[GitHub App Constraints](../external/github/app.md) が REST API を確認したバージョンを付ける（同 GH-APP-API-VERSION-HEADER、GH-APP-API-VERSION-CLOSING）。省略すると既定のバージョンが使われ、そのサポートが終わると既定が変わるため、GATES のコードを変えずに応答の形が変わり得る。指定したバージョンのサポートが終わると、GitHub は `410 Gone` を返し、`installation_unavailable` になる。再試行では解消せず、バージョンを更新するまで発行が止まる。更新するときは、GitHub App Constraints と調査記録を新しいバージョンで確かめ直す。
 - **`User-Agent`**：すべての要求に、GATES を示す固定の値を付ける。GitHub は `User-Agent` のない要求を拒否し、値にアプリケーションの名前を推奨する（同）。
 - **応答サイズの上限**：Installation の取得の応答は 64 KiB、発行応答は 16 MiB、リポジトリポリシーの取得の応答は 2 MiB とする。失効の応答は、成否をステータスだけで判定するため本文を読まず、上限を設けない。Installation の取得の 64 KiB は、Discovery と JWKS の上限と同じく、[調査記録](../research/github/app-installation.md)の応答が増えても収まり、想定外に大きい応答を読み込み続けない大きさとする。発行応答は対象 1 件ごとにリポジトリの完全な表現を持ち、[調査記録](../research/github/installation-access-token.md)では 12 文字のリポジトリ名で 1 件あたり約 6 KB だった。この表現はリポジトリ名を約 40 回、オーナー名を約 50 回繰り返すため、100 文字のリポジトリ名と 39 文字のオーナー名では 1 件あたり約 12 KB になる。16 MiB は対象 500 件で 1 件あたり約 33 KB まで収まる大きさとする。説明文やトピックのような自由記述のフィールドの最大長は確かめていない。ポリシー読み取りトークンの発行応答も発行応答で、上限は同じである。リポジトリポリシーの取得の 2 MiB は、内容を返す 1 MB 以下のファイルの応答が、Base64 の符号化（4/3 倍）と、`content` に含まれ得る改行を含めても収まる大きさとする。リポジトリポリシーの大きさの上限（64 KiB）に合わせないのは、64 KiB を超えて 1 MB 以下のファイルの応答も最後まで読み、`size` で大きすぎるリポジトリポリシーと分類するためである。応答を 64 KiB 程度で読むのをやめると、そのファイルは形が想定と異なる応答になり、リポジトリの側が直す拒否として伝わらない。
 - **上限を超えた応答**：Installation の応答は、形式が想定と異なる応答として `installation_unavailable` にする。リポジトリポリシーの取得の応答は、形式が想定と異なる応答として `internal_error` にする。発行応答は、形式が想定と異なる発行応答として `issuance_verification_failed` にし、失効を試みない。トークン文字列は、完全に受信して解釈できた発行応答からだけ取り出す。途中までの本文からトークン文字列を探すと、壊れた JSON の解釈という別の規則が要るためである。この場合、GitHub 側で発行されたトークンは有効期限まで残り得る。
@@ -239,11 +239,11 @@ Installation の取得、トークンの発行と失効、リポジトリポリ�
 値は `Organization` か `User` で、Domain Model の「ユーザーアカウント」は `User` を指します。
 
 読めるファイルのパスに `single_file_paths` を使うのは、パスの集合を表すキーだからです。
-パスに `README.md` を指定した記録では、発行応答に `single_file`（文字列）、`has_multiple_single_files`、`single_file_paths`（配列）が現れました（[GitHub App Constraints](../external/github/app.md) §4.4、§4.5）。
+パスに `README.md` を指定した記録では、発行応答に `single_file`（文字列）、`has_multiple_single_files`、`single_file_paths`（配列）が現れました（[GitHub App Constraints](../external/github/app.md) の GH-APP-SINGLE-FILE-RESPONSE-OBSERVED、GH-APP-ISSUANCE-RESPONSE-SCHEMA）。
 `single_file` は一つのパスしか表せず、GitHub App に複数のパスを指定したときに、ほかのパスを読めることを見落とし得ます。
-パスを一つだけにした Installation では、この照合を通ってリポジトリポリシーを読めたため、値はそのパス一つの配列だったと推論できます（同 §4.5）。
+パスを一つだけにした Installation では、この照合を通ってリポジトリポリシーを読めたため、値はそのパス一つの配列だったと推論できます（同 GH-APP-SINGLE-FILE-RESPONSE-PATHS）。
 値が予想と違っても、照合はトークンを返さずに照合失敗で終わります。
-大文字と小文字を区別して比べるのは、大文字にしたパスの取得が `403` だったためです（同 §4.5）。
+大文字と小文字を区別して比べるのは、大文字にしたパスの取得が `403` だったためです（同 GH-APP-SINGLE-FILE-OTHER-PATHS-OBSERVED）。
 
 #### リポジトリポリシーの取得の応答の分類
 
@@ -261,13 +261,13 @@ Installation の取得、トークンの発行と失効、リポジトリポリ�
 | ほかのすべての応答 | 内部障害（`internal_error`）。`200` 以外の 2xx、`3xx`、`401`、レート制限でない `403`、ほかの 4xx、形が想定と異なる `200`（JSON のオブジェクトか配列として解釈できない、同じ名前の重複がある、`type` が文字列でない、`type` が `file` で `size` が 0 以上の整数でない（小数と指数の表記を含む）、`size` が上限以下で `encoding` が `base64` でない、`content` を復号できないか長さが `size` と合わない）、応答サイズの上限を超えた応答を含む |
 
 `404` をリポジトリポリシーがないと読むのは、照合済みのポリシー読み取りトークンで、その実効対象のリポジトリの、Single file のパスと照合したパスを読んだ場合だけです。
-観測では、`404` が返ったのは、指定したパスにファイルがない場合と、トークンの対象でないリポジトリを読んだ場合で、トークンの対象のリポジトリで指定していないパスは、ファイルの有無にかかわらず `403` でした（[GitHub App Constraints](../external/github/app.md) §4.5）。
+観測では、`404` が返ったのは、指定したパスにファイルがない場合と、トークンの対象でないリポジトリを読んだ場合で、トークンの対象のリポジトリで指定していないパスは、ファイルの有無にかかわらず `403` でした（[GitHub App Constraints](../external/github/app.md) の GH-APP-SINGLE-FILE-PATH-STATE-OBSERVED、GH-APP-SINGLE-FILE-OTHER-PATHS-OBSERVED）。
 トークンの対象であることとパスの一致は照合が確かめているため、残る `404` はファイルがないことを示します。
 照合を通らないトークンでは取得しないため、パスの食い違いや対象の取り違えを、リポジトリポリシーがないことと読み違えません。
 
 ファイルの有無を示さない拒否（`401` とレート制限でない `403`）を内部障害にするのは、照合を通ったトークンで照合したパスを読めないことが、GitHub の振る舞いが観測と異なることを示すためです。
 利用者の要求にもリポジトリの内容にも起因しないため、リポジトリの側が直す認可拒否にせず、再実行で解消する見込みもないため、一時的な障害にもしません（[Domain Model](domain.md) の Failure Kinds）。
-応答の `X-Accepted-GitHub-Permissions` は、Single file で読めた応答でも `contents=read` を示したため（同 §4.5）、分類に使いません。
+応答の `X-Accepted-GitHub-Permissions` は、Single file で読めた応答でも `contents=read` を示したため（同 GH-APP-SINGLE-FILE-READ-OBSERVED）、分類に使いません。
 
 リポジトリ名が `.` か `..` の対象は、要求を送らずに内部障害にします。
 この名前は形式検証を通りますが（[名前の文字種と比較規則](request-response.md#名前の文字種と比較規則)）、パスの区画に置くとドットセグメントとして取り除かれ得て、固定のパスと異なるエンドポイントにポリシー読み取りトークンを送るためです。
@@ -281,9 +281,9 @@ Installation の取得、トークンの発行と失効、リポジトリポリ�
 #### レート制限
 
 リポジトリポリシーを適用するデプロイでは、対象 N 件の要求は、ポリシー読み取りトークンで N 回の取得と 1 回の失効を呼び、Installation のプライマリのレート制限（1 時間に最小 5,000 回）を N + 1 消費します。
-観測では、どちらの応答も `x-ratelimit-resource` が `core` で、取得 1 回ごとに使用数が 1 増えました（[GitHub App Constraints](../external/github/app.md) §4.1）。
+観測では、どちらの応答も `x-ratelimit-resource` が `core` で、取得 1 回ごとに使用数が 1 増えました（[GitHub App Constraints](../external/github/app.md) の GH-APP-RATE-LIMIT-TOKEN-HEADERS-OBSERVED）。
 利用者に返すトークンも、Docker Action のジョブの終了時の失効で 1 消費し、ワークフローがそのトークンで呼ぶ API も同じ制限に数えられます。
-GitHub App JWT による Installation の取得と 2 回の発行がどのレート制限に数えられるかは、資料に記述がありません（同 §4.1）。
+GitHub App JWT による Installation の取得と 2 回の発行がどのレート制限に数えられるかは、資料に記述がありません（同 GH-APP-RATE-LIMIT-APP-JWT）。
 対象の件数の上限の 10 件では、GATES と Docker Action だけで 1 回の要求が 12 を消費し、1 時間に約 400 回の要求で 5,000 回に達し得ます。
 リポジトリポリシーを適用しないデプロイでは、GATES と Docker Action の消費は、成功したときのジョブの終了時の失効か、照合失敗のときの GATES の失効で、1 回の要求につき最大 1 です。
 
@@ -307,7 +307,7 @@ GitHub App JWT による Installation の取得と 2 回の発行がどのレー
 5 秒は、遅延の実測から導いた値ではなく、無限には待てないために置いた初期値です。
 短すぎると一時的な障害が増えて利用者に再実行を促しますが、トークンを誤って返すことはありません。
 発行だけを 10 秒にするのは、短すぎることの代償がほかの呼び出しより大きいためです。
-GitHub 側でトークンを発行した後にタイムアウトすると、トークン文字列を取得できず失効も試みられないまま、有効なトークンが GitHub 側に残ります。
+GitHub 側でトークンを発行した後にタイムアウトすると、トークン文字列を取得できず失効も試みられないまま、有効なトークンが GitHub 側に残ります（[GitHub App Constraints](../external/github/app.md) の GH-APP-REVOKE-TOKEN-REQUIRED、GH-APP-REVOKE-LOST-RESPONSE）。
 対象 500 件の発行応答が数 MB になり得ることも、ほかの呼び出しより長く待つ理由です。
 ポリシー読み取りトークンの発行も、同じ理由で 10 秒にします。
 

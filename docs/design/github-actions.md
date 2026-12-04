@@ -39,7 +39,7 @@ GATES は対象を明示した要求だけを受け付けるためです。
 Docker Action の定義にデプロイ固有の値を持たせないためです。
 接続情報は GATES 運用者が GitHub の Secrets と Variables に用意し（AWS アカウント ID は Secrets、その他は Variables）、ワークフローはそれを参照します。
 ワークフローに値を直接書かないのは、Role 名や関数名を変えたときに、Secrets と Variables の更新だけで済ませ、利用者のワークフロー定義を変えずに済ませるためです（[Acceptance Criteria](../spec/acceptance-criteria.md) AC-OPS-010）。
-Secrets と Variables を置ける単位はオーナーの種別とプランで異なりますが（[GitHub Actions Integration Constraints](../external/github/actions.md)）、`secrets.*` と `vars.*` の参照の書き方は同じため、どの単位でも利用者のワークフロー定義は変わりません。
+Secrets と Variables を置ける単位はオーナーの種別とプランで異なりますが（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-SECRETS-LEVELS、GH-ACTIONS-VARIABLES-LEVELS、GH-ACTIONS-ORG-SECRETS-FREE、GH-ACTIONS-USER-REPOSITORY-LEVELS）、`secrets.*` と `vars.*` の参照の書き方は同じため、どの単位でも利用者のワークフロー定義は変わりません。
 `function-name` に ARN ではなく関数名を渡すのは、関数名は引き受けた IAM Role と同じアカウントの関数として解決され、AWS アカウント ID を含めずに済むためです。
 
 接続情報を利用者が入力しても、発行範囲は広がりません。
@@ -76,7 +76,7 @@ Output と `GITHUB_STATE` は、応答をすべて判定して成功が決まっ
 - `GITHUB_STATE` を先に書くのは、後続ステップに渡したトークンが、ジョブの終了時の失効の対象から漏れないようにするためである
 - どちらへの書き込みの失敗もエラー終了にする。ステップが成功で終わると、後続ステップは空のトークンで動き、失敗の原因を追えないためである
 
-Docker Action の中でマスクしたトークンは、呼び出し元の後続ステップのログでもマスクされるため（[GitHub Actions Integration Constraints](../external/github/actions.md)）、呼び出し元がもう一度マスクする必要はありません。
+Docker Action の中でマスクしたトークンは、呼び出し元の後続ステップのログでもマスクされるため（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-DOCKER-MASK-OBSERVED）、呼び出し元がもう一度マスクする必要はありません。
 ただし、マスクは登録した文字列の全体に一致する箇所に効くため、後続ステップがトークンの一部を切り出してログに出すと、その部分はマスクされません（[GitHub Composite Action Outputs](../research/github/composite-action-outputs.md#mask)）。
 
 ### 2.2 List Syntax
@@ -232,7 +232,7 @@ AWS STS の呼び出しは認証情報が要らないため、認証情報を持
 | AWS 一時認証情報（アクセスキー ID、シークレットアクセスキー、セッショントークン） | AWS STS の応答を受け取った直後 |
 | Installation Access Token | 応答から取り出した直後で、応答のほかの項目を判定する前。post-entrypoint では `STATE_` の環境変数から読んだ直後 |
 
-マスクはジョブごとに効くため、メインで登録したトークンのマスクは、別のコンテナで動く post-entrypoint のログにも効きます（[GitHub Actions Integration Constraints](../external/github/actions.md)）。
+マスクはジョブごとに効くため、メインで登録したトークンのマスクは、別のコンテナで動く post-entrypoint のログにも効きます（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-MASK-SCOPE、GH-ACTIONS-DOCKER-MASK-OBSERVED）。
 post-entrypoint でももう一度マスクするのは、マスクがメインの登録の成否に依存しないようにするためです。
 
 ### 3.5 Revocation
@@ -314,15 +314,15 @@ Docker Action の Go のコードは、Go コーディングルールが既定�
 - ビルドは `go.mod` と `go.sum` を書き換えず、`go.sum` にない依存を取り込まない
 - 実行用のイメージは `scratch` とし、実行ファイルと、GitHub と AWS への HTTPS に要る CA 証明書だけを置く
 - `.dockerignore` は、すべてを除外してから、ビルドに使うファイルだけを許可する
-- Dependabot の `docker` で `FROM` のイメージを、`gomod` で Go の依存を更新する。`docker` が `FROM` の digest も更新するかは、GitHub の資料に明記がない（[GitHub Actions Integration Constraints](../external/github/actions.md)）
+- Dependabot の `docker` で `FROM` のイメージを、`gomod` で Go の依存を更新する。`docker` が `FROM` の digest も更新するかは、GitHub の資料に明記がない（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-DEPENDABOT-DOCKER-DIGEST）
 
 `USER` を置かず、root で動かします。
-root 以外では `GITHUB_OUTPUT` と `GITHUB_STATE` に書けず、ファイルコマンドのファイルの所有者の uid は Runner の環境ごとに決まるため、イメージに固定の uid を置いても書き込める保証がないためです（[GitHub Actions Integration Constraints](../external/github/actions.md)）。
+root 以外では `GITHUB_OUTPUT` と `GITHUB_STATE` に書けず、ファイルコマンドのファイルの所有者の uid は Runner の環境ごとに決まるため、イメージに固定の uid を置いても書き込める保証がないためです（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-DOCKER-NONROOT-OBSERVED、GH-ACTIONS-DOCKER-ROOT-REQUIRED）。
 コンテナに入るのはこのリポジトリでビルドした実行ファイルと CA 証明書だけであり、root で動くことの影響は Security Design が受容するリスクの範囲にとどめます（[Security Design](security.md#5-failure-audit-and-security-risks)）。
 
 ### 4.3 Runner Requirements
 
-Docker Action は、Linux の Runner と Docker を要します（[GitHub Actions Integration Constraints](../external/github/actions.md)）。
+Docker Action は、Linux の Runner と Docker を要します（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-DOCKER-LINUX）。
 Windows と macOS の Runner では Docker Action が動かないため、対象外とします。
 加えて、Runner から次の宛先へ通信できる必要があります。
 

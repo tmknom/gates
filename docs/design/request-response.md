@@ -34,7 +34,7 @@ Lambda Invoke には HTTP の `Authorization` ヘッダーに相当するアプ�
 |---|---|
 | `version` | 必須、整数 `1` |
 | `id_token` | 必須、GATES 用 Audience の JWT。Bearer 資格情報として慎重に扱う |
-| `repositories` | 必須、重複のない 1 件以上 500 件以下の `owner/repo` の配列。上限は GitHub のトークン発行 API が一度に受け付ける件数に合わせる（[GitHub App Constraints](../external/github/app.md)）。GATES が設ける 16 KiB の Payload には最短の要素で 2,000 件以上が入るため、Payload サイズより先にこの上限に達する。リポジトリポリシーを適用するデプロイでは、認可が受け付ける件数を[対象の件数の上限](#対象の件数の上限)でさらに限る |
+| `repositories` | 必須、重複のない 1 件以上 500 件以下の `owner/repo` の配列。上限は GitHub のトークン発行 API が一度に受け付ける件数に合わせる（[GitHub App Constraints](../external/github/app.md) の GH-APP-ISSUANCE-REPOSITORY-MAX）。GATES が設ける 16 KiB の Payload には最短の要素で 2,000 件以上が入るため、Payload サイズより先にこの上限に達する。リポジトリポリシーを適用するデプロイでは、認可が受け付ける件数を[対象の件数の上限](#対象の件数の上限)でさらに限る |
 | `permissions` | 必須、権限名をキー、水準を値とする 1 組以上のオブジェクト。許可される組の条件は [Security Design](security.md#31-authorization-rule) に、入力不正と認可拒否の分け方は [Validation](#22-validation) に定める |
 
 形式検証を通った Invoke Payload から、未検証の GATES 用 OIDC JWT と発行要求を分けて取り出します。
@@ -106,7 +106,7 @@ Runner から接続を張り直して取得した 20 回は、中央値 0.24 秒
 #### 権限名と水準の文字種
 
 `permissions` のキー（権限名）と値（水準）は、1 文字以上 64 文字以下の ASCII 小文字とアンダースコア（`_`）の文字列に限ります。
-この文字種は、GitHub の Permissions の表現（[GitHub App Constraints](../external/github/app.md)）に合わせて GATES が決めた形式の制限で、GitHub が公式に定めた規則ではありません。
+この文字種は、GitHub の Permissions の表現（[GitHub App Constraints](../external/github/app.md) の GH-APP-ISSUANCE-PERMISSIONS、GH-APP-PERMISSIONS-SCHEMA-NAMES）に合わせて GATES が決めた形式の制限で、GitHub が公式に定めた規則ではありません。
 この文字種に合わない文字列は、GitHub の権限名や水準として読み取れない形（[Domain Model](domain.md) の RULE-013）として、入力不正にします。
 
 この規則により、監査記録に入る要求の権限は、改行や制御文字を含まない 64 文字以下の語に限られます。
@@ -128,7 +128,7 @@ Runner から接続を張り直して取得した 20 回は、中央値 0.24 秒
 | オーナー名 | 1 文字以上の ASCII 英数字とハイフン | GATES が決めた形式の制限。GitHub の規則としては確定していない（下記） |
 | リポジトリ名 | 1 文字以上 100 文字以下の ASCII 英数字、ハイフン、アンダースコア、ピリオド | GitHub の新規リポジトリ名の制約に合わせる。`.` と `..` は緩い側に寄せた（下記） |
 
-GitHub 側の名前の文字種と長さ、その根拠と未確認事項は [GitHub Owner and Repository Constraints](../external/github/account.md) を参照します。
+GitHub 側の名前の文字種と長さ、その根拠と未確認事項は [GitHub Owner and Repository Constraints](../external/github/account.md) の GH-ACCOUNT-REPOSITORY-NAME-RULES、GH-ACCOUNT-REPOSITORY-NAME-EXCEPTIONS、GH-ACCOUNT-OWNER-NAME-RULES を参照します。
 
 GitHub の規則として確認できなかった条件は、GitHub が受け付ける名前を拒否しない側に寄せ、形式検証で課しません。
 GATES が GitHub より厳しい規則を持つと、正当な要求が入力不正になり、利用者には原因が分からないためです。
@@ -219,7 +219,7 @@ Lambda Handler は Payload を読む前に相関 ID を確かめます。
 | `signing_unavailable` | 一時的な障害 | KMS 署名が一時的に失敗した。通信の失敗、タイムアウト、呼び出し元の ctx の期限切れと中断、5xx、スロットリングで、再試行で解消し得る |
 | `installation_unavailable` | Installation 利用不可 | 固定した GitHub App と許可オーナーから、発行に使える Installation を得られない。一時的な障害を除く GitHub API の失敗（App JWT が受け付けられない 401、GitHub App が許可オーナーにインストールされていないときの 404 など）、Installation の応答に必要な項目がない、停止状態を読み取れない、Installation が停止している（`suspended_at` が時刻である）、`account.id` が許可オーナーの Owner ID と一致しない。ポリシー読み取りトークンの発行 API の呼び出しの失敗も、利用者に返すトークンの発行と同じく分類する |
 | `github_api_unavailable` | 一時的な障害 | GitHub API の一時的な障害。通信の失敗、タイムアウト、5xx、レート制限による 403 / 429 で、Installation の取得、発行 API の呼び出し（ポリシー読み取りトークンの発行を含む）、リポジトリポリシーの取得を含む。リポジトリポリシーの取得の合計の予算（Lambda Design の [Call Time Budget](lambda.md#44-call-time-budget)）を使い切った場合も含む。再試行で解消し得る |
-| `github_issuance_rejected` | GitHub 発行拒否 | GATES の認可が成立した後、GitHub の発行 API が `422` で要求を拒否した。検証失敗やスパム判定など、原因は応答コードから特定できない（[GitHub App Constraints](../external/github/app.md)）。ポリシー読み取りトークンの発行の `422`（対象が Installation に含まれない、GitHub App の Single file の権限が Installation で承認されていないなど）を含む |
+| `github_issuance_rejected` | GitHub 発行拒否 | GATES の認可が成立した後、GitHub の発行 API が `422` で要求を拒否した。検証失敗やスパム判定など、原因は応答コードから特定できない（[GitHub App Constraints](../external/github/app.md) の GH-APP-ISSUANCE-422-MEANING、GH-APP-ISSUANCE-422-CAUSE）。ポリシー読み取りトークンの発行の `422`（対象が Installation に含まれない、GitHub App の Single file の権限が Installation で承認されていないなど）を含む |
 | `issuance_verification_failed` | 照合失敗 | GitHub API の発行応答が照合を通らない。実効対象のリポジトリ名と Repository ID の対応が保護対象の一覧と食い違う場合を含む。ポリシー読み取りトークンの発行応答が照合を通らない場合（読めるファイルのパスがリポジトリポリシーのパスだけでない場合を含む）と、利用者に返すトークンの実効対象の Repository ID が、同じ完全名でリポジトリポリシーを読んだ対象と一致しない場合も含む。空でないトークン文字列を取得できた場合は失効を試みる |
 | `internal_error` | 内部障害 | Handler の panic、部品が返したエラーがどの失敗の種別にも当たらないか複数の種別に当たる場合、Discovery / JWKS の非一時的な取得・構造異常、JWKS に使用可能な鍵がない場合、KMS が再試行では解消しない失敗を返した場合（鍵の無効化、鍵の状態、権限の不足など）、KMS の応答を署名として解釈できない場合、KMS に要求を送る前の AWS SDK の失敗、照合を通ったポリシー読み取りトークンでのリポジトリポリシーの取得が、ファイルの有無を示さない応答を返した場合と、リポジトリ名が `.` か `..` の対象の取得で要求を送らなかった場合（Lambda Design の [GitHub Client](lambda.md#43-github-client)）を含む |
 
@@ -255,14 +255,14 @@ Installation の応答の形式が想定と異なる場合は `installation_unav
 取得では `404` がリポジトリポリシーのないことを示し、`200` も応答の形でファイルでないことや大きすぎることを示すためです。
 
 この分類は GATES のエラー分類であり、GitHub の HTTP ステータスの定義ではありません。
-Installation の取得に使う API が公開している応答コードは `200` だけで（[GitHub App Constraints](../external/github/app.md)）、分類は `200` 以外の応答をレート制限と一時的な障害を除いて `installation_unavailable` にすることで成り立ち、特定のステータスには依存しません。
+Installation の取得に使う API が公開している応答コードは `200` だけで（[GitHub App Constraints](../external/github/app.md) の GH-APP-INSTALLATION-API-CODES、GH-APP-INSTALLATION-API-ERRORS）、分類は `200` 以外の応答をレート制限と一時的な障害を除いて `installation_unavailable` にすることで成り立ち、特定のステータスには依存しません。
 発行 API の `422` を `authorization_denied` と分けるのは、`422` は検証失敗かスパム判定を指し（同）、権限不足や悪意の有無を確定できないためです。
 
 403 と 429 のうちレート制限によるものは、応答のヘッダーで判定します。
 429 は常にレート制限とします。
 403 は、`x-ratelimit-remaining` が `0` か、`retry-after` のヘッダーがあるときだけレート制限とし、ほかの 403 はレート制限としません。
 本文のメッセージは判定に使いません。
-GitHub はセカンダリのレート制限を本文のメッセージだけで示す場合があり（[GitHub App Constraints](../external/github/app.md)）、文言に頼ると、GitHub が文言を変えたときに分類が変わるためです。
+GitHub はセカンダリのレート制限を本文のメッセージだけで示す場合があり（[GitHub App Constraints](../external/github/app.md) の GH-APP-RATE-LIMIT-SECONDARY-EXCEEDED）、文言に頼ると、GitHub が文言を変えたときに分類が変わるためです。
 この判定は、ヘッダーのないレート制限の 403 を `installation_unavailable` として、レート制限でないのにこれらのヘッダーが付いた 403 を `github_api_unavailable` として伝え得ます。
 どちらの誤りでもトークンは返さず、誤りが変えるのは、利用者に再実行を促すかどうかです。
 

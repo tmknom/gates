@@ -31,6 +31,75 @@ sig FullName { ownerName: one OwnerName, repositoryName: one RepositoryName }
 // `idValue` is the string the `repository_id` Claim holds for the repository.
 sig Repository { owner: one Owner, fullName: one FullName, policy: one PolicyState, idValue: one ClaimValue }
 
+// trace:unformalized GH-ACCOUNT-REPOSITORY-OWNER モデルはオーナーの種別を区別しない
+// trace:unformalized GH-ACCOUNT-REPOSITORY-REPRESENTATION モデルは REST API の応答の形を扱わない
+// trace:unformalized GH-ACCOUNT-FULL-NAME-EXAMPLE 応答の例の値で、モデルが前提とする制約ではない
+// trace:unformalized GH-ACCOUNT-NAME-CASE モデルは名前の原子を大文字小文字を区別せずに比べた名前として与え、比較を表さない
+// trace:unformalized GH-ACCOUNT-REPOSITORY-NAME-RULES モデルは名前を文字列として表さず、文字と長さを扱わない
+// trace:unformalized GH-ACCOUNT-EMU-USERNAME-SHORTCODE モデルは名前を文字列として表さず、Enterprise Managed Users を区別しない
+// trace:unformalized GH-ACCOUNT-EMU-USERNAME-DASH モデルは名前を文字列として表さず、Enterprise Managed Users を区別しない
+// trace:unformalized GH-ACCOUNT-EMU-USERNAME-CHARACTERS モデルは名前を文字列として表さない
+// trace:unformalized GH-ACCOUNT-EMU-REPOSITORY モデルはリポジトリの可視性と Enterprise Managed Users を区別しない
+// trace:unformalized GH-ACCOUNT-EMU-APP-INSTALL モデルは GitHub App のインストールの操作を扱わない
+// trace:unformalized GH-ACCOUNT-EMU-HOSTED-RUNNER モデルは Runner を扱わない
+// trace:unformalized GH-ACCOUNT-REPOSITORY-ID-IMMUTABLE モデルは Repository 原子を一つの Repository ID として与え、ID の変化を表さない
+// trace:unformalized GH-ACCOUNT-RENAME-REDIRECT モデルは Git と Web の参照の転送を扱わない
+// trace:unformalized GH-ACCOUNT-RENAME-REUSE モデルは参照の転送を扱わない
+// trace:unformalized GH-ACCOUNT-GET-REPOSITORY-301 モデルは HTTP の応答を扱わない
+// trace:unformalized GH-ACCOUNT-RENAME-OBSERVED モデルは Repository 原子を一つの Repository ID として与え、改名は fullName の違いとして表す
+// trace:unformalized GH-ACCOUNT-OLD-NAME-OBSERVED モデルは REST API の応答を扱わない
+// trace:unformalized GH-ACCOUNT-RECREATE-OBSERVED モデルは同じ完全名の二つの Repository 原子として作り直しを表し、ID の値の比較を扱わない
+// trace:unformalized GH-ACCOUNT-REPOSITORY-ID-STABLE モデルは Repository 原子を一つの Repository ID として与え、ID の割り当てを表さない
+// trace:unformalized GH-APP-INSTALLATION-ACCOUNTS インストール先の種類と数で、モデルは Installation の作成を表さない
+// trace:unformalized GH-APP-INSTALLATION-OWNER-DISTINCT GitHub App の登録と Installation の区別で、モデルは GitHub App の登録を表さない
+// trace:unformalized GH-APP-INSTALLATION-REPOSITORY-SELECTION インストール時の画面の選択で、モデルは Installation の設定の操作を表さない
+// trace:unformalized GH-APP-INSTALLATION-REPO-ADMIN-ADD Installation の対象を変えられる主体で、モデルは Installation の設定の操作を表さない
+// trace:unformalized GH-APP-INSTALLATION-REPO-ADMIN-RESTRICT Organization の設定による制限で、モデルは Installation の設定の操作を表さない
+// trace:unformalized GH-APP-INSTALLATION-REPOSITORIES-PERMISSION Installation の対象を変えられる主体で、モデルは Installation の設定の操作を表さない
+// trace:unformalized GH-APP-PUBLIC-READ GitHub App の公開リポジトリへのアクセスで、モデルはトークンによる API のアクセスを表さない
+// trace:unformalized GH-APP-PUBLIC-READ-SCOPE 公開リポジトリのアクセスとトークンの対象の区別で、モデルはトークンによる API のアクセスを表さない
+// trace:unformalized GH-APP-TOKEN-SCOPE-OBSERVED 発行したトークンで呼んだ API の応答の記録で、モデルはトークンによる API のアクセスを表さない
+// trace:unformalized GH-APP-INSTALLATION-API Installation の取得 API の定めで、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-INSTALLATION-API-CODES API の応答コードの一覧で、モデルは HTTP の応答コードを表さない
+// trace:unformalized GH-APP-INSTALLATION-RESPONSE-EXAMPLE 応答の例で、発行の制約を定めない
+// trace:unformalized GH-APP-INSTALLATION-ACCOUNT-SCHEMA JSON のスキーマの定めで、モデルは Installation の応答の JSON を表さない
+// trace:unformalized GH-APP-INSTALLATION-GET-OBSERVED Installation の取得の応答の記録で、モデルは応答の JSON と HTTP の応答コードを表さない
+// trace:unformalized GH-APP-INSTALLATION-SUSPEND-OBSERVED 停止した Installation の取得の記録で、モデルは Installation の停止を表さない
+// trace:unformalized GH-APP-INSTALLATION-UNINSTALL-OBSERVED アンインストールした後の取得の記録で、モデルは HTTP の応答コードを表さない
+// trace:unformalized GH-APP-INSTALLATION-REINSTALL-OBSERVED 再インストールの前と後の Installation の関係で、モデルは Installation の作成を表さない
+// trace:unformalized GH-APP-INSTALLATION-REPOSITORY-CHANGE-OBSERVED 設定の変更が反映されるまでの時間の記録で、モデルは時間と設定の変更を表さない
+// trace:unformalized GH-APP-INSTALLATION-PERMISSION-CHANGE-OBSERVED 権限の承認の手順の記録で、モデルは設定の変更を表さない
+// trace:unformalized GH-APP-INSTALLATION-UNIQUE Installation の取得 API からの読み方で、モデルは Installation の作成を表さない
+// trace:unformalized GH-APP-PERMISSIONS-SCHEMA-NAMES 権限名と水準の文字の定めで、モデルは権限名を区別のない atom で表す
+// trace:unformalized GH-APP-PERMISSIONS-CATEGORIES 資料の分類と表示名で、モデルは権限の分類を表さない
+// trace:unformalized GH-APP-PERMISSIONS-CATEGORY-EFFECT 分類ごとに権限が効く条件で、モデルはインストール先の種類とユーザーの認可を表さない
+// trace:unformalized GH-APP-PERMISSIONS-TOKEN-TYPES エンドポイントごとのトークンの種類で、モデルはトークンによる API のアクセスを表さない
+// trace:unformalized GH-APP-USER-ACCESS-TOKEN ユーザーアクセストークンの取得の手順で、GATES はユーザーアクセストークンを扱わない
+// trace:unformalized GH-APP-ACCOUNT-PERMISSIONS-TOKEN 発行できるトークンの権限の分類で、モデルは権限の分類を表さない
+// trace:unformalized GH-APP-PERMISSIONS-INSTALLATION-OBSERVED Installation に現れた権限名の記録で、モデルは権限名を区別のない atom で表す
+// trace:unformalized GH-APP-PERMISSIONS-SCHEMA-OBSERVED 権限名とスキーマの関係の記録で、モデルはスキーマを表さない
+// trace:unformalized GH-APP-PERMISSIONS-LEVELS-OBSERVED 権限名ごとの水準の記録で、モデルは権限名を区別のない atom で表す
+// trace:unformalized GH-APP-PERMISSIONS-MAPPING 設定画面の項目と権限名の対応で、モデルは設定画面を表さない
+// trace:unformalized GH-APP-PERMISSIONS-SCHEMA-MISMATCH-OBSERVED スキーマと実際の権限名の食い違いの記録で、モデルはスキーマを表さない
+// trace:unformalized GH-APP-PERMISSIONS-NO-EXTRA-OBSERVED 発行応答の権限の記録で、モデルは発行結果を照合の入力として任意に置く
+// trace:unformalized GH-APP-PERMISSIONS-UNGRANTED-OBSERVED 拒否の応答コードと本文の記録で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-PERMISSIONS-NON-REPOSITORY-OBSERVED 発行応答の権限の記録で、モデルは発行結果を照合の入力として任意に置く
+// trace:unformalized GH-APP-PERMISSIONS-PENDING-OBSERVED 承認の前と後の応答の記録で、モデルは設定の変更と HTTP の応答を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-PATH GitHub App の登録パラメーターの定めで、モデルは GitHub App の登録を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-SETTING-OBSERVED 設定画面の記録で、モデルは設定画面を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-RESPONSE-OBSERVED 発行応答の JSON のキーの記録で、モデルは発行応答の JSON を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-RESPONSE-PATHS GATES の照合を通った記録で、モデルは発行応答の JSON を表さない
+// trace:unformalized GH-APP-CONTENTS-READ-PERMISSION エンドポイントに要る権限の表で、モデルはトークンによる API のアクセスを表さない
+// trace:unformalized GH-APP-CONTENTS-REF-DEFAULT Contents API の要求パラメーターの既定で、モデルは HTTP の要求を表さない
+// trace:unformalized GH-APP-CONTENTS-DIRECTORY-SYMLINK Contents API の応答の形で、モデルは応答の JSON を表さない
+// trace:unformalized GH-APP-CONTENTS-SIZE Contents API のファイルの大きさごとの応答で、モデルは応答の JSON を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-READ-OBSERVED Contents API の応答の記録で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-OTHER-PATHS-OBSERVED Contents API の応答の記録で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-PATH-STATE-OBSERVED Contents API の応答の記録で、モデルは HTTP の応答を表さない
+// trace:unformalized GH-APP-SINGLE-FILE-PATH-MISMATCH 応答コードの見分け方で、モデルは HTTP の応答コードを表さない
+// trace:unformalized GH-APP-CONTENTS-WRITE-PERMISSION エンドポイントに要る権限の表で、モデルはトークンによる API のアクセスを表さない
+// trace:unformalized GH-APP-CONTENTS-WORKFLOW-SCOPE OAuth アプリと classic の個人アクセストークンのスコープで、GATES はこれらのトークンを扱わない
+
 // The names and string values of the Claims of a signature-verified Claims
 // Set, after JSON and YAML escapes are removed. One atom stands for one string,
 // so two values are equal only when they are the same atom: no pattern, no

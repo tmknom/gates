@@ -131,4 +131,5 @@
        (or (= context "pull_request")
            (= context "environment:testing")
            (str.prefixof "ref:refs/heads/" context))))
+; trace:unformalized GH-OIDC-SUB-EVENTS-OBSERVED 起動イベントと sub の末尾の関係の記録で、モデルは起動イベントの種類を表さない
 ; trace:unformalized GH-OIDC-SUB-FORMAT-PER-REPO Organization の設定と個々のリポジトリの sub の形式の関係で、一つの Claims Set の値の制約ではない

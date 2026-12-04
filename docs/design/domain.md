@@ -168,7 +168,7 @@ GATES は署名検証済みの Claims Set を、監査記録に書き写すこ�
 ### Permission Levels
 
 発行上限と許可 Caller の権限の上限（[Protected Repositories](#protected-repositories)）は、どちらも要求の Permission Entry を、同じ権限名の水準を比べて照合します。
-GitHub App に付与した水準より低い水準の要求は要求どおりに発行されたため、照合も高い水準が低い水準を含むものとします（事実：Requirements FR-AUTHZ-008、GitHub App Constraints §4.4 の観測。GitHub はこの振る舞いを保証していない）。
+GitHub App に付与した水準より低い水準の要求は要求どおりに発行されたため、照合も高い水準が低い水準を含むものとします（事実：Requirements FR-AUTHZ-008、GitHub App Constraints の GH-APP-PERMISSIONS-LEVELS-OBSERVED。GitHub はこの振る舞いを保証していない）。
 
 - **水準の順序**（Level Order）：同じ権限名の中で `read`、`write`、`admin` の順に高い。異なる権限名の水準は比べない
 - **水準の包含**（Level Inclusion）：Permission Entry の集合を上限として、上限が Permission Entry `p:l` を含むのは、`p:l` が許可権限に含まれ、かつ上限が同じ権限名 `p` の、`l` と同じかより高い水準の Permission Entry を含むときである
@@ -279,7 +279,7 @@ GitHub の実体と異なり、GitHub はファイルを保存して返すだけ
 | **照合済みのポリシー読み取りトークン** | Verified Policy Read Token | 値 | ポリシー読み取り許可との照合を通った発行結果。トークンと、ポリシー読み取り許可の各対象（完全名）に対応する実効対象の Repository ID を、対象の順に持つ。実効対象の所有オーナーの Owner ID は照合で許可オーナーと一致しており、持たない。リポジトリポリシーの取得にだけ使い、利用者に返さない | 事実：Security Design §3.4、§3.7。語は候補 |
 
 発行結果は、発行許可による発行とポリシー読み取り許可による発行のどちらにも現れます。
-発行 API が同じだからです（事実：Requirements FR-ISSUANCE-007、GitHub App Constraints §4.2、§4.4）。
+発行 API が同じだからです（事実：Requirements FR-ISSUANCE-007、GitHub App Constraints の GH-APP-ISSUANCE-ENDPOINT、GH-APP-ISSUANCE-RESPONSE-FIELDS）。
 照合を通った値は、元の許可によって別の概念になります。
 照合済みのポリシー読み取りトークンを返却可能な発行結果と一つの概念にしないのは、照合の条件（Permissions が要求か固定か、読めるファイルのパス）と、使い道（利用者に返すか、GATES の中だけで使うか）が異なるためです（推論）。
 
@@ -304,7 +304,7 @@ GATES の処理には複数の **資格情報**（Credential）が現れ、ど�
 | **Installation Access Token** | Installation Access Token | GitHub API | 対象リポジトリの、実効権限が許す操作 | 現れる。発行結果の中心。返却可能な発行結果はこれに有効期限・対象・実効権限を添えたもの |
 | **ポリシー読み取りトークン** | Policy Read Token | GitHub API | 対象リポジトリのリポジトリポリシーの読み取り | 現れる。リポジトリポリシーを適用するデプロイで、発行許可より前に取得する。GATES の外に出さない |
 
-ポリシー読み取りトークンは、GitHub の上では Installation Access Token の一つで、同じ発行 API で取得し（事実：Requirements FR-ISSUANCE-007）、同じ失効 API で失効させます（事実：GitHub App Constraints §4.3。`single_file:read` のトークンを失効させた観測）。
+ポリシー読み取りトークンは、GitHub の上では Installation Access Token の一つで、同じ発行 API で取得し（事実：Requirements FR-ISSUANCE-007）、同じ失効 API で失効させます（事実：GitHub App Constraints の GH-APP-REVOKE、GH-APP-REVOKE-AFTER-401-OBSERVED）。
 それでも別の資格情報として扱うのは、取得してよい時点、権限を決める主体、行き先が異なるためです。
 利用者に返す Installation Access Token は、認可が成立した後にだけ、要求した Permissions で取得し、利用者に返します。
 ポリシー読み取りトークンは、認可がすべて成立する前に、GATES が固定した `single_file:read` で取得し、GATES の中でだけ使います（事実：Requirements FR-ISSUANCE-002、FR-ISSUANCE-007）。
@@ -472,10 +472,10 @@ flowchart LR
 | **認証失敗** | Authentication Failure | GATES 用 OIDC JWT から Caller を確定できない | 利用者がワークフローの設定を直す。OIDC JWT の主体のカスタマイズが原因なら、リポジトリかオーナーの管理者が直す（[Events Outside GATES That Change the Outcome](#events-outside-gates-that-change-the-outcome)）。Issuer の公開鍵のローテーションの直後なら、時間をおいた再実行で解消し得る（同節）。監査記録に未検証の値を Caller として残さない | 事実：Requirements FR-AUTHN-001、Security Design §5 |
 | **認可拒否** | Authorization Denied | Caller と要求は読み取れたが、GATES の認可条件を満たさない。保護対象に当たる対象を含む要求で、Caller が許可 Caller に当たらないか、Permissions が Caller の当たった許可 Caller の権限の上限の和に水準の包含で含まれない場合を含む。リポジトリポリシーを適用するデプロイで、有効なリポジトリポリシーがない対象か、リポジトリポリシーが Caller か Permissions を許していない対象を含む場合と、対象の件数が上限を超える場合も含む | 利用者が要求の対象か権限を直す。保護対象の一覧が GitHub の現在の状態と食い違っている場合（許可 Caller のリポジトリの改名など）は、GATES 運用者が一覧を直す。リポジトリポリシーがない、不正、または Caller か Permissions を許していない場合は、アクセスされる側のリポジトリの管理者がリポジトリポリシーを直す。監査記録には、GATES の認可で拒否したことと、満たさなかった条件が残る | 事実：Security Design §3.1、§3.6、§3.7。対象の件数の上限は Request and Response §2.2 |
 | **Installation 利用不可** | Installation Unavailable | 固定した GitHub App と許可オーナーから、発行に使える Installation を得られない。GitHub が Installation を返さない、応答から Installation を作れない、停止している、インストール先 Owner ID が一致しない、発行の間に Installation か App の状態が変わった場合 | GATES 運用者かオーナーの管理者が、GitHub 側か固定設定を直す。再試行では解消しない | 事実：Request and Response §3.2 |
-| **GitHub 発行拒否** | GitHub Issuance Rejected | GATES の認可が成立したが、GitHub 発行 API が `422` で要求を拒否した。原因は応答コードから確定できない。リポジトリポリシーを適用するデプロイで、ポリシー読み取りトークンの発行 API が `422` で拒否した場合（対象が Installation に含まれない、GitHub App に Single file の権限が付与されていないか承認されていないなど）を含む | 利用者の許可外要求とは断定せず、運用者が GitHub の発行条件・状態・応答を調べる。ポリシー読み取りトークンの拒否なら、GitHub App / オーナーの管理者が Installation の対象か GitHub App の権限を直す。トークン文字列は未取得 | 事実：Request and Response §3.2。ポリシー読み取りトークンは Security Design §3.7、承認の前の `422` は GitHub App Constraints §4.4 の観測 |
+| **GitHub 発行拒否** | GitHub Issuance Rejected | GATES の認可が成立したが、GitHub 発行 API が `422` で要求を拒否した。原因は応答コードから確定できない。リポジトリポリシーを適用するデプロイで、ポリシー読み取りトークンの発行 API が `422` で拒否した場合（対象が Installation に含まれない、GitHub App に Single file の権限が付与されていないか承認されていないなど）を含む | 利用者の許可外要求とは断定せず、運用者が GitHub の発行条件・状態・応答を調べる。ポリシー読み取りトークンの拒否なら、GitHub App / オーナーの管理者が Installation の対象か GitHub App の権限を直す。トークン文字列は未取得 | 事実：Request and Response §3.2。ポリシー読み取りトークンは Security Design §3.7、承認の前の `422` は GitHub App Constraints の GH-APP-PERMISSIONS-PENDING-OBSERVED |
 | **照合失敗** | Verification Failure | GitHub 発行 API の応答を取得したが、発行結果が発行許可かポリシー読み取り許可と一致しないか、実効対象のリポジトリ名と Repository ID の対応が保護対象の一覧と食い違う。ポリシー読み取りトークンの読めるファイルのパスが、リポジトリポリシーのパスだけでない場合と、利用者に返すトークンの実効対象の Repository ID が、リポジトリポリシーを読んだ対象と一致しない場合を含む。発行結果に読み取れなかった項目がある場合を含む | 運用者が設定か GitHub 側の仕様変更を調べる。保護対象の一覧との食い違いなら、GATES 運用者が一覧を GitHub の現在の状態に合わせて直す。ポリシー読み取りトークンのパスの食い違いなら、GitHub App / オーナーの管理者が Single file のパスを直す。リポジトリポリシーを読んだ対象との不一致は、対象が作り直された直後なら再実行で解消し得るが、監視の対象とし、繰り返し起きるなら名前の競合を疑う。トークン文字列を取得できた場合は失効を試みる | 事実：Requirements FR-ISSUANCE-004、FR-AUTHZ-012、Request and Response §3.1、Security Design §3.4。リポジトリポリシーを読んだ対象との不一致が再実行で解消し得るのは推論：再実行すると、作り直した後のリポジトリのリポジトリポリシーを読み直すため |
 | **一時的な障害** | Transient Failure | Issuer の公開鍵の取得、KMS の署名、GitHub API の呼び出し（リポジトリポリシーの取得を含む）のいずれかが一時的に失敗した。通信の失敗、タイムアウト、サーバー側のエラー、レート制限を指す | 利用者の再実行で解消し得る。GATES も Docker Action も要求を自動で送り直さない（[Contexts](#contexts)） | 事実：Request and Response §3.2、Lambda Design §4.4、GitHub Actions Design §3.3。リポジトリポリシーの取得は Security Design §3.7 |
-| **内部障害** | Internal Failure | 想定外の失敗。どの段階にも属さない失敗と、再試行では解消しない外部依存の異常を含む。後者は、GitHub OIDC Provider の応答が想定と異なる場合（公開する Issuer が固定した Issuer と異なる、公開鍵集合に秘密鍵の値が含まれるなど）と、再試行では解消しない理由で KMS から署名を得られない場合（鍵の無効化、権限の不足、署名として解釈できない応答など）と、照合済みのポリシー読み取りトークンでリポジトリポリシーを取得したのに、ファイルの有無を示さない拒否（権限の拒否など）が返る場合である | 運用者が調べる。再試行では解消しない | 事実：Request and Response §3.2。リポジトリポリシーの取得の拒否は推論：照合を通ったトークンで固定のパスを読めないのは、GitHub の振る舞いが観測（GitHub App Constraints §4.5）と異なることを示し、利用者の要求にもリポジトリの内容にも起因しないため。GitHub App の Single file のパスの食い違いは、取得の前に [INV-019 照合済みのポリシー読み取りトークン](#inv-019-照合済みのポリシー読み取りトークン)の照合で照合失敗になるため、この拒否に当たらない（推論：Lambda Design §4.3 から） |
+| **内部障害** | Internal Failure | 想定外の失敗。どの段階にも属さない失敗と、再試行では解消しない外部依存の異常を含む。後者は、GitHub OIDC Provider の応答が想定と異なる場合（公開する Issuer が固定した Issuer と異なる、公開鍵集合に秘密鍵の値が含まれるなど）と、再試行では解消しない理由で KMS から署名を得られない場合（鍵の無効化、権限の不足、署名として解釈できない応答など）と、照合済みのポリシー読み取りトークンでリポジトリポリシーを取得したのに、ファイルの有無を示さない拒否（権限の拒否など）が返る場合である | 運用者が調べる。再試行では解消しない | 事実：Request and Response §3.2。リポジトリポリシーの取得の拒否は推論：照合を通ったトークンで固定のパスを読めないのは、GitHub の振る舞いが観測（GitHub App Constraints の GH-APP-SINGLE-FILE-READ-OBSERVED）と異なることを示し、利用者の要求にもリポジトリの内容にも起因しないため。GitHub App の Single file のパスの食い違いは、取得の前に [INV-019 照合済みのポリシー読み取りトークン](#inv-019-照合済みのポリシー読み取りトークン)の照合で照合失敗になるため、この拒否に当たらない（推論：Lambda Design §4.3 から） |
 
 Installation 利用不可を認可拒否と分けるのは、利用者の要求に起因しない失敗だからです。
 認可拒否に含めると、監査記録では利用者の要求が許可外だったように見えます。
@@ -597,18 +597,18 @@ stateDiagram-v2
 | 出来事 | 影響 | 根拠 |
 |---|---|---|
 | オーナーの名前変更 | IAM Role の引き受けとオーナー名の照合が失敗し、設定を更新するまで発行が止まる | 事実：AWS Infrastructure Design §3.1 |
-| リポジトリの名前変更 | 旧名で要求すると、GitHub が `422` で拒否し、GitHub 発行拒否になる。GitHub が新しい名前のリポジトリに読み替えて発行した場合も、実効対象の完全名が一致せず返却しない。同一の許可オーナー・Installation の対象に残り、ほかの条件も成立するなら、新しい完全名で要求できる。保護対象と許可 Caller のリポジトリの改名は、それぞれの行に示す | 事実：GitHub App Constraints §4.2 の観測（旧名への `422`。GitHub は保証していない）。読み替えた場合は推論：Security Design §3.4 の照合条件から |
-| 保護対象の名前変更 | 新しい名前で要求すると、発行前は保護対象に当たらずに通り、GitHub 側でトークンが発行される。実効対象の Repository ID が保護対象の ID と一致し、リポジトリ名が一致しないため、照合失敗になり、失効を試みる。旧名で要求すると、発行前は保護対象として判定され、認可拒否か、認可が成立しても GitHub が `422` で拒否して GitHub 発行拒否になる。どちらも、運用者が一覧の名前を直すまで続く | 推論：INV-012 と RULE-015 から。旧名への `422` は事実：GitHub App Constraints §4.2 の観測（GitHub は保証していない） |
-| 保護対象の削除と、同じ名前での作り直し | 作り直したリポジトリは別の Repository ID を持つ。その名前で要求すると、発行前は保護対象として判定され、Caller が許可 Caller に当たらなければ認可拒否、当たれば発行の後に、リポジトリ名が一致して Repository ID が一致しないため照合失敗になる。作り直したリポジトリに、前の保護対象の保護も許可も引き継がない | 推論：INV-012 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints §3 の観測 |
+| リポジトリの名前変更 | 旧名で要求すると、GitHub が `422` で拒否し、GitHub 発行拒否になる。GitHub が新しい名前のリポジトリに読み替えて発行した場合も、実効対象の完全名が一致せず返却しない。同一の許可オーナー・Installation の対象に残り、ほかの条件も成立するなら、新しい完全名で要求できる。保護対象と許可 Caller のリポジトリの改名は、それぞれの行に示す | 事実：GitHub App Constraints の GH-APP-ISSUANCE-RENAMED-OBSERVED（旧名への `422`。GitHub は保証していない）。読み替えた場合は推論：Security Design §3.4 の照合条件から |
+| 保護対象の名前変更 | 新しい名前で要求すると、発行前は保護対象に当たらずに通り、GitHub 側でトークンが発行される。実効対象の Repository ID が保護対象の ID と一致し、リポジトリ名が一致しないため、照合失敗になり、失効を試みる。旧名で要求すると、発行前は保護対象として判定され、認可拒否か、認可が成立しても GitHub が `422` で拒否して GitHub 発行拒否になる。どちらも、運用者が一覧の名前を直すまで続く | 推論：INV-012 と RULE-015 から。旧名への `422` は事実：GitHub App Constraints の GH-APP-ISSUANCE-RENAMED-OBSERVED（GitHub は保証していない） |
+| 保護対象の削除と、同じ名前での作り直し | 作り直したリポジトリは別の Repository ID を持つ。その名前で要求すると、発行前は保護対象として判定され、Caller が許可 Caller に当たらなければ認可拒否、当たれば発行の後に、リポジトリ名が一致して Repository ID が一致しないため照合失敗になる。作り直したリポジトリに、前の保護対象の保護も許可も引き継がない | 推論：INV-012 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints の GH-ACCOUNT-RECREATE-OBSERVED |
 | 許可 Caller のリポジトリの名前変更、許可オーナーの名前変更 | JWT の `repository` が新しい完全名になり、`repository_id` は一致し、`repository` が許可 Caller の条件と一致しないため、許可 Caller に当たらず認可拒否になる。運用者が一覧の `repository` を直すまで、そのリポジトリのワークフローは保護対象を要求できない | 推論：RULE-017 と RULE-015 から。改名で ID が変わらないことは事実：GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-ID-RENAME。改名の後の JWT の `repository` が新しい名前を示すことは同 GH-OIDC-REPOSITORY-NAME-OBSERVED の観測（GitHub は保証していない） |
-| 許可 Caller のリポジトリの削除と、同じ名前での作り直し | `repository` は一致し、`repository_id` が一致しないため、許可 Caller に当たらず認可拒否になる。作り直したリポジトリに許可を引き継がない | 推論：RULE-017 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints §3 の観測 |
+| 許可 Caller のリポジトリの削除と、同じ名前での作り直し | `repository` は一致し、`repository_id` が一致しないため、許可 Caller に当たらず認可拒否になる。作り直したリポジトリに許可を引き継がない | 推論：RULE-017 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints の GH-ACCOUNT-RECREATE-OBSERVED |
 | リポジトリポリシーの変更（リポジトリポリシーを適用するデプロイ） | [Operations](#operations) の「リポジトリポリシーを変える」のとおり | 事実：Security Design §3.7 |
 | リポジトリポリシーの削除、不正な内容への変更 | リポジトリポリシーを適用するデプロイでは、その対象を含む要求は、どの Caller からも認可拒否になる | 推論：RULE-016 から |
-| 対象のリポジトリの既定ブランチの変更（リポジトリポリシーを適用するデプロイ） | 新しい既定ブランチのリポジトリポリシーで認可する。新しい既定ブランチにリポジトリポリシーがなければ認可拒否になる | 推論：RULE-016 から。既定ブランチを読むことは事実：GitHub App Constraints §4.5 |
+| 対象のリポジトリの既定ブランチの変更（リポジトリポリシーを適用するデプロイ） | 新しい既定ブランチのリポジトリポリシーで認可する。新しい既定ブランチにリポジトリポリシーがなければ認可拒否になる | 推論：RULE-016 から。既定ブランチを読むことは事実：GitHub App Constraints の GH-APP-CONTENTS-REF-DEFAULT |
 | 対象のリポジトリの名前変更（リポジトリポリシーを適用するデプロイ） | 新しい名前で要求すれば、そのリポジトリのリポジトリポリシーで認可する。リポジトリポリシーは対象の名前を含まないため、直す必要はない | 推論：RULE-016 から |
 | 対象のリポジトリの削除と、同じ名前での作り直し（リポジトリポリシーを適用するデプロイ） | 作り直したリポジトリのリポジトリポリシーで認可する。前のリポジトリのリポジトリポリシーは引き継がない。発行処理がリポジトリポリシーを読んだ後に作り直されると、利用者に返すトークンの実効対象の Repository ID が読んだ対象と一致せず、照合失敗になる | 推論：INV-012 と RULE-016 から |
 | 許可 Caller のリポジトリの名前変更、削除と作り直し、許可オーナーの名前変更（リポジトリポリシーの許可 Caller） | 保護対象の一覧の許可 Caller と同じく、許可 Caller に当たらず認可拒否になる。各対象のリポジトリポリシーを直すまで続く | 推論：RULE-017 と RULE-016 から |
-| GitHub App の Single file の権限とパスの変更 | Single file の権限を外すか承認を取り消すと、ポリシー読み取りトークンの発行が拒否され、GitHub 発行拒否になる（承認の前の観測では `422`）。パスをリポジトリポリシーのパスと異なるものにすると、ポリシー読み取りトークンの照合でパスが一致せず照合失敗になる。`Read and write` にすると、ポリシー読み取りトークンの発行結果の実効権限は変わらないが、GitHub App に書き込みの権限が加わり、署名能力の悪用でリポジトリポリシーを書き換えられ得る | 推論：INV-019 から。承認の前の `422` は事実：GitHub App Constraints §4.4 の観測。書き込めるかは未確認：GitHub App Constraints §4.5 |
+| GitHub App の Single file の権限とパスの変更 | Single file の権限を外すか承認を取り消すと、ポリシー読み取りトークンの発行が拒否され、GitHub 発行拒否になる（承認の前の観測では `422`）。パスをリポジトリポリシーのパスと異なるものにすると、ポリシー読み取りトークンの照合でパスが一致せず照合失敗になる。`Read and write` にすると、ポリシー読み取りトークンの発行結果の実効権限は変わらないが、GitHub App に書き込みの権限が加わり、署名能力の悪用でリポジトリポリシーを書き換えられ得る | 推論：INV-019 から。承認の前の `422` は事実：GitHub App Constraints の GH-APP-PERMISSIONS-PENDING-OBSERVED。書き込めるかは未確認：GitHub App Constraints の GH-APP-SINGLE-FILE-WRITE |
 | リポジトリの移管 | 所有オーナーと Installation の対象範囲が変わり得る。異なるオーナーへの移管後は、名前を変えて要求するだけでは [RULE-010 認可条件](#rule-010-認可条件)を満たさない | 推論：Requirements FR-AUTHZ-001・FR-AUTHZ-005 から |
 | Installation の対象の追加・削除 | 操作できる範囲の上限が変わる。Organization では、制限していなければリポジトリ管理者も追加できる | 事実：Security Design §3.2 |
 | GitHub App の権限の変更 | 広げても、許可権限に含まれないか、発行上限に水準の包含で含まれない権限を含む要求は、認可拒否のまま変わらない。保護対象への要求では、許可 Caller の権限の上限に水準の包含で含まれない権限も同じ。狭めると、付与されなくなった権限を含む要求は GitHub 発行拒否か照合失敗になる | 事実：Security Design §3.3、Requirements FR-AUTHZ-007 |
@@ -650,7 +650,7 @@ stateDiagram-v2
 
 **内容**：完全名とリポジトリ名の比較と重複判定は、ASCII の範囲で大文字小文字を区別しない。要求の重複判定、オーナー名の照合、実効対象の完全名の照合（ポリシー読み取りトークンの実効対象と、利用者に返すトークンの実効対象の完全名の対応づけを含む）、保護対象のリポジトリ名と要求のリポジトリ名の照合、保護対象のリポジトリ名の重複判定で共通。許可 Caller の Claim の条件の照合と重複判定には適用せず、[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)の完全一致で比べる
 
-**根拠**：事実：Request and Response §2.2。リポジトリ名への適用は推論：GitHub の REST API がパスのリポジトリ名の大文字小文字を区別しないため（GitHub Owner and Repository Constraints §1）
+**根拠**：事実：Request and Response §2.2。リポジトリ名への適用は推論：GitHub の REST API がパスのリポジトリ名の大文字小文字を区別しないため（GitHub Owner and Repository Constraints の GH-ACCOUNT-NAME-CASE）
 
 ### Rules
 
@@ -876,7 +876,7 @@ GitHub が発行した後に不整合を検出して失効に失敗した場合�
 
 **常に成り立つこと**：トークンが空でなく、有効期限が将来である。実効対象の完全名の集合がポリシー読み取り許可の対象と一致し、件数が同じで、余分・欠落・重複がない。各実効対象の Repository ID が [RULE-002 ID の形式](#rule-002-id-の形式)を満たして互いに異なり、所有オーナーの Owner ID が許可オーナーの Owner ID と一致する。実効権限が、`single_file:read` に付随権限を加えた範囲内で、`single_file:read` を含む。読めるファイルのパスが、リポジトリポリシーのパスだけである。対象の選び方が、選択したリポジトリに限られている。各実効対象と各保護対象について、名前の一致と Repository ID の一致が、両方成り立つか、両方成り立たない
 
-**根拠**：事実：Requirements FR-ISSUANCE-004、FR-ISSUANCE-007、Security Design §3.4。保護対象の条件を課す理由は推論：リポジトリポリシーを読む対象と利用者に返すトークンの対象を同じ条件で確かめ、保護対象の一覧との食い違いを、利用者に返すトークンを取得する前に検出するため。パスの値は、`README.md` をパスにした記録でだけ観測しており（GitHub App Constraints §4.4、§4.5）、読み取れない場合はこの条件を満たさない
+**根拠**：事実：Requirements FR-ISSUANCE-004、FR-ISSUANCE-007、Security Design §3.4。保護対象の条件を課す理由は推論：リポジトリポリシーを読む対象と利用者に返すトークンの対象を同じ条件で確かめ、保護対象の一覧との食い違いを、利用者に返すトークンを取得する前に検出するため。パスの値は、`README.md` をパスにした記録でだけ観測しており（GitHub App Constraints の GH-APP-SINGLE-FILE-RESPONSE-OBSERVED、GH-APP-SINGLE-FILE-RESPONSE-PATHS-FORMAT）、読み取れない場合はこの条件を満たさない
 
 #### INV-020 ポリシー読み取り許可
 
@@ -996,7 +996,7 @@ Lambda の Invoke API が JSON として読めずに拒否した Payload も、�
 
 公式文書で確認できない GitHub の振る舞いのうち、GATES のルールに影響するものを、扱いごとに以下に分けます。
 どれも、GitHub は保証していません。
-確定できていない事項は、[GitHub Actions OIDC Constraints](../external/github/oidc.md) では Evidence が Unconfirmed の条項に、[GitHub Owner and Repository Constraints](../external/github/account.md)、[GitHub App Constraints](../external/github/app.md)、[GitHub Actions Integration Constraints](../external/github/actions.md) では Outstanding Verification にあります。
+確定できていない事項は、[GitHub Actions OIDC Constraints](../external/github/oidc.md)、[GitHub Owner and Repository Constraints](../external/github/account.md)、[GitHub App Constraints](../external/github/app.md)、[GitHub Actions Integration Constraints](../external/github/actions.md) の、Evidence が Unconfirmed の条項にあります。
 
 GitHub がどう振る舞っても、範囲外の対象や権限にトークンを返さないことは変わらないため、次の振る舞いは裏取りを前提にしません。
 
@@ -1014,7 +1014,7 @@ GitHub がどう振る舞っても、範囲外の対象や権限にトークン�
 
 - Repository ID が、ほかのリポジトリに再び割り当てられないかどうか。再び割り当てられ、そのリポジトリが許可 Caller の `repository` と同じ完全名を持つと、許可 Caller として扱われる。名前が異なれば、保護対象でも許可 Caller でも拒否に倒れる（[INV-012 返却可能な発行結果](#inv-012-返却可能な発行結果)、[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)、[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)）
 
-リポジトリポリシーの取得は、Single file の権限についての観測に依存します（GitHub App Constraints §4.5、§5）。
+リポジトリポリシーの取得は、Single file の権限についての観測に依存します（GitHub App Constraints の「Single File and Contents」の節）。
 次の振る舞いは、リポジトリポリシーを適用するデプロイのルールに影響します。
 
 - `single_file:read` のトークンで、指定したパスのほかを読めないかどうか。読めても、ポリシー読み取りトークンは GATES の外に出ないため、利用者に返すトークンの範囲は変わらない。広がるのは、Lambda の侵害か失効の失敗でポリシー読み取りトークンが悪用されたときに読める範囲である（Security Design §3.7）
