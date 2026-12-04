@@ -39,6 +39,14 @@ Claim ごとでない規則の ID は、規則の内容を表す名前です（G
 要求やドメインの規則が変わったときに、見直す規則を ID から探せるようにするためです。
 同じ主題を扱うだけの要求は挙げず、前提となる要求も規則もない規則（判定に使わない Claim の多くなど）には、この表を置きません。
 
+各規則は、JWT を受理するための条件の一つです。
+規則の本文の「受理する」「許容する」は、その規則では拒否しないことを表します。
+JWT を受理するのは、すべての規則を満たしたときに限ります。
+
+OIDC JWT Claims と OIDC JWT Signature の末尾の Verification Cases は、規則ごとの受理例と拒否例（記録の規則では、記録する例と記録しない例）の索引で、テストの一覧ではありません。
+期待結果は、行の対象の規則による判定で、ほかの規則は満たすものとします。
+期待結果は規則の本文から導き、モデルやテストの判定から写しません。写すと、規則の読み違いを正解として固定するためです。
+
 ## Relations to External Clauses
 
 ### 関係の表
@@ -48,8 +56,8 @@ Relation の値は次の 5 つです。
 Satisfies と Narrows は標準仕様の条項に、Accepts と Possibly Rejects は GitHub の条項に使います。
 
 - **Satisfies**：規則に従って受理と拒否を決めれば、標準仕様の条項に従ったことになる。Actor が Recipient のように受信の側の条項なら、規則が受理する JWT は条項の下で受理してよい JWT に限られ、Actor が Issuer のように発行の側の条項や、Level が Definition の条項なら、規則が受理する JWT は条項を満たす。Level が MAY の条項が許す選択を規則が使うとき（`nbf` の判定の猶予を設けるなど）も、選択が条項の許す範囲にあることを表して Satisfies に挙げる。選択を使わないときは Narrows に挙げる
-- **Narrows**：標準仕様の条項が許す入力の一部を、規則が拒否する。Level が MAY や OPTIONAL の条項が許す選択（Claim を省くことなど）や、Level が Definition の条項が表す値の形の一部を拒否する場合も含む。互換性に影響するため、狭める理由を Note に書く。Narrows は条項に従うことを表さないため、強い規範と推奨の規範（[GATES の役割に当たる Actor](#gates-の役割に当たる-actor)）の条項を狭める規則は、Satisfies の行にも挙げる
-- **Accepts**：GitHub の条項が表す発行を、規則が受理する。Evidence が Published と Observed の条項だけを根拠にした Accepts の行は、取得・観測した時点と条件での受理で、GitHub が保証した受理ではない
+- **Narrows**：標準仕様の条項が許す入力の一部を、規則が拒否する。Level が MAY や OPTIONAL の条項が許す選択（Claim を省くことなど）や、Level が Definition の条項が表す値の形の一部を拒否する場合も含む。互換性に影響するため、狭める理由を Note に書く。理由には、防ぐ危険、従う要求、採る ID Token の要件（[ID Token の要件との関係](#id-token-の要件との関係)）のように、狭めて得るものを書き、受理する範囲を示すことや、別の規則の判定に使うことだけを理由にしない。Narrows は条項に従うことを表さないため、強い規範と推奨の規範（[GATES の役割に当たる Actor](#gates-の役割に当たる-actor)）の条項を狭める規則は、Satisfies の行にも挙げる
+- **Accepts**：GitHub の条項が表す発行を、規則が受理する。その規則だけの受理を表し、ほかの規則を含めて JWT を受理することや、GitHub が今後も同じ発行をすることは表さない。Evidence が Published と Observed の条項だけを根拠にした Accepts の行は、取得・観測した時点と条件での受理で、GitHub が保証した受理ではない
 - **Possibly Rejects**：GitHub の条項（多くは Evidence が Unconfirmed の条項）が許す発行の一部を、規則が拒否する。Evidence が Unconfirmed の条項では、GitHub がその発行を実際に行うかは確定していないため、拒否は起こり得るものにとどまる。GATES が受け入れた既知の非互換を表し、拒否し得る発行と、それを受け入れた理由を Note に書く
 - **None**：関係する条項がない
 
@@ -74,7 +82,7 @@ GATES の役割に当たる強い規範と推奨の規範の条項は、すべ�
 標準仕様の条項の Actor のうち、GATES が当たるものは次のとおりです。
 
 - **Recipient**：JWT を受け取って処理する主体。GATES は GATES 用 OIDC JWT の Recipient である
-- **Relying Party**：OpenID Provider の設定と鍵を使って検証する主体。GATES は GitHub Actions OIDC Provider の Discovery と JWKS を使う主体として当たる。ID Token を受け取る主体としては当たらない（[ID Token として扱わないこと](#id-token-として扱わないこと)）
+- **Relying Party**：OpenID Provider の設定と鍵を使って検証する主体。GATES は GitHub Actions OIDC Provider の Discovery と JWKS を使う主体として当たる。GATES 用 OIDC JWT は ID Token の要件を満たさないため、ID Token を受け取る主体としては当たらない（[ID Token の要件との関係](#id-token-の要件との関係)）
 - **Application**：JWT を使うアプリケーション。GATES の Lambda が当たる
 - **Implementation**：JWS、JWT、JWK、JWK Set を処理する実装。GATES のコードと、GATES が使うライブラリを合わせたものが当たる
 - **Implementer**：標準仕様が許す選択（時刻の判定の猶予など）を決める実装者。GATES の設計が当たる
@@ -91,16 +99,22 @@ Actor がこの一覧にある条項のうち、Level が MUST、MUST NOT、REQU
 推奨の規範には理由があれば従わなくてよいため、従わないという判断を、適用しないことと区別して記録します。
 MAY と OPTIONAL の条項は、GATES が自由に選べる選択を表すため、関係を書くことを妨げませんが、網羅を求めません。
 
-### ID Token として扱わないこと
+### ID Token の要件との関係
+
+GitHub の公式資料は、GATES 用 OIDC JWT のような JWT を「OIDC token」と呼んでいます（GH-OIDC-ISS の Quote など）。
+GitHub の Discovery は `response_types_supported` に `id_token` を、`id_token_signing_alg_values_supported` に `RS256` を挙げており（GH-OIDC-DISCOVERY-MEMBERS）、GitHub が ID Token を念頭に置いてこの JWT を設計したようにも見えます。
+ただし、参照した公式資料は、この JWT が ID Token であるとは書いていません。
 
 OpenID Connect Core の ID Token は、Client が送った認証要求に応えて、OpenID Provider が End-User の認証の結果を Client に伝えるトークンです（[OIDC Core §1.3](https://openid.net/specs/openid-connect-core-1_0.html#Overview)、[§2](https://openid.net/specs/openid-connect-core-1_0.html#IDToken)）。
-GATES 用 OIDC JWT は、GitHub Actions のジョブが実行環境から要求して受け取る JWT で（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-OIDC-REQUEST-VARIABLES）、GATES は認証要求を送らず、GitHub に登録した Client でもありません。
+GATES 用 OIDC JWT は、厳密にはこの要件を満たしません。
+GitHub Actions のジョブが実行環境から要求して受け取る JWT で（[GitHub Actions Integration Constraints](../external/github/actions.md) の GH-ACTIONS-OIDC-REQUEST-VARIABLES）、GATES は認証要求を送らず、GitHub に登録した Client でもありません。
 Audience も `client_id` ではなく、ジョブが指定する値です（GH-OIDC-AUD-CUSTOM）。
 GitHub の Discovery は、認証要求を受ける `authorization_endpoint` と `token_endpoint` を持ちません（GH-OIDC-DISCOVERY-MEMBERS）。
-同じ Discovery は `response_types_supported` に `id_token` を、`id_token_signing_alg_values_supported` に `RS256` を挙げますが、Metadata の名前は GATES の扱いを決めません。GATES が受け取る JWT が、認証要求への応答として発行されたものではないためです。
 
-そのため GATES は、GATES 用 OIDC JWT を ID Token として扱いません。
-Condition が ID Token や認証のフローに限る OpenID Connect の条項は、Standard Clauses Not Applied の表に挙げます。
+満たせないのは、認証要求と `client_id` を前提とする要件です。
+それ以外の ID Token の要件は、GATES 用 OIDC JWT に当てはめられる限り、GATES の規則として採ります（`iat` の存在、`sub` の長さの上限など）。
+OpenID Connect の設計判断に従うことで、GATES が独自に決める事柄を減らすためです。
+Condition が ID Token や認証のフローに限る OpenID Connect の条項は、Condition が成り立たないため、Standard Clauses Not Applied の表に挙げます。
 Condition が ID Token に限る条項の内容を GATES が採るとき（`sub` の長さの上限）は、その条項を Satisfies に挙げず、RFC 7519 の条項を狭める Narrows の行の Note に書きます。
 Condition を持たない OpenID Connect の条項（文字列の比較など）は、ほかの標準仕様の条項と同じく関係の表に挙げます。
 
