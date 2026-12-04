@@ -72,6 +72,7 @@ func check(fsys fs.FS) ([]finding, error) {
 		l.unrelatedChecks(),
 		l.uncoveredStrongNorms(),
 		l.formalizationFindings(),
+		l.unexampledFormalizations(),
 	)
 	slices.SortFunc(findings, func(a, b finding) int {
 		return cmp.Or(cmp.Compare(a.path, b.path), cmp.Compare(a.line, b.line), cmp.Compare(a.message, b.message))

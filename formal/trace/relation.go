@@ -56,7 +56,7 @@ func (l *links) relationTableFindings() []finding {
 // model holds decoded values and not the bytes of the JWT, a Go test may be
 // the check instead.
 func (l *links) uncheckedRelations() []finding {
-	unformalizedIDs := l.unformalizedIDs()
+	unformalizedIDs := l.idsInModels(unformalized)
 	var findings []finding
 	report := func(r relation, on string) {
 		findings = append(findings, finding{
@@ -95,19 +95,6 @@ func (l *links) checkedBy(r relation, accept func(annotation) bool) bool {
 	return slices.ContainsFunc(l.annotations, func(a annotation) bool {
 		return a.kind == checks && accept(a) && a.lists(r.definition, r.clause)
 	})
-}
-
-// unformalizedIDs returns the IDs that a model marks with trace:unformalized.
-func (l *links) unformalizedIDs() map[string]bool {
-	ids := make(map[string]bool)
-	for _, a := range l.annotations {
-		if a.kind == unformalized && a.inModel() {
-			for _, id := range a.ids {
-				ids[id] = true
-			}
-		}
-	}
-	return ids
 }
 
 // unrelatedChecks reports a trace:checks that lists a GOJ and a clause that no

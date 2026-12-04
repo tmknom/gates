@@ -30,7 +30,7 @@
 | `checks/consistency/` | 一貫性の検査 |
 | `checks/safety/` | 安全性の検査 |
 | `checks/compat/` | 互換性の検査 |
-| `checks/examples/` | Verification Cases の例、公式の JWT の例、実測した JWT 6 件 |
+| `checks/examples/` | 標準の条項の例（`standards-` で始まるファイル）、Verification Cases の例、公式の JWT の例、実測した JWT 6 件 |
 | `checks/properties/` | GATES の層の中で成り立つ性質（受信者の一意性、受理される時刻の連続性など） |
 | `checks/candidates/` | 現行の受理条件と候補の比較 |
 | `checks/mutations/` | 検査が、誤らせた述語の誤りを検出できること |
@@ -43,7 +43,7 @@ SMT-LIB にはファイルを読み込む仕組みがないため、`verify.sh` 
 ## 層の書き方
 
 述語と検査は、[Traceability Policy](../../docs/contributing/traceability.md) の注釈で文書の ID を参照します。
-形式化した述語の直前の行に `trace:formalizes`、検査の 2 行目に `trace:checks`、形式化しない条項と GOJ には、形式化するとしたら置く層のファイルに `trace:unformalized` と理由を書きます。
+形式化した述語の直前の行に `trace:formalizes`、検査の 2 行目に `trace:checks` か `trace:examples`、形式化しない条項と GOJ には、形式化するとしたら置く層のファイルに `trace:unformalized` と理由を書きます。
 JSON のバイト列、UTF-8、直列化のように、デコード後の値を扱うモデルが表せない条項は、`trace:unformalized` にします。
 
 - **標準の層**：MAY と OPTIONAL の条項は許す選択の述語にし、標準が値を決めない猶予やアルゴリズムの集合は引数にする。条項の Condition は Bool の引数にする。GATES の値は検査の側で与える
@@ -53,7 +53,7 @@ JSON のバイト列、UTF-8、直列化のように、デコード後の値を�
 
 ## 検査の種類
 
-各検査のファイルは、1 行目に期待する判定（`; expect: sat` か `; expect: unsat`）を、2 行目に `trace:checks` を、続くコメントに確かめる内容を書いています。
+各検査のファイルは、1 行目に期待する判定（`; expect: sat` か `; expect: unsat`）を、2 行目に `trace:checks` か `trace:examples` を、続くコメントに確かめる内容を書いています。
 1 つのファイルに `check-sat` が複数あるときは、1 行目に判定を空白で区切って同じ順に並べ、各 `check-sat` を `push` と `pop` で囲みます。
 
 - **一貫性（`consistency/`）**：各層の条項が矛盾せず、満たす例が存在する。期待は SAT。書き起こした条項が互いに矛盾すれば、どれかの読み違いを疑える。GATES の層の例は、全称の検査が空虚に成り立っていないことも示す
@@ -63,6 +63,7 @@ JSON のバイト列、UTF-8、直列化のように、デコード後の値を�
     - **依存の検査**：1 段目の G だけでは GOJ が受理しない発行が残ることを示す。期待は SAT で、`trace:checks` には GOJ だけを挙げる。GATES の受理が 2 段目の条項に依存していることを表す
     - **Possibly Rejects の検査**：Possibly Rejects の行ごとに、1 段目の G が許し、GOJ が拒否する発行があることを確かめる。期待は SAT。Possibly Rejects の行と一対一に対応する
 - **例（`examples/`）**：Verification Cases の例を GATES の層に、公式の JWT の例を GitHub の層の例の条項として、実測した JWT を 3 つの層すべてに代入する。実測値が標準の層を満たさなければ、読み違いか GitHub の仕様違反を示す
+    - **標準の条項の例**：`standards-` で始まるファイルで、標準の層の述語に具体的な値を代入し、条項の Quote と本文から導いた判定と比べる。`trace:checks` の代わりに `trace:examples` に条項の ID を挙げる。例の置き方と期待する判定の導き方は Traceability Policy の Formal Models に定める
 - **性質（`properties/`）**：GATES の層の中で、定義と独立に立てられる性質。期待は UNSAT
 - **候補（`candidates/`）**：現行の受理条件と候補の差分
 - **変異（`mutations/`）**：`model/proposals.smt2` の誤らせた述語のもとで、検査の判定が変わることを示す。GATES の層の変異では、全称の検査に反例が見つかる（SAT）。標準の層と GitHub の層の変異では、一貫性の検査の例か、互換性の検査の反例がなくなる（UNSAT）
@@ -84,6 +85,7 @@ JSON のバイト列、UTF-8、直列化のように、デコード後の値を�
 - JOSE Header と Claims Set を `(Array String Member)` として扱い、型、値、欠落を一元化する。`now` と期待する Audience は外部から与え、全称の性質ではどちらも任意の値とする
 - 受理述語が読む Claim の名前（`consulted-name`）は、10 個の Claim（必須の 9 個と、任意で検証する `nbf`）と 45 個の別名である。Header Parameter の名前（`header-consulted-name`）は、`alg`、`kid`、`cty`、`crit`、`b64`、`jwk`、`x5c`、`nonce` の 8 個である
 - JSON のバイト列、UTF-8、エスケープ後の重複した名前、JWS Compact Serialization、署名、Discovery、JWK と JWK Set は対象外である。モデルは、妥当で重複のない JSON をデコードした後の値を表す。`jwk` が JWK として、`x5c` が X.509 証明書の配列として読めるかは、オブジェクトであること、空でない文字列の配列であることで近似する
+- `typ` と `cty` のメディアタイプは、大文字と小文字を区別して比べる。メディアタイプの大文字と小文字を区別しない規定（RFC7515-TYP-CASE、RFC7515-CTY-CASE）は形式化していないため、`Application/example` のように大文字と小文字だけが異なる値について、`application/` の接頭辞の省略と補完の述語は原文と逆の判定を返す。大文字と小文字を区別しない比較を述語に加えると、JOSE Header の一貫性の検査を Z3 が判定できず `unknown` を返すためである
 - 監査用の 8 個の Claim からワークフロー起動属性を取り出す規則は受理条件ではないため対象外で、Go のテストが確かめる。モデルが示すのは、監査用の名前が受理の判定に影響しないことだけである
 - `sub` の解析は、任意の名前と ID について全称の性質として示していない。Z3 が `str.indexof` の位置を決められず `unknown` を返すためである。互換性の検査は、名前と ID と Context を公式資料と実測の値に固定し、残りの発行を任意にする。ほかの値は `checks/examples/` の例と Go のテストが確かめる
 - 互換性の検査が前提に置く時計（GitHub の時計が Lambda の時計より `L` 以上進まないこと、時計が `exp` の範囲にあること）は、GitHub の条項ではなく、検査の側の前提である
@@ -108,9 +110,10 @@ make z3
 ## 検査の追加
 
 1. 条項か GOJ を加えたら、その層のファイルに述語を書き、直前の行に `trace:formalizes` を置く。形式化しないなら `trace:unformalized` と理由を書く
-2. 関係の表の行を加えたら、その種類に応じた検査を `checks/` の該当するディレクトリに加える。Satisfies の行は安全性の検査、Accepts の行は Accepts の検査、Possibly Rejects の行は Possibly Rejects の検査で、どれも GOJ と条項の両方の ID を `trace:checks` に挙げる。GOJ か条項が `trace:unformalized` の行は、Go のテストに両方の ID を挙げた `trace:checks` を置く
-3. `make z3` を実行する
-4. `make trace` を実行し、注釈と関係の表が [Traceability Policy](../../docs/contributing/traceability.md) の規則を満たすことを確かめる
+2. 標準の条項を形式化したら、`checks/examples/` の `standards-` で始まるファイルに、述語に具体的な値を代入する例を加え、2 行目の `trace:examples` に条項の ID を挙げる
+3. 関係の表の行を加えたら、その種類に応じた検査を `checks/` の該当するディレクトリに加える。Satisfies の行は安全性の検査、Accepts の行は Accepts の検査、Possibly Rejects の行は Possibly Rejects の検査で、どれも GOJ と条項の両方の ID を `trace:checks` に挙げる。GOJ か条項が `trace:unformalized` の行は、Go のテストに両方の ID を挙げた `trace:checks` を置く
+4. `make z3` を実行する。`verify.sh` は `checks/` の下の `.smt2` を `fixtures.smt2` を除いてすべて読むため、加えた検査を登録する必要はない
+5. `make trace` を実行し、注釈と関係の表が [Traceability Policy](../../docs/contributing/traceability.md) の規則を満たすことを確かめる
 
 受理条件を変えたら、`checks/examples/` の該当する例も同じ変更で直します。
 全称の性質は、述語の定義を言い直すのではなく、定義と独立に立てられる性質（標準の要求、規則どうしの関係、判定が時刻や Audience によってどう変わるか）にします。

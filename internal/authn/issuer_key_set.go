@@ -139,7 +139,7 @@ func (k *issuerKeySet) retrieve(ctx context.Context) error {
 func newTransport() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableKeepAlives = true
-	// 接続先は GitHub の固定のエンドポイントだけで、どれも TLS 1.3 に対応する。TLS 1.2 を使わなければ、暗号スイートの選び方を BCP 195 に合わせる必要がない
+	// 接続先は GitHub の固定のエンドポイントだけで、どれも TLS 1.3 に対応する。TLS 1.2 を使わなければ、TLS 1.2 の暗号スイートの選び方が問題にならない。BCP 195 が求める TLS 1.2 への対応には従わない（OIDCD-TLS-BCP195）
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	return transport
 }

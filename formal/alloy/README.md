@@ -360,6 +360,7 @@ SAT は、モデル上でその事象が起こりうることを意味し、GitH
 | 拒否し得る発行 | `GitHubX5cChainMayBeRejected` | SAT | GitHub が定めていない `x5c` の証明書の関係で、GATES が鍵を除外し JWT を拒否する場合がある（Possibly Rejects の関係） |
 | 依存 | `*NeedsPublished` | SAT | Documented の条項だけでは GATES の受理が決まらず、Published の条項に依存する |
 | 例 | `GitHubDiscoveryMeetsStandardMetadata`、`GitHubKeySetMeetsStandard`、`GitHubDiscoveryHasEndpoints` | UNSAT、UNSAT、SAT | Published の Discovery と JWKS が標準の条項を満たし、Discovery の Metadata に `authorization_endpoint` と `token_endpoint` がない |
+| 標準の条項の例 | `trace:examples` を置いたコマンド | 例ごとに条項から導いた判定 | 標準の層の述語に具体的な値を当てはめ、条項の Quote と本文から導いた判定と比べる。例の置き方と期待する判定の導き方は [Traceability Policy](../../docs/contributing/traceability.md) の Formal Models に定める |
 
 範囲は、名前を持つ文字列の原子と、GitHub の JWKS（鍵 4 個、証明書 3 個）を表せる大きさにしています。
 範囲が小さすぎると、前提を満たす状態がなく `check` が UNSAT のまま素通りします。
@@ -434,7 +435,7 @@ Linux ARM64 では `findPlatform unknown Linux aarch64` というエラーログ
 `docs/spec/` や `docs/design/` の変更が認可や発行処理の規則、または署名の検証鍵の受理条件に関わるときは、次の順に更新します。
 
 1. この文書の表か `trace:` の注釈から、変更に関わるコマンドを探す
-2. `.als` の規則とコマンドを更新し、期待する判定を `expect` に書く。`expect` は `check` か `run` と同じ行に書く。追跡の検査は、注釈の次の行のコマンドの `expect` だけを読むためで、主張は `assert` か `pred` に分ける
+2. `.als` の規則とコマンドを更新し、期待する判定を `expect` に書く。`expect` は `check` か `run` と同じ行に書く。追跡の検査は、注釈の次の行のコマンドの `expect` だけを読むためで、主張は `assert` か `pred` に分ける。標準の条項を形式化したら、その述語に具体的な値を当てはめるコマンドを加え、直前の行の `trace:examples` に条項の ID を挙げる
 3. この文書の表を、モデルと同じ変更で更新する
 4. `make alloy` と `make trace` を実行する
 

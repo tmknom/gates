@@ -1,8 +1,8 @@
 // Command trace checks the links between the IDs defined in docs/ and the
 // documents, models, and tests that refer to them. Run it from the repository
 // root. It exits with 1 when it reports findings and 2 when it cannot run.
-// With -map, it writes which annotations formalize and check each clause and
-// GOJ instead.
+// With -map, it writes which annotations formalize, check, and evaluate on
+// examples each clause and GOJ instead.
 package main
 
 import (
@@ -20,7 +20,7 @@ func main() {
 func run(args []string, fsys fs.FS, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("trace", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	printMap := flags.Bool("map", false, "write which annotations formalize and check each clause and GOJ")
+	printMap := flags.Bool("map", false, "write which annotations formalize, check, and evaluate on examples each clause and GOJ")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}

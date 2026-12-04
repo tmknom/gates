@@ -480,6 +480,13 @@ pred stdRsaEFormat[j: JWK] { (stdRsaKey[j] and some j.e) implies stdBase64urlUIn
 // trace:formalizes RFC7518-RSA-PRIVATE-MEMBERS
 pred stdRsaPrivateKey[j: JWK] { stdRsaKey[j] and some j.secret & (D + P + Q + DP + DQ + QI + Oth) }
 
+// used is the set of keys the Consumer uses, and supported tells whether it
+// supports private keys with more than two primes.
+// trace:formalizes RFC7518-OTH-UNSUPPORTED-NOT-USE
+pred stdOthUnsupportedNotUse[used: set JWK, supported: Bool] {
+  supported = False implies no j: used | stdRsaKey[j] and Oth in j.secret
+}
+
 // trace:formalizes RFC7518-OCT-KEY-VALUE
 pred stdSymmetricKey[j: JWK] { Oct in j.kty and K in j.secret }
 
@@ -636,14 +643,24 @@ pred stdImplicitSignature[v: Verification, implicit: Bool] {
   (implicit = True and v.outcome = Accepted) implies (v.opAlg = v.jwt.alg and validates[v.jwt, keyOf[v.key], v.opAlg])
 }
 
+// opSigned is the Condition: the OpenID Provider signed v.jwt. issuerKeys are
+// the keys of that OpenID Provider, so that a valid signature shows the token
+// was issued by it.
+// trace:formalizes OIDCC-TOKEN-SIGNATURE-VALIDATE
+pred stdTokenSignatureValidate[v: Verification, opSigned: Bool, issuerKeys: set JWK] {
+  (opSigned = True and v.outcome = Accepted) implies (some v.key and v.key in issuerKeys and validates[v.jwt, keyOf[v.key], v.opAlg])
+}
+
+// trace:unformalized OIDCC-VALIDATION-NO-EARLY-TERMINATION モデルは検証の処理の時間と順序、処理するオクテットを表さない
+
 // trace:formalizes OIDCC-SIGNING-ALG-SELECT
-pred stdSigningAlgSelect[t: JWT, supported: set Text] { t.alg in supported }
+pred stdSigningAlgSelect[t: JWT, supported: set Text] { some t.alg and t.alg in supported }
 
 // family is the kty of the signing key.
 // trace:formalizes OIDCC-SIGNING-ASYMMETRIC-ALG
 pred stdSigningAsymmetricAlg[t: JWT, family: Text] {
-  family = RSA implies t.alg in PkcsAlg + PssAlg
-  family = EC implies t.alg in EcdsaAlg
+  family = RSA implies (some t.alg and t.alg in PkcsAlg + PssAlg)
+  family = EC implies (some t.alg and t.alg in EcdsaAlg)
 }
 
 // asymmetric is the Condition: the signature is an RSA or ECDSA signature.
@@ -664,7 +681,7 @@ pred stdSigningKeyUsage[t: JWT, s: KeySet, asymmetric: Bool] {
 }
 
 // trace:formalizes OIDCC-SIGNING-MAC-ALG
-pred stdSigningMacAlg[t: JWT, mac: Bool] { mac = True implies t.alg in MacAlg }
+pred stdSigningMacAlg[t: JWT, mac: Bool] { mac = True implies (some t.alg and t.alg in MacAlg) }
 
 // trace:formalizes OIDCC-SIGNING-MAC-PUBLIC-CLIENT
 pred stdSigningMacPublicClient[v: Verification, publicClient: Bool] {
@@ -894,7 +911,8 @@ pred StandardLayerConsistent {
     stdAlgHeaderMatch[v] and stdKeyAlgSingle[v] and stdKeyAlgCheck[v, JWK -> RS256]
     stdCryptoValidate[v] and stdCryptoNestedValidate[v]
     stdCodeSignatureValidate[v, True, False] and stdCodeIssuerKeys[v, True, jwks[s]] and stdImplicitSignature[v, True]
-    stdSigningMacPublicClient[v, True]
+    stdTokenSignatureValidate[v, True, jwks[s]] and stdSigningMacPublicClient[v, True]
+    stdOthUnsupportedNotUse[v.key, False]
   }
 }
 
@@ -979,6 +997,9 @@ assert KeptKeySetHasNoSecret {
   all s: KeySet | gatesKeySet[s] implies (stdJwksNoPrivate[s] and all j: jwks[s] | stdAkpPrivAbsent[j, True])
 }
 
+// GATES supports no private key, so it supports none with more than two primes.
+assert OthKeyIsNeverUsed { all s: KeySet, t: JWT | stdOthUnsupportedNotUse[gatesKey[s, t], False] }
+
 // The JWKs GATES excludes, other than those holding a secret value, are the
 // ones GATES does not understand or support.
 assert ExcludedJwkIsNeverUsed {
@@ -993,6 +1014,7 @@ assert SelectedKeyMatchesKid {
 assert AcceptedSignatureValidates {
   all v: Verification | gatesVerification[v] implies {
     stdSignatureValidRequired[v] and stdSignatureValidateAlg[v] and stdCryptoValidate[v]
+    stdTokenSignatureValidate[v, True, jwks[v.keySet]]
     (v.outcome = Accepted and gatesCurrent) implies stdRS256Validates[v.jwt, keyOf[v.key]]
   }
 }
@@ -1045,11 +1067,13 @@ check KeySetWithoutDuplicateName for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 J
 check UnknownKeySetMemberIgnored for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
 // trace:checks GOJ-JWKS-SECRET OIDCD-JWKS-NO-PRIVATE RFC9964-AKP-PRIV-PUBLIC-KEY
 check KeptKeySetHasNoSecret for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
+// trace:checks GOJ-JWKS-SECRET RFC7518-OTH-UNSUPPORTED-NOT-USE
+check OthKeyIsNeverUsed for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
 // trace:checks GOJ-JWKS-USABLE RFC7517-JWKS-KEY-IGNORE
 check ExcludedJwkIsNeverUsed for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
 // trace:checks GOJ-JWKS-KID RFC7515-KID-JWK-MATCH RFC7517-KID-HEADER-MATCH RFC7515-STRING-COMPARE RFC7517-STRING-COMPARE
 check SelectedKeyMatchesKid for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
-// trace:checks GOJ-SIGNATURE RFC7515-SIGNATURE-VALID-REQUIRED RFC7515-SIGNATURE-VALIDATE-ALG RFC7518-RS256-VALIDATE RFC8725-CRYPTO-VALIDATE
+// trace:checks GOJ-SIGNATURE OIDCC-TOKEN-SIGNATURE-VALIDATE RFC7515-SIGNATURE-VALID-REQUIRED RFC7515-SIGNATURE-VALIDATE-ALG RFC7518-RS256-VALIDATE RFC8725-CRYPTO-VALIDATE
 check AcceptedSignatureValidates for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
 // trace:checks GOJ-SIGNATURE RFC8725-ALG-HEADER-MATCH RFC8725-KEY-ALG-CHECK
 check OperationUsesHeaderAndKeyAlgorithm for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 1 Name, 4 seq expect 0
@@ -1230,3 +1254,1106 @@ pred JwkWithoutAlgForEncryption { some j: JWK | no j.alg and j.use = Enc and not
 
 run JwkWithoutAlgCertificateNotRsa for 24 but 1 KeySet, 1 JWT, 1 Verification, 1 JWK, 1 Element, 2 PublicKey, 1 UInt, 1 Certificate, 1 Name, 4 seq expect 1
 run JwkWithoutAlgForEncryption for 24 but 1 KeySet, 1 JWT, 1 Verification, 1 JWK, 1 Element, 1 PublicKey, 1 UInt, 1 Certificate, 1 Name, 4 seq expect 1
+
+// ---- Examples: the standard layer on concrete instances ----
+
+// Each command evaluates the predicate of the clauses it lists on concrete
+// instances. The expected verdict comes from the text of the clause: a run
+// with expect 1 shows an instance the clause allows, and a check with expect 0
+// shows that every instance the clause forbids falsifies the predicate. For a
+// clause that permits a choice (MAY, OPTIONAL), the instances without the
+// choice show that the predicate is the choice; the clause forbids nothing.
+
+// RFC 7517 §4: member names within a JWK MUST be unique.
+pred ExampleJwkNamesUnique { some j: JWK | j.duplicateName = False and stdJwkMemberNameUnique[j] }
+assert ExampleJwkDuplicateNameExcluded { all j: JWK | j.duplicateName = True implies not stdJwkMemberNameUnique[j] }
+
+// RFC 7517 §4: a parser rejects a JWK with duplicate member names or keeps the
+// lexically last one.
+pred ExampleJwkDuplicateNameRejectedOrLastWins {
+  some j: JWK | j.duplicateName = True and stdJwkMemberNameDuplicate[j, False, False] and stdJwkMemberNameDuplicate[j, True, True]
+}
+assert ExampleJwkDuplicateNameUsedWithoutLastWinsExcluded {
+  all j: JWK | j.duplicateName = True implies not stdJwkMemberNameDuplicate[j, True, False]
+}
+
+// RFC 7517 §4: members not understood are ignored, so they do not decide
+// whether the JWK is used.
+pred ExampleJwkUnknownMemberIgnored {
+  some disj j1, j2: JWK | sameExceptUnknown[j1, j2] and some j1.unknown and no j2.unknown and stdJwkMemberUnknownIgnore[j1 + j2]
+}
+assert ExampleJwkUnknownMemberDecidesExcluded {
+  all disj j1, j2: JWK | (sameExceptUnknown[j1, j2] and some j1.unknown and no j2.unknown) implies not stdJwkMemberUnknownIgnore[j2]
+}
+
+// RFC 7517 §4.1: kty MUST be present.
+pred ExampleKtyPresent { some j: JWK | j.kty = RSA and stdKtyRequired[j] }
+assert ExampleKtyMissingExcluded { all j: JWK | no j.kty implies not stdKtyRequired[j] }
+
+// RFC 7517 §4.1: the kty value is a string.
+pred ExampleKtyString { some j: JWK | j.kty = RSA and stdKtyFormat[j] }
+assert ExampleKtyNotStringExcluded { all j: JWK | some j.kty - Text implies not stdKtyFormat[j] }
+
+// RFC 7517 §4.2: the use value is a string.
+pred ExampleUseString { some j: JWK | j.use = Sig and stdUseFormat[j] }
+assert ExampleUseNotStringExcluded { all j: JWK | some j.use - Text implies not stdUseFormat[j] }
+
+// RFC 7517 §4.2: values other than sig and enc MAY be used.
+pred ExampleUseOtherValue { some j: JWK, w: Word | j.use = w and stdUseOtherValue[j] }
+assert ExampleUseSigOrEncNotChoice { all j: JWK | (no j.use or j.use in Sig + Enc) implies not stdUseOtherValue[j] }
+
+// RFC 7517 §4.2: use is OPTIONAL unless the application requires it.
+pred ExampleUseOmitted { some j: JWK | no j.use and stdUseOmitted[j, False] }
+assert ExampleUseOmittedWhenRequiredExcluded {
+  all j: JWK | not stdUseOmitted[j, True] and (some j.use implies not stdUseOmitted[j, False])
+}
+
+// RFC 7517 §4.3: the key operation values are strings in an array.
+pred ExampleKeyOpsStrings { some j: JWK | j.keyOps in Array and j.keyOps.elements = 0 -> Verify and stdKeyOpsFormat[j] }
+assert ExampleKeyOpsNotStringsExcluded {
+  all j: JWK | (some j.keyOps and (j.keyOps not in Array or some values[j.keyOps] - Text)) implies not stdKeyOpsFormat[j]
+}
+
+// RFC 7517 §4.3: other key operation values MAY be used.
+pred ExampleKeyOpsOtherValue {
+  some j: JWK, w: Word - DeriveOp | j.keyOps in Array and j.keyOps.elements = 0 -> Verify + 1 -> w and stdKeyOpsOtherValue[j]
+}
+assert ExampleKeyOpsDefinedValuesNotChoice { all j: JWK | values[j.keyOps] in keyOperations implies not stdKeyOpsOtherValue[j] }
+
+// RFC 7517 §4.3: duplicate key operation values MUST NOT be present.
+pred ExampleKeyOpsDistinct { some j: JWK | j.keyOps in Array and j.keyOps.elements = 0 -> Sign + 1 -> Verify and stdKeyOpsDuplicate[j] }
+assert ExampleKeyOpsDuplicateExcluded {
+  all j: JWK | (j.keyOps in Array and j.keyOps.elements = 0 -> Verify + 1 -> Verify) implies not stdKeyOpsDuplicate[j]
+}
+
+// RFC 7517 §4.3: key_ops is OPTIONAL unless the application requires it.
+pred ExampleKeyOpsOmitted { some j: JWK | no j.keyOps and stdKeyOpsOmitted[j, False] }
+assert ExampleKeyOpsOmittedWhenRequiredExcluded {
+  all j: JWK | not stdKeyOpsOmitted[j, True] and (some j.keyOps implies not stdKeyOpsOmitted[j, False])
+}
+
+// RFC 7517 §4.3: sign with verify, encrypt with decrypt, and wrapKey with
+// unwrapKey are permitted; other combinations SHOULD NOT be used, and that
+// includes deriveKey with deriveBits.
+pred ExampleKeyOpsPermittedPairs {
+  some disj j1, j2, j3: JWK {
+    values[j1.keyOps] = Sign + Verify and values[j2.keyOps] = Encrypt + Decrypt and values[j3.keyOps] = WrapKey + UnwrapKey
+    stdKeyOpsRelated[j1] and stdKeyOpsRelated[j2] and stdKeyOpsRelated[j3]
+  }
+}
+assert ExampleKeyOpsUnrelatedExcluded {
+  all j: JWK |
+    (values[j.keyOps] = Sign + Encrypt or values[j.keyOps] = Verify + UnwrapKey or values[j.keyOps] = Decrypt + WrapKey
+      or (values[j.keyOps] in DeriveOp and #values[j.keyOps] = 2))
+      implies not stdKeyOpsRelated[j]
+}
+
+// RFC 7517 §4.3: use and key_ops SHOULD NOT be used together.
+pred ExampleUseWithoutKeyOps { some j: JWK | j.use = Sig and no j.keyOps and stdUseKeyOpsApart[j] }
+assert ExampleUseWithKeyOpsExcluded { all j: JWK | (some j.use and some j.keyOps) implies not stdUseKeyOpsApart[j] }
+
+// RFC 7517 §4.3: if both are used, they MUST be consistent.
+pred ExampleUseKeyOpsConsistent {
+  some disj j1, j2: JWK {
+    j1.use = Sig and values[j1.keyOps] = Verify and stdUseKeyOpsConsistent[j1]
+    j2.use = Enc and values[j2.keyOps] = Encrypt and stdUseKeyOpsConsistent[j2]
+  }
+}
+assert ExampleUseKeyOpsInconsistentExcluded {
+  all j: JWK |
+    ((j.use = Sig and values[j.keyOps] = Encrypt) or (j.use = Enc and values[j.keyOps] = Sign)) implies not stdUseKeyOpsConsistent[j]
+}
+
+// RFC 7517 §4.4: the alg value is a string.
+pred ExampleJwkAlgString { some j: JWK | j.alg = RS256 and stdJwkAlgFormat[j] }
+assert ExampleJwkAlgNotStringExcluded { all j: JWK | some j.alg - Text implies not stdJwkAlgFormat[j] }
+
+// RFC 7517 §4.4: alg is OPTIONAL.
+pred ExampleJwkAlgOmitted { some j: JWK | no j.alg and stdJwkAlgOmitted[j] }
+assert ExampleJwkAlgPresentNotChoice { all j: JWK | some j.alg implies not stdJwkAlgOmitted[j] }
+
+// RFC 7517 §4.5: different keys within a JWK Set SHOULD use distinct kid
+// values. A key without kid does not use one.
+pred ExampleKidsDistinct {
+  some s: KeySet, disj j1, j2, j3: jwks[s] | some j1.kid and some j2.kid and j1.kid != j2.kid and no j3.kid and stdKidDistinct[s]
+}
+assert ExampleKidsSharedExcluded {
+  all s: KeySet | (some disj j1, j2: jwks[s] | some j1.kid and j1.kid = j2.kid) implies not stdKidDistinct[s]
+}
+
+// RFC 7517 §4.5: the kid value is a string.
+pred ExampleJwkKidString { some j: JWK, w: Word | j.kid = w and stdJwkKidFormat[j] }
+assert ExampleJwkKidNotStringExcluded { all j: JWK | some j.kid - Text implies not stdJwkKidFormat[j] }
+
+// RFC 7517 §4.5: kid is OPTIONAL.
+pred ExampleJwkKidOmitted { some j: JWK | no j.kid and stdJwkKidOmitted[j] }
+assert ExampleJwkKidPresentNotChoice { all j: JWK | some j.kid implies not stdJwkKidOmitted[j] }
+
+// RFC 7517 §4.5 and RFC 7515 §4.1.4: the kid of a JWS matches the kid of a JWK.
+pred ExampleKidMatches { some t: JWT, j: JWK, w: Word | t.kid = w and j.kid = w and stdKidMatches[t, j] }
+assert ExampleKidDiffersExcluded { all t: JWT, j: JWK | (no t.kid or t.kid != j.kid) implies not stdKidMatches[t, j] }
+
+// RFC 7517 §4.6 to §4.9: x5u, x5c, x5t, and x5t#S256 are OPTIONAL.
+pred ExampleX5uOmitted { some j: JWK | no j.x5u and stdX5uOmitted[j] }
+assert ExampleX5uPresentNotChoice { all j: JWK | some j.x5u implies not stdX5uOmitted[j] }
+pred ExampleX5cOmitted { some j: JWK | no j.x5c and stdX5cOmitted[j] }
+assert ExampleX5cPresentNotChoice { all j: JWK | some j.x5c implies not stdX5cOmitted[j] }
+pred ExampleX5tOmitted { some j: JWK | no j.x5t and stdX5tOmitted[j] }
+assert ExampleX5tPresentNotChoice { all j: JWK | some j.x5t implies not stdX5tOmitted[j] }
+pred ExampleX5tS256Omitted { some j: JWK | no j.x5tS256 and stdX5tS256Omitted[j] }
+assert ExampleX5tS256PresentNotChoice { all j: JWK | some j.x5tS256 implies not stdX5tS256Omitted[j] }
+
+// RFC 7517 §4.7: x5c is a JSON array of one or more certificate strings.
+pred ExampleX5cOneCertificate {
+  some j: JWK, c: Text | j.x5c in Array and j.x5c.elements = 0 -> c and some c.certificate and stdX5cFormat[j]
+}
+assert ExampleX5cMalformedExcluded {
+  all j: JWK |
+    (some j.x5c and (j.x5c not in Array or no j.x5c.elements or some c: values[j.x5c] | c not in Text or no c.certificate))
+      implies not stdX5cFormat[j]
+}
+
+// RFC 7517 §4.7: the certificate containing the key value MUST be the first.
+pred ExampleX5cFirstCertificateHoldsKey { some j: JWK | j.kty = RSA and some j.x5c and some keyOf[j] and leaf[j].key = keyOf[j] and stdX5cKeyMatch[j] }
+assert ExampleX5cFirstCertificateOtherKeyExcluded {
+  all j: JWK | (j.kty = RSA and some j.x5c and leaf[j].key != keyOf[j]) implies not stdX5cKeyMatch[j]
+}
+
+// RFC 7517 §4.7: each subsequent certificate certifies the previous one.
+pred ExampleX5cChainCertifies {
+  some j: JWK, disj c0, c1: Text {
+    j.x5c in Array and j.x5c.elements = 0 -> c0 + 1 -> c1 and some c0.certificate and some c1.certificate
+    c1.certificate.key in c0.certificate.signedBy and stdX5cChain[j]
+  }
+}
+assert ExampleX5cChainNotCertifyingExcluded {
+  all j: JWK, c0, c1: Text |
+    (j.x5c.elements = 0 -> c0 + 1 -> c1 and c1.certificate.key not in c0.certificate.signedBy) implies not stdX5cChain[j]
+}
+
+// RFC 7517 §4.7: the other members are consistent with the first certificate.
+pred ExampleX5cMembersConsistent {
+  some j: JWK {
+    j.use = Sig and j.alg = RS256 and some j.x5c and j.x5t = leaf[j].sha1
+    leaf[j].keyUsageExtension = True and DigitalSignature in leaf[j].keyUsage and leaf[j].key in RsaKey
+    stdX5cMembersConsistent[j]
+  }
+}
+assert ExampleX5cMembersInconsistentExcluded {
+  all j: JWK |
+    (some j.x5c and (
+      (j.use = Sig and leaf[j].keyUsageExtension = True and DigitalSignature not in leaf[j].keyUsage)
+      or (some j.x5t and j.x5t != leaf[j].sha1)
+      or (some j.x5tS256 and j.x5tS256 != leaf[j].sha256)
+      or (j.alg = RS256 and leaf[j].key not in RsaKey)))
+      implies not stdX5cMembersConsistent[j]
+}
+
+// RFC 7517 §4.8: x5t is the base64url encoding of a SHA-1 digest.
+pred ExampleX5tSha1Form { some j: JWK, c: Certificate | j.x5t = c.sha1 and stdX5tFormat[j] }
+assert ExampleX5tNotSha1FormExcluded {
+  all j: JWK | (some j.x5t and (j.x5t not in Text or j.x5t.sha1Form = False)) implies not stdX5tFormat[j]
+}
+
+// RFC 7517 §4.8: the key in the certificate of x5t matches the public key.
+pred ExampleX5tCertificateHoldsKey {
+  some j: JWK, c: Certificate | j.kty = RSA and j.x5t = c.sha1 and some keyOf[j] and c.key = keyOf[j] and stdX5tKeyMatch[j]
+}
+assert ExampleX5tCertificateOtherKeyExcluded {
+  all j: JWK | (j.kty = RSA and some j.x5t and all c: Certificate | c.sha1 = j.x5t implies c.key != keyOf[j]) implies not stdX5tKeyMatch[j]
+}
+
+// RFC 7517 §4.8: the other members are consistent with the referenced certificate.
+pred ExampleX5tMembersConsistent {
+  some j: JWK, c: Certificate | j.use = Sig and j.x5t = c.sha1 and c.keyUsageExtension = True and DigitalSignature in c.keyUsage
+    and stdX5tMembersConsistent[j]
+}
+assert ExampleX5tMembersInconsistentExcluded {
+  all j: JWK, c: Certificate |
+    (j.use = Sig and some j.x5t and c.sha1 = j.x5t and c.keyUsageExtension = True and DigitalSignature not in c.keyUsage)
+      implies not stdX5tMembersConsistent[j]
+}
+
+// RFC 7517 §4.9: x5t#S256 is the base64url encoding of a SHA-256 digest.
+pred ExampleX5tS256Sha256Form { some j: JWK, c: Certificate | j.x5tS256 = c.sha256 and stdX5tS256Format[j] }
+assert ExampleX5tS256NotSha256FormExcluded {
+  all j: JWK | (some j.x5tS256 and (j.x5tS256 not in Text or j.x5tS256.sha256Form = False)) implies not stdX5tS256Format[j]
+}
+
+// RFC 7517 §4.9: the key in the certificate of x5t#S256 matches the public key.
+pred ExampleX5tS256CertificateHoldsKey {
+  some j: JWK, c: Certificate | j.kty = RSA and j.x5tS256 = c.sha256 and some keyOf[j] and c.key = keyOf[j] and stdX5tS256KeyMatch[j]
+}
+assert ExampleX5tS256CertificateOtherKeyExcluded {
+  all j: JWK |
+    (j.kty = RSA and some j.x5tS256 and all c: Certificate | c.sha256 = j.x5tS256 implies c.key != keyOf[j]) implies not stdX5tS256KeyMatch[j]
+}
+
+// RFC 7517 §4.9: the other members are consistent with the referenced certificate.
+pred ExampleX5tS256MembersConsistent {
+  some j: JWK, c: Certificate | j.use = Sig and j.x5tS256 = c.sha256 and c.keyUsageExtension = True and DigitalSignature in c.keyUsage
+    and stdX5tS256MembersConsistent[j]
+}
+assert ExampleX5tS256MembersInconsistentExcluded {
+  all j: JWK, c: Certificate |
+    (j.use = Sig and some j.x5tS256 and c.sha256 = j.x5tS256 and c.keyUsageExtension = True and DigitalSignature not in c.keyUsage)
+      implies not stdX5tS256MembersConsistent[j]
+}
+
+// RFC 7517 §5: a JWK Set has a keys member whose value is an array of JWKs.
+pred ExampleKeysArrayOfJwks { some s: KeySet | s.keysArray = True and some s.elements and items[s] in JWK and stdJwksKeysRequired[s] }
+assert ExampleKeysMissingOrNotJwksExcluded {
+  all s: KeySet | (s.keysArray = False or some items[s] & NonObject) implies not stdJwksKeysRequired[s]
+}
+
+// RFC 7517 §5: member names within a JWK Set MUST be unique.
+pred ExampleKeySetNamesUnique { some s: KeySet | s.json = True and s.duplicateName = False and stdJwksMemberNameUnique[s] }
+assert ExampleKeySetDuplicateNameExcluded { all s: KeySet | s.duplicateName = True implies not stdJwksMemberNameUnique[s] }
+
+// RFC 7517 §5: a parser rejects a JWK Set with duplicate member names or keeps
+// the lexically last one.
+pred ExampleKeySetDuplicateNameRejectedOrLastWins {
+  some s: KeySet | s.duplicateName = True and stdJwksMemberNameDuplicate[s, False, False] and stdJwksMemberNameDuplicate[s, True, True]
+}
+assert ExampleKeySetDuplicateNameUsedWithoutLastWinsExcluded {
+  all s: KeySet | s.duplicateName = True implies not stdJwksMemberNameDuplicate[s, True, False]
+}
+
+// RFC 7517 §5: members of a JWK Set not understood are ignored, so they do not
+// change the outcome.
+pred ExampleKeySetUnknownMemberIgnored {
+  some disj s1, s2: KeySet, t: JWT |
+    sameKeySetExceptUnknown[s1, s2] and some s1.unknown and no s2.unknown and stdJwksMemberUnknownIgnore[(s1 + s2) -> t -> Accepted]
+}
+assert ExampleKeySetUnknownMemberDecidesExcluded {
+  all disj s1, s2: KeySet, t: JWT |
+    sameKeySetExceptUnknown[s1, s2] implies not stdJwksMemberUnknownIgnore[s1 -> t -> InternalFailure + s2 -> t -> Accepted]
+}
+
+// RFC 7517 §5: JWKs with a kty not understood or missing a required member
+// SHOULD be ignored.
+pred ExampleUnusableKeyIgnored {
+  some s: KeySet, disj j1, j2: jwks[s] |
+    no j1.kty and j2.kty = RSA and stdJwksKeyIgnore[s, { k: jwks[s] | no k.kty or some k.kty & Word }, j2]
+}
+assert ExampleUnusableKeyUsedExcluded {
+  all s: KeySet, j: jwks[s] | (no j.kty or some j.kty & Word) implies not stdJwksKeyIgnore[s, { k: jwks[s] | no k.kty or some k.kty & Word }, j]
+}
+
+// RFC 7517 §5: by default the order of the keys implies no preference, though
+// an application can assign a meaning to it.
+pred ExampleKeyOrderIgnored {
+  some disj s1, s2: KeySet, t: JWT, disj j1, j2: JWK {
+    s1.elements = 0 -> j1 + 1 -> j2 and s2.elements = 0 -> j2 + 1 -> j1 and sameKeySetExceptOrder[s1, s2]
+    stdJwksKeysOrder[(s1 + s2) -> t -> Accepted, False]
+  }
+}
+pred ExampleKeyOrderMeaningAssigned {
+  some disj s1, s2: KeySet, t: JWT, disj j1, j2: JWK {
+    s1.elements = 0 -> j1 + 1 -> j2 and s2.elements = 0 -> j2 + 1 -> j1 and sameKeySetExceptOrder[s1, s2]
+    stdJwksKeysOrder[s1 -> t -> Accepted + s2 -> t -> AuthenticationFailure, True]
+  }
+}
+assert ExampleKeyOrderDecidesExcluded {
+  all disj s1, s2: KeySet, t: JWT |
+    sameKeySetExceptOrder[s1, s2] implies not stdJwksKeysOrder[s1 -> t -> Accepted + s2 -> t -> AuthenticationFailure, False]
+}
+
+// RFC 7517 §8.1 and RFC 7515 §5.3: strings are compared as sequences of code
+// points. A string that differs only by case, such as rs256 for RS256, is
+// another sequence, so it is another atom.
+pred ExampleSameStringsEqual { stdStringEqual[RS256, RS256] }
+assert ExampleOtherStringsNotEqual { all disj a, b: Text | not stdStringEqual[a, b] }
+
+// RFC 7518 §2: a Base64urlUInt is the base64url encoding of the octets of a
+// non-negative integer. Zero is AA, so the empty string is not one.
+pred ExampleBase64urlUInt { stdBase64urlUInt[AQAB] }
+assert ExampleNotBase64urlUIntExcluded { not stdBase64urlUInt[Empty] and all o: Other | not stdBase64urlUInt[o] }
+
+// RFC 7518 §2: the octet sequence uses the minimum number of octets; AQAB is
+// the minimal form of 65537 (§6.3.1.2).
+pred ExampleBase64urlUIntMinimal { stdBase64urlUIntMinimal[AQAB] }
+assert ExampleBase64urlUIntNotMinimalExcluded { all v: Text | (some v.uint and v.minimal = False) implies not stdBase64urlUIntMinimal[v] }
+
+// RFC 7518 §3.3: an RS256 signature validates under the public key of the
+// private key the signer used.
+pred ExampleRS256Validates { some t: JWT, p: RsaKey | t.signingAlg = RS256 and t.signer = p and stdRS256Validates[t, p] }
+assert ExampleRS256OtherKeyOrAlgorithmExcluded {
+  all t: JWT, p: PublicKey | (t.signingAlg != RS256 or t.signer != p) implies not stdRS256Validates[t, p]
+}
+
+// RFC 7518 §3.3: a key of 2048 bits or larger is used with RS256, RS384, and RS512.
+pred ExampleRsKey2048 { some p: RsaKey | p.modulus.bits2048 = True and stdRsKeySize[p, RS256] }
+assert ExampleRsKeyShortExcluded {
+  all p: PublicKey, a: PkcsAlg | (p not in RsaKey or p.modulus.bits2048 = False) implies not stdRsKeySize[p, a]
+}
+
+// RFC 7518 §3.5: a PS256 signature validates under the public key of the
+// private key the signer used.
+pred ExamplePS256Validates { some t: JWT, p: RsaKey | t.signingAlg = PS256 and t.signer = p and stdPS256Validates[t, p] }
+assert ExamplePS256OtherKeyOrAlgorithmExcluded {
+  all t: JWT, p: PublicKey | (t.signingAlg != PS256 or t.signer != p) implies not stdPS256Validates[t, p]
+}
+
+// RFC 7518 §3.5: a key of 2048 bits or larger is used with PS256, PS384, and PS512.
+pred ExamplePsKey2048 { some p: RsaKey | p.modulus.bits2048 = True and stdPsKeySize[p, PS256] }
+assert ExamplePsKeyShortExcluded {
+  all p: PublicKey, a: PssAlg | (p not in RsaKey or p.modulus.bits2048 = False) implies not stdPsKeySize[p, a]
+}
+
+// RFC 7518 §3.6: an Unsecured JWS uses the empty octet sequence as its signature.
+pred ExampleNoneSignatureEmpty { some t: JWT | t.alg = None and t.emptySignature = True and stdNoneSignatureEmpty[t] }
+assert ExampleNoneSignatureNotEmptyExcluded { all t: JWT | (t.alg = None and t.emptySignature = False) implies not stdNoneSignatureEmpty[t] }
+
+// RFC 7518 §3.6: Recipients verify that the signature of an Unsecured JWS is empty.
+pred ExampleNoneEmptySignatureAccepted {
+  some v: Verification | v.outcome = Accepted and v.jwt.alg = None and v.jwt.emptySignature = True and stdNoneRecipientVerify[v]
+}
+pred ExampleNoneNonEmptySignatureRejected {
+  some v: Verification | v.outcome = AuthenticationFailure and v.jwt.alg = None and v.jwt.emptySignature = False and stdNoneRecipientVerify[v]
+}
+assert ExampleNoneNonEmptySignatureAcceptedExcluded {
+  all v: Verification | (v.outcome = Accepted and v.jwt.alg = None and v.jwt.emptySignature = False) implies not stdNoneRecipientVerify[v]
+}
+
+// RFC 7518 §6.2.2.1: d holds the Elliptic Curve private key value.
+pred ExampleEcPrivateKey { some j: JWK | j.kty = EC and D in j.secret and stdEcPrivateKey[j] }
+assert ExampleEcPublicKeyNotPrivate { all j: JWK | (D not in j.secret or EC not in j.kty) implies not stdEcPrivateKey[j] }
+
+// RFC 7518 §6.3: an RSA key has the kty RSA.
+pred ExampleRsaKty { some j: JWK | j.kty = RSA and stdRsaKey[j] }
+assert ExampleOtherKtyNotRsa { all j: JWK | RSA not in j.kty implies not stdRsaKey[j] }
+
+// RFC 7518 §6.3.1: n and e MUST be present for RSA public keys. A key of
+// another kty is outside the Condition.
+pred ExampleRsaPublicMembers { some j: JWK | j.kty = RSA and some j.n and some j.e and stdRsaPublicMembers[j] }
+pred ExampleEcWithoutNOutsideCondition { some j: JWK | j.kty = EC and no j.n and no j.e and stdRsaPublicMembers[j] }
+assert ExampleRsaPublicMemberMissingExcluded { all j: JWK | (j.kty = RSA and (no j.n or no j.e)) implies not stdRsaPublicMembers[j] }
+
+// RFC 7518 §6.3.1.1: n is a Base64urlUInt.
+pred ExampleRsaNBase64urlUInt { some j: JWK | j.kty = RSA and some j.n.uint and stdRsaNFormat[j] }
+assert ExampleRsaNNotBase64urlUIntExcluded {
+  all j: JWK | (j.kty = RSA and some j.n and (j.n not in Text or no j.n.uint)) implies not stdRsaNFormat[j]
+}
+
+// RFC 7518 §6.3.1.2: e is a Base64urlUInt.
+pred ExampleRsaEBase64urlUInt { some j: JWK | j.kty = RSA and j.e = AQAB and stdRsaEFormat[j] }
+assert ExampleRsaENotBase64urlUIntExcluded {
+  all j: JWK | (j.kty = RSA and some j.e and (j.e not in Text or no j.e.uint)) implies not stdRsaEFormat[j]
+}
+
+// RFC 7518 §6.3.2: d, p, q, dp, dq, qi, and oth represent RSA private keys.
+pred ExampleRsaPrivateKeys {
+  some disj j1, j2: JWK | j1.kty = RSA and j1.secret = D and j2.kty = RSA and j2.secret = Oth and stdRsaPrivateKey[j1] and stdRsaPrivateKey[j2]
+}
+assert ExampleRsaPublicKeyNotPrivate { all j: JWK | (j.kty = RSA and j.secret in K + Priv) implies not stdRsaPrivateKey[j] }
+
+// RFC 7518 §6.3.2.7: a consumer that does not support more than two primes
+// MUST NOT use a private key with oth. A consumer that supports them may.
+pred ExampleOthKeyUnusedWithoutSupport { some j: JWK | j.kty = RSA and no j.secret and stdOthUnsupportedNotUse[j, False] }
+pred ExampleOthKeyUsedWithSupport { some j: JWK | j.kty = RSA and Oth in j.secret and stdOthUnsupportedNotUse[j, True] }
+assert ExampleOthKeyUsedWithoutSupportExcluded {
+  all j: JWK | (j.kty = RSA and Oth in j.secret) implies not stdOthUnsupportedNotUse[j, False]
+}
+
+// RFC 7518 §6.4: k holds the value of a symmetric key, of the kty oct.
+pred ExampleSymmetricKey { some j: JWK | j.kty = Oct and K in j.secret and stdSymmetricKey[j] }
+assert ExampleNotSymmetricKey { all j: JWK | (K not in j.secret or Oct not in j.kty) implies not stdSymmetricKey[j] }
+
+// RFC 9964: alg is REQUIRED for AKP keys. Another kty is outside the Condition.
+pred ExampleAkpWithAlg { some j: JWK, w: Word | j.kty = AKP and j.alg = w and stdAkpAlgRequired[j] }
+pred ExampleRsaWithoutAlgOutsideCondition { some j: JWK | j.kty = RSA and no j.alg and stdAkpAlgRequired[j] }
+assert ExampleAkpWithoutAlgExcluded { all j: JWK | (j.kty = AKP and no j.alg) implies not stdAkpAlgRequired[j] }
+
+// RFC 9964: pub is REQUIRED for AKP keys.
+pred ExampleAkpWithPub { some j: JWK, w: Word | j.kty = AKP and j.pub = w and stdAkpPubRequired[j] }
+assert ExampleAkpWithoutPubExcluded { all j: JWK | (j.kty = AKP and no j.pub) implies not stdAkpPubRequired[j] }
+
+// RFC 9964: priv MUST NOT be present in public keys. A private key holds it.
+pred ExampleAkpPublicKeyWithoutPriv { some j: JWK | j.kty = AKP and no j.secret and stdAkpPrivAbsent[j, True] }
+pred ExampleAkpPrivateKeyWithPriv { some j: JWK | j.kty = AKP and j.secret = Priv and stdAkpPrivAbsent[j, False] }
+assert ExampleAkpPublicKeyWithPrivExcluded { all j: JWK | (j.kty = AKP and Priv in j.secret) implies not stdAkpPrivAbsent[j, True] }
+
+// Discovery §3 jwks_uri: the JWK Set contains the signing keys used to
+// validate the signatures of the OpenID Provider.
+pred ExampleSigningKeyInKeySet { some s: KeySet, t: JWT, j: jwks[s] | some keyOf[j] and t.signer = keyOf[j] and stdJwksSigningKeys[s, t] }
+assert ExampleSigningKeyOutsideKeySetExcluded {
+  all s: KeySet, t: JWT | (no j: jwks[s] | some t.signer and t.signer = keyOf[j]) implies not stdJwksSigningKeys[s, t]
+}
+
+// Discovery §3 jwks_uri: the JWK Set MAY also contain encryption keys.
+pred ExampleEncryptionKeyInKeySet { some s: KeySet, j: jwks[s] | j.use = Enc and stdJwksEncryptionKeys[s] }
+assert ExampleOnlySigningKeysNotChoice {
+  all s: KeySet | (all j: jwks[s] | no j.keyOps and j.use = Sig) implies not stdJwksEncryptionKeys[s]
+}
+
+// Discovery §3 jwks_uri: with both signing and encryption keys, every key has
+// use. A JWK Set of signing keys only is outside the Condition.
+pred ExampleSigningAndEncryptionKeysWithUse {
+  some s: KeySet, disj j1, j2: jwks[s] | j1.use = Sig and j2.use = Enc and jwks[s] = j1 + j2 and stdJwksUseRequired[s]
+}
+pred ExampleSigningKeysWithoutUseOutsideCondition {
+  some s: KeySet, j: jwks[s] | jwks[s] = j and no j.use and no j.keyOps and j.alg = RS256 and stdJwksUseRequired[s]
+}
+assert ExampleKeyWithoutUseExcluded {
+  all s: KeySet, disj j1, j2: jwks[s] |
+    (j1.use = Sig and no j2.use and values[j2.keyOps] = Encrypt) implies not stdJwksUseRequired[s]
+}
+
+// Discovery §3 jwks_uri: using the same key for signatures and encryption is
+// NOT RECOMMENDED.
+pred ExampleSigningOnlyKey { some s: KeySet, j: jwks[s] | jwks[s] = j and j.use = Sig and no j.keyOps and no j.alg and stdJwksNoDualUse[s] }
+assert ExampleDualUseKeyExcluded {
+  all s: KeySet, j: jwks[s] | (values[j.keyOps] = Sign + Encrypt or (j.alg = RS256 and j.use = Enc)) implies not stdJwksNoDualUse[s]
+}
+
+// Discovery §3 jwks_uri: x5c MAY be used.
+pred ExampleKeySetWithX5c { some s: KeySet, j: jwks[s] | some j.x5c and stdJwksX5c[s] }
+assert ExampleKeySetWithoutX5cNotChoice { all s: KeySet | no jwks[s].x5c implies not stdJwksX5c[s] }
+
+// Discovery §3 jwks_uri: with x5c, the bare key values MUST still be present.
+pred ExampleX5cWithBareKey { some j: JWK | j.kty = RSA and some j.x5c and some j.n and some j.e and stdX5cBareKeyPresent[j] }
+assert ExampleX5cWithoutBareKeyExcluded {
+  all j: JWK | (j.kty = RSA and some j.x5c and (no j.n or no j.e)) implies not stdX5cBareKeyPresent[j]
+}
+
+// Discovery §3 jwks_uri: the bare key values MUST match the certificate.
+pred ExampleX5cBareKeyMatches { some j: JWK | j.kty = RSA and some j.x5c and some keyOf[j] and leaf[j].key = keyOf[j] and stdX5cBareKeyMatch[j] }
+assert ExampleX5cBareKeyMismatchExcluded {
+  all j: JWK | (j.kty = RSA and some j.x5c and leaf[j].key != keyOf[j]) implies not stdX5cBareKeyMatch[j]
+}
+
+// Discovery §3 jwks_uri: the JWK Set MUST NOT contain private or symmetric key values.
+pred ExampleKeySetWithoutPrivate { some s: KeySet, j: jwks[s] | j.kty = RSA and some j.n and some j.e and no jwks[s].secret and stdJwksNoPrivate[s] }
+assert ExamplePrivateKeyInKeySetExcluded {
+  all s: KeySet, j: jwks[s] |
+    ((RSA in j.kty and some j.secret & (D + P + Q + DP + DQ + QI + Oth)) or (EC in j.kty and D in j.secret)
+      or (Oct in j.kty and K in j.secret) or (AKP in j.kty and Priv in j.secret))
+      implies not stdJwksNoPrivate[s]
+}
+
+// RFC 7515 §4.1.1: the signature is not valid when alg is not supported or no
+// key for use with it is associated with the signer.
+pred ExampleSupportedAlgorithmWithKey {
+  some v: Verification | v.outcome = Accepted and v.jwt.alg = RS256 and some keyOf[v.key] and stdAlgSignatureInvalid[v, RS256]
+}
+assert ExampleUnsupportedAlgorithmOrNoKeyAcceptedExcluded {
+  all v: Verification |
+    (v.outcome = Accepted and (v.jwt.alg = PS256 or (v.jwt.alg = RS256 and no keyOf[v.key]))) implies not stdAlgSignatureInvalid[v, RS256]
+}
+
+// RFC 7515 §5.1: alg is present and accurately represents the algorithm that
+// constructed the signature. An Unsecured JWS has alg none.
+pred ExampleAlgAccurate {
+  some disj t1, t2: JWT | t1.alg = RS256 and t1.signingAlg = RS256 and t2.alg = None and t2.signingAlg = None
+    and stdAlgAccurate[t1] and stdAlgAccurate[t2]
+}
+assert ExampleAlgInaccurateExcluded {
+  all t: JWT | (no t.alg or (t.alg = RS256 and t.signingAlg = PS256)) implies not stdAlgAccurate[t]
+}
+
+// RFC 7515 §5.2: the signature is validated with the algorithm alg represents,
+// and alg MUST be present.
+pred ExampleValidatedWithHeaderAlg { some v: Verification | v.outcome = Accepted and v.jwt.alg = RS256 and v.opAlg = RS256 and stdSignatureValidateAlg[v] }
+assert ExampleValidatedWithOtherAlgExcluded {
+  all v: Verification | (v.outcome = Accepted and (no v.jwt.alg or (v.jwt.alg = RS256 and v.opAlg = PS256))) implies not stdSignatureValidateAlg[v]
+}
+
+// RFC 7515 §5.2: at least one signature MUST validate, or the JWS is invalid.
+pred ExampleAcceptedSignatureValid {
+  some v: Verification | v.outcome = Accepted and v.opAlg = RS256 and v.jwt.signingAlg = RS256 and some keyOf[v.key]
+    and v.jwt.signer = keyOf[v.key] and stdSignatureValidRequired[v]
+}
+assert ExampleAcceptedSignatureInvalidExcluded {
+  all v: Verification | (v.outcome = Accepted and v.opAlg = RS256 and v.jwt.signer != keyOf[v.key]) implies not stdSignatureValidRequired[v]
+}
+
+// RFC 7515 §10.6: a library that uses the algorithm encoded in the signature
+// ensures that it corresponds to alg. Another library is outside the Condition.
+pred ExampleEmbeddedAlgorithmMatches {
+  some v: Verification | v.outcome = Accepted and v.jwt.alg = RS256 and v.jwt.signingAlg = RS256 and stdAlgSignatureMatch[v, True]
+}
+pred ExampleEmbeddedAlgorithmUnusedOutsideCondition {
+  some v: Verification, a: PkcsAlg - RS256 | v.outcome = Accepted and v.jwt.alg = RS256 and v.jwt.signingAlg = a and stdAlgSignatureMatch[v, False]
+}
+assert ExampleEmbeddedAlgorithmMismatchExcluded {
+  all v: Verification, a: PkcsAlg - RS256 |
+    (v.outcome = Accepted and v.jwt.alg = RS256 and v.jwt.signingAlg = a) implies not stdAlgSignatureMatch[v, True]
+}
+
+// RFC 7515 §6: validation fails when the algorithm requires a key, as every
+// algorithm except none does, and the key cannot be determined.
+pred ExampleNoneWithoutKeyAccepted { some v: Verification | v.outcome = Accepted and v.jwt.alg = None and no v.key and stdKeyUndeterminedFail[v] }
+pred ExampleUndeterminedKeyFails {
+  some v: Verification | v.outcome = AuthenticationFailure and v.jwt.alg = RS256 and no v.key and stdKeyUndeterminedFail[v]
+}
+assert ExampleUndeterminedKeyAcceptedExcluded {
+  all v: Verification | (v.outcome = Accepted and v.jwt.alg = RS256 and no v.key) implies not stdKeyUndeterminedFail[v]
+}
+
+// RFC 8725 §3.2: applications are designed for cryptographic agility. The
+// clause body reads it as every operation using the configured algorithm,
+// which is current, so that replacing it replaces every operation.
+pred ExampleAgileOperations {
+  some v: Verification | v.opAlg = RS256 and stdAlgAgility[v, RS256, PkcsAlg]
+}
+assert ExampleFixedOrRetiredAlgorithmExcluded {
+  all v: Verification |
+    (v.opAlg = PS256 implies not stdAlgAgility[v, RS256, PkcsAlg]) and not stdAlgAgility[v, RS256, PssAlg]
+}
+
+// RFC 8725 §3.1: alg specifies the algorithm of the cryptographic operation.
+// Without an operation the Condition does not hold.
+pred ExampleOperationUsesHeaderAlg { some v: Verification | v.jwt.alg = RS256 and v.opAlg = RS256 and stdAlgHeaderMatch[v] }
+pred ExampleNoOperationOutsideCondition { some v: Verification | v.jwt.alg = PS256 and no v.opAlg and stdAlgHeaderMatch[v] }
+assert ExampleOperationUsesOtherAlgExcluded {
+  all v: Verification | (v.jwt.alg = RS256 and v.opAlg = PS256) implies not stdAlgHeaderMatch[v]
+}
+
+// RFC 8725 §3.1: each key is used with exactly one algorithm.
+pred ExampleKeyWithOneAlgorithm {
+  some disj v1, v2: Verification | some keyOf[v1.key] and keyOf[v1.key] = keyOf[v2.key] and v1.opAlg = RS256 and v2.opAlg = RS256
+    and stdKeyAlgSingle[v1 + v2]
+}
+assert ExampleKeyWithTwoAlgorithmsExcluded {
+  all disj v1, v2: Verification |
+    (some keyOf[v1.key] and keyOf[v1.key] = keyOf[v2.key] and v1.opAlg = RS256 and v2.opAlg = PS256) implies not stdKeyAlgSingle[v1 + v2]
+}
+
+// RFC 8725 §3.1: the one algorithm of the key is checked at the operation.
+pred ExampleOperationUsesKeyAlg { some v: Verification | some v.key and v.opAlg = RS256 and stdKeyAlgCheck[v, v.key -> RS256] }
+assert ExampleOperationUsesOtherKeyAlgExcluded {
+  all v: Verification | (some v.key and v.opAlg = PS256) implies not stdKeyAlgCheck[v, v.key -> RS256]
+}
+
+// RFC 8725 §3.3: all cryptographic operations are validated, and the JWT is
+// rejected if any fails.
+pred ExampleAcceptedOperationValidates {
+  some v: Verification | v.outcome = Accepted and v.opAlg = RS256 and v.jwt.signingAlg = RS256 and some keyOf[v.key]
+    and v.jwt.signer = keyOf[v.key] and stdCryptoValidate[v]
+}
+assert ExampleAcceptedOperationFailsExcluded {
+  all v: Verification | (v.outcome = Accepted and v.opAlg = RS256 and v.jwt.signer != keyOf[v.key]) implies not stdCryptoValidate[v]
+}
+
+// RFC 8725 §3.3: both the outer and the inner operations of a Nested JWT are validated.
+pred ExampleNestedInnerValidates {
+  some v: Verification | v.outcome = Accepted and v.jwt.nested = True and v.jwt.innerValid = True and stdCryptoNestedValidate[v]
+}
+assert ExampleNestedInnerFailsExcluded {
+  all v: Verification | (v.outcome = Accepted and v.jwt.nested = True and v.jwt.innerValid = False) implies not stdCryptoNestedValidate[v]
+}
+
+// Core §2: ID Tokens MUST be signed. A token that is not an ID Token is
+// outside the Condition.
+pred ExampleIdTokenSigned { some t: JWT | t.signingAlg = RS256 and stdIdTokenSigned[t, True] }
+pred ExampleUnsignedNonIdTokenOutsideCondition { some t: JWT | t.alg = None and no t.signer and stdIdTokenSigned[t, False] }
+assert ExampleUnsignedIdTokenExcluded { all t: JWT | no t.signer implies not stdIdTokenSigned[t, True] }
+
+// Core §3.1.3.7: an ID Token not received directly from the Token Endpoint is
+// validated with the algorithm of alg. One received directly is outside the
+// Condition.
+pred ExampleIndirectIdTokenValidated {
+  some v: Verification | v.outcome = Accepted and v.jwt.alg = RS256 and v.opAlg = RS256 and v.jwt.signingAlg = RS256
+    and some keyOf[v.key] and v.jwt.signer = keyOf[v.key] and stdCodeSignatureValidate[v, True, False]
+}
+pred ExampleDirectIdTokenOutsideCondition {
+  some v: Verification | v.outcome = Accepted and no v.jwt.signer and no v.opAlg and stdCodeSignatureValidate[v, True, True]
+}
+assert ExampleIndirectIdTokenNotValidatedExcluded {
+  all v: Verification |
+    (v.outcome = Accepted and v.jwt.alg = RS256 and (v.opAlg != RS256 or v.jwt.signer != keyOf[v.key]))
+      implies not stdCodeSignatureValidate[v, True, False]
+}
+
+// Core §3.1.3.7: the Client uses the keys provided by the Issuer.
+pred ExampleIssuerKeyUsed { some v: Verification, j: JWK | v.outcome = Accepted and v.key = j and stdCodeIssuerKeys[v, True, j] }
+assert ExampleOtherKeyUsedExcluded {
+  all v: Verification, j: JWK | (v.outcome = Accepted and v.key != j) implies not stdCodeIssuerKeys[v, True, j]
+}
+
+// Core §3.2.2.11: the ID Token of the Implicit Flow is validated with the
+// algorithm of alg.
+pred ExampleImplicitIdTokenValidated {
+  some v: Verification | v.outcome = Accepted and v.jwt.alg = RS256 and v.opAlg = RS256 and v.jwt.signingAlg = RS256
+    and some keyOf[v.key] and v.jwt.signer = keyOf[v.key] and stdImplicitSignature[v, True]
+}
+assert ExampleImplicitIdTokenNotValidatedExcluded {
+  all v: Verification |
+    (v.outcome = Accepted and v.jwt.alg = RS256 and (v.opAlg != RS256 or v.jwt.signer != keyOf[v.key]))
+      implies not stdImplicitSignature[v, True]
+}
+
+// Core §16.3: the signature of a token the OpenID Provider signed is validated
+// to verify that a legitimate OpenID Provider issued it.
+pred ExampleProviderSignatureValidated {
+  some v: Verification, j: JWK | v.outcome = Accepted and v.key = j and v.opAlg = RS256 and v.jwt.signingAlg = RS256
+    and some keyOf[j] and v.jwt.signer = keyOf[j] and stdTokenSignatureValidate[v, True, j]
+}
+assert ExampleProviderSignatureNotValidatedExcluded {
+  all v: Verification, j: JWK |
+    (v.outcome = Accepted and (v.key != j or v.jwt.signer != keyOf[j])) implies not stdTokenSignatureValidate[v, True, j]
+}
+
+// Core §10.1: the signer selects an algorithm the recipient supports.
+pred ExampleSupportedAlgorithmSelected { some t: JWT | t.alg = RS256 and stdSigningAlgSelect[t, RS256] }
+// A JWT without alg has selected no algorithm, so it does not satisfy the clause either.
+assert ExampleUnsupportedAlgorithmSelectedExcluded { all t: JWT | (no t.alg or t.alg != RS256) implies not stdSigningAlgSelect[t, RS256] }
+
+// Core §10.1: RSA and ECDSA signatures set alg to an appropriate algorithm.
+pred ExampleAsymmetricAlgAppropriate {
+  some disj t1, t2: JWT | t1.alg = RS256 and t2.alg = ES256 and stdSigningAsymmetricAlg[t1, RSA] and stdSigningAsymmetricAlg[t2, EC]
+}
+assert ExampleAsymmetricAlgInappropriateExcluded {
+  all t: JWT |
+    ((some t.alg and t.alg in ES256 + HS256 + None) implies not stdSigningAsymmetricAlg[t, RSA])
+    and ((some t.alg and t.alg in RS256 + PS256 + HS256) implies not stdSigningAsymmetricAlg[t, EC])
+}
+// A JOSE Header without alg does not set it to an appropriate algorithm.
+assert ExampleAsymmetricAlgMissingExcluded {
+  all t: JWT | no t.alg implies (not stdSigningAsymmetricAlg[t, RSA] and not stdSigningAsymmetricAlg[t, EC])
+}
+
+// Core §10.1: the signing key is associated with a public key in the JWK Set
+// of the signer.
+pred ExampleSigningKeyPublished { some s: KeySet, t: JWT, j: jwks[s] | some keyOf[j] and t.signer = keyOf[j] and stdSigningKeyPublished[t, s, True] }
+assert ExampleSigningKeyUnpublishedExcluded {
+  all s: KeySet, t: JWT | (no j: jwks[s] | some t.signer and t.signer = keyOf[j]) implies not stdSigningKeyPublished[t, s, True]
+}
+
+// Core §10.1: with multiple keys in the JWK Set, kid is provided. With one key
+// the Condition does not hold.
+pred ExampleKidWithMultipleKeys {
+  some s: KeySet, t: JWT, disj j1, j2: JWK | jwks[s] = j1 + j2 and some t.kid and stdSigningKid[t, s, True]
+}
+pred ExampleNoKidWithOneKey { some s: KeySet, t: JWT, j: JWK | jwks[s] = j and no t.kid and stdSigningKid[t, s, True] }
+assert ExampleNoKidWithMultipleKeysExcluded {
+  all s: KeySet, t: JWT | (#jwks[s] = 2 and no t.kid) implies not stdSigningKid[t, s, True]
+}
+
+// Core §10.1: the key usage of the signing key supports signing.
+pred ExampleSigningKeyUsageSig {
+  some s: KeySet, t: JWT, j: jwks[s] | some keyOf[j] and t.signer = keyOf[j] and j.use = Sig and values[j.keyOps] = Verify
+    and stdSigningKeyUsage[t, s, True]
+}
+assert ExampleSigningKeyUsageEncExcluded {
+  all s: KeySet, t: JWT, j: jwks[s] |
+    (some keyOf[j] and t.signer = keyOf[j] and (j.use = Enc or values[j.keyOps] = Encrypt)) implies not stdSigningKeyUsage[t, s, True]
+}
+
+// Core §10.1: MAC-based signatures set alg to a MAC algorithm.
+pred ExampleMacAlg { some t: JWT | t.alg = HS256 and stdSigningMacAlg[t, True] }
+assert ExampleMacWithOtherAlgExcluded { all t: JWT | (some t.alg and t.alg in RS256 + ES256 + None) implies not stdSigningMacAlg[t, True] }
+// A JOSE Header without alg does not set it to a MAC algorithm.
+assert ExampleMacAlgMissingExcluded { all t: JWT | no t.alg implies not stdSigningMacAlg[t, True] }
+
+// Core §10.1: public Clients MUST NOT use symmetric signatures.
+pred ExamplePublicClientAsymmetric { some v: Verification | v.outcome = Accepted and v.jwt.alg = RS256 and stdSigningMacPublicClient[v, True] }
+assert ExamplePublicClientSymmetricExcluded {
+  all v: Verification | (v.outcome = Accepted and v.jwt.alg = HS256) implies not stdSigningMacPublicClient[v, True]
+}
+
+// ---- Commands: the examples of the standard layer ----
+
+// trace:examples RFC7517-MEMBER-NAME-UNIQUE
+run ExampleJwkNamesUnique for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-MEMBER-NAME-UNIQUE
+check ExampleJwkDuplicateNameExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-MEMBER-NAME-DUPLICATE
+run ExampleJwkDuplicateNameRejectedOrLastWins for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-MEMBER-NAME-DUPLICATE
+check ExampleJwkDuplicateNameUsedWithoutLastWinsExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-MEMBER-UNKNOWN-IGNORE
+run ExampleJwkUnknownMemberIgnored for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-MEMBER-UNKNOWN-IGNORE
+check ExampleJwkUnknownMemberDecidesExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KTY-REQUIRED
+run ExampleKtyPresent for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KTY-REQUIRED
+check ExampleKtyMissingExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KTY-FORMAT
+run ExampleKtyString for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KTY-FORMAT
+check ExampleKtyNotStringExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-USE-FORMAT
+run ExampleUseString for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-USE-FORMAT
+check ExampleUseNotStringExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-USE-OTHER-VALUES
+run ExampleUseOtherValue for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-USE-OTHER-VALUES
+check ExampleUseSigOrEncNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-USE-OPTIONAL
+run ExampleUseOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-USE-OPTIONAL
+check ExampleUseOmittedWhenRequiredExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KEY-OPS-FORMAT
+run ExampleKeyOpsStrings for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KEY-OPS-FORMAT
+check ExampleKeyOpsNotStringsExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KEY-OPS-OTHER-VALUES
+run ExampleKeyOpsOtherValue for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KEY-OPS-OTHER-VALUES
+check ExampleKeyOpsDefinedValuesNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KEY-OPS-DUPLICATE
+run ExampleKeyOpsDistinct for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KEY-OPS-DUPLICATE
+check ExampleKeyOpsDuplicateExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KEY-OPS-OPTIONAL
+run ExampleKeyOpsOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KEY-OPS-OPTIONAL
+check ExampleKeyOpsOmittedWhenRequiredExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KEY-OPS-UNRELATED
+run ExampleKeyOpsPermittedPairs for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KEY-OPS-UNRELATED
+check ExampleKeyOpsUnrelatedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-USE-KEY-OPS-TOGETHER
+run ExampleUseWithoutKeyOps for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-USE-KEY-OPS-TOGETHER
+check ExampleUseWithKeyOpsExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-USE-KEY-OPS-CONSISTENT
+run ExampleUseKeyOpsConsistent for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-USE-KEY-OPS-CONSISTENT
+check ExampleUseKeyOpsInconsistentExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-ALG-FORMAT
+run ExampleJwkAlgString for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-ALG-FORMAT
+check ExampleJwkAlgNotStringExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-ALG-OPTIONAL
+run ExampleJwkAlgOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-ALG-OPTIONAL
+check ExampleJwkAlgPresentNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KID-DISTINCT
+run ExampleKidsDistinct for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KID-DISTINCT
+check ExampleKidsSharedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KID-FORMAT
+run ExampleJwkKidString for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KID-FORMAT
+check ExampleJwkKidNotStringExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KID-OPTIONAL
+run ExampleJwkKidOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KID-OPTIONAL
+check ExampleJwkKidPresentNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-KID-HEADER-MATCH RFC7515-KID-JWK-MATCH
+run ExampleKidMatches for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-KID-HEADER-MATCH RFC7515-KID-JWK-MATCH
+check ExampleKidDiffersExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5U-OPTIONAL
+run ExampleX5uOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5U-OPTIONAL
+check ExampleX5uPresentNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5C-OPTIONAL
+run ExampleX5cOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5C-OPTIONAL
+check ExampleX5cPresentNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-OPTIONAL
+run ExampleX5tOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-OPTIONAL
+check ExampleX5tPresentNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-S256-OPTIONAL
+run ExampleX5tS256Omitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-S256-OPTIONAL
+check ExampleX5tS256PresentNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5C-FORMAT
+run ExampleX5cOneCertificate for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5C-FORMAT
+check ExampleX5cMalformedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5C-KEY-MATCH
+run ExampleX5cFirstCertificateHoldsKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5C-KEY-MATCH
+check ExampleX5cFirstCertificateOtherKeyExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5C-CHAIN
+run ExampleX5cChainCertifies for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5C-CHAIN
+check ExampleX5cChainNotCertifyingExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5C-MEMBERS-CONSISTENT
+run ExampleX5cMembersConsistent for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5C-MEMBERS-CONSISTENT
+check ExampleX5cMembersInconsistentExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-FORMAT
+run ExampleX5tSha1Form for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-FORMAT
+check ExampleX5tNotSha1FormExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-KEY-MATCH
+run ExampleX5tCertificateHoldsKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-KEY-MATCH
+check ExampleX5tCertificateOtherKeyExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-MEMBERS-CONSISTENT
+run ExampleX5tMembersConsistent for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-MEMBERS-CONSISTENT
+check ExampleX5tMembersInconsistentExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-S256-FORMAT
+run ExampleX5tS256Sha256Form for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-S256-FORMAT
+check ExampleX5tS256NotSha256FormExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-S256-KEY-MATCH
+run ExampleX5tS256CertificateHoldsKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-S256-KEY-MATCH
+check ExampleX5tS256CertificateOtherKeyExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5T-S256-MEMBERS-CONSISTENT
+run ExampleX5tS256MembersConsistent for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5T-S256-MEMBERS-CONSISTENT
+check ExampleX5tS256MembersInconsistentExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-JWKS-KEYS-REQUIRED
+run ExampleKeysArrayOfJwks for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-JWKS-KEYS-REQUIRED
+check ExampleKeysMissingOrNotJwksExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-JWKS-MEMBER-NAME-UNIQUE
+run ExampleKeySetNamesUnique for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-JWKS-MEMBER-NAME-UNIQUE
+check ExampleKeySetDuplicateNameExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-JWKS-MEMBER-NAME-DUPLICATE
+run ExampleKeySetDuplicateNameRejectedOrLastWins for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-JWKS-MEMBER-NAME-DUPLICATE
+check ExampleKeySetDuplicateNameUsedWithoutLastWinsExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-JWKS-MEMBER-UNKNOWN-IGNORE
+run ExampleKeySetUnknownMemberIgnored for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-JWKS-MEMBER-UNKNOWN-IGNORE
+check ExampleKeySetUnknownMemberDecidesExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-JWKS-KEY-IGNORE
+run ExampleUnusableKeyIgnored for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-JWKS-KEY-IGNORE
+check ExampleUnusableKeyUsedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-JWKS-KEYS-ORDER
+run ExampleKeyOrderIgnored for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-JWKS-KEYS-ORDER
+run ExampleKeyOrderMeaningAssigned for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-JWKS-KEYS-ORDER
+check ExampleKeyOrderDecidesExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-STRING-COMPARE RFC7515-STRING-COMPARE
+run ExampleSameStringsEqual for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-STRING-COMPARE RFC7515-STRING-COMPARE
+check ExampleOtherStringsNotEqual for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-BASE64URLUINT-FORMAT
+run ExampleBase64urlUInt for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-BASE64URLUINT-FORMAT
+check ExampleNotBase64urlUIntExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-BASE64URLUINT-MINIMAL
+run ExampleBase64urlUIntMinimal for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-BASE64URLUINT-MINIMAL
+check ExampleBase64urlUIntNotMinimalExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-RS256-VALIDATE
+run ExampleRS256Validates for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RS256-VALIDATE
+check ExampleRS256OtherKeyOrAlgorithmExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-RS-KEY-SIZE
+run ExampleRsKey2048 for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RS-KEY-SIZE
+check ExampleRsKeyShortExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-PS256-VALIDATE
+run ExamplePS256Validates for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-PS256-VALIDATE
+check ExamplePS256OtherKeyOrAlgorithmExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-PS-KEY-SIZE
+run ExamplePsKey2048 for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-PS-KEY-SIZE
+check ExamplePsKeyShortExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-NONE-SIGNATURE-EMPTY
+run ExampleNoneSignatureEmpty for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-NONE-SIGNATURE-EMPTY
+check ExampleNoneSignatureNotEmptyExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-NONE-RECIPIENT-VERIFY
+run ExampleNoneEmptySignatureAccepted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-NONE-RECIPIENT-VERIFY
+run ExampleNoneNonEmptySignatureRejected for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-NONE-RECIPIENT-VERIFY
+check ExampleNoneNonEmptySignatureAcceptedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-EC-PRIVATE-D
+run ExampleEcPrivateKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-EC-PRIVATE-D
+check ExampleEcPublicKeyNotPrivate for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-RSA-KTY
+run ExampleRsaKty for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RSA-KTY
+check ExampleOtherKtyNotRsa for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-RSA-PUBLIC-MEMBERS
+run ExampleRsaPublicMembers for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RSA-PUBLIC-MEMBERS
+run ExampleEcWithoutNOutsideCondition for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RSA-PUBLIC-MEMBERS
+check ExampleRsaPublicMemberMissingExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-RSA-N-FORMAT
+run ExampleRsaNBase64urlUInt for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RSA-N-FORMAT
+check ExampleRsaNNotBase64urlUIntExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-RSA-E-FORMAT
+run ExampleRsaEBase64urlUInt for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RSA-E-FORMAT
+check ExampleRsaENotBase64urlUIntExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-RSA-PRIVATE-MEMBERS
+run ExampleRsaPrivateKeys for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-RSA-PRIVATE-MEMBERS
+check ExampleRsaPublicKeyNotPrivate for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-OTH-UNSUPPORTED-NOT-USE
+run ExampleOthKeyUnusedWithoutSupport for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-OTH-UNSUPPORTED-NOT-USE
+run ExampleOthKeyUsedWithSupport for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-OTH-UNSUPPORTED-NOT-USE
+check ExampleOthKeyUsedWithoutSupportExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7518-OCT-KEY-VALUE
+run ExampleSymmetricKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7518-OCT-KEY-VALUE
+check ExampleNotSymmetricKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC9964-AKP-ALG-REQUIRED
+run ExampleAkpWithAlg for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC9964-AKP-ALG-REQUIRED
+run ExampleRsaWithoutAlgOutsideCondition for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC9964-AKP-ALG-REQUIRED
+check ExampleAkpWithoutAlgExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC9964-AKP-PUB-REQUIRED
+run ExampleAkpWithPub for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC9964-AKP-PUB-REQUIRED
+check ExampleAkpWithoutPubExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC9964-AKP-PRIV-PUBLIC-KEY
+run ExampleAkpPublicKeyWithoutPriv for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC9964-AKP-PRIV-PUBLIC-KEY
+run ExampleAkpPrivateKeyWithPriv for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC9964-AKP-PRIV-PUBLIC-KEY
+check ExampleAkpPublicKeyWithPrivExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-SIGNING-KEYS
+run ExampleSigningKeyInKeySet for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-SIGNING-KEYS
+check ExampleSigningKeyOutsideKeySetExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-ENCRYPTION-KEYS
+run ExampleEncryptionKeyInKeySet for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-ENCRYPTION-KEYS
+check ExampleOnlySigningKeysNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-USE-REQUIRED
+run ExampleSigningAndEncryptionKeysWithUse for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-USE-REQUIRED
+run ExampleSigningKeysWithoutUseOutsideCondition for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-USE-REQUIRED
+check ExampleKeyWithoutUseExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-KEY-DUAL-USE
+run ExampleSigningOnlyKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-KEY-DUAL-USE
+check ExampleDualUseKeyExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-X5C
+run ExampleKeySetWithX5c for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-X5C
+check ExampleKeySetWithoutX5cNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-X5C-BARE-KEY-PRESENT
+run ExampleX5cWithBareKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-X5C-BARE-KEY-PRESENT
+check ExampleX5cWithoutBareKeyExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-X5C-BARE-KEY-MATCH
+run ExampleX5cBareKeyMatches for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-X5C-BARE-KEY-MATCH
+check ExampleX5cBareKeyMismatchExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCD-JWKS-NO-PRIVATE
+run ExampleKeySetWithoutPrivate for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCD-JWKS-NO-PRIVATE
+check ExamplePrivateKeyInKeySetExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7515-ALG-SIGNATURE-INVALID
+run ExampleSupportedAlgorithmWithKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-ALG-SIGNATURE-INVALID
+check ExampleUnsupportedAlgorithmOrNoKeyAcceptedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7515-ALG-ACCURATE
+run ExampleAlgAccurate for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-ALG-ACCURATE
+check ExampleAlgInaccurateExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7515-SIGNATURE-VALIDATE-ALG
+run ExampleValidatedWithHeaderAlg for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-SIGNATURE-VALIDATE-ALG
+check ExampleValidatedWithOtherAlgExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7515-SIGNATURE-VALID-REQUIRED
+run ExampleAcceptedSignatureValid for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-SIGNATURE-VALID-REQUIRED
+check ExampleAcceptedSignatureInvalidExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7515-ALG-SIGNATURE-MATCH
+run ExampleEmbeddedAlgorithmMatches for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-ALG-SIGNATURE-MATCH
+run ExampleEmbeddedAlgorithmUnusedOutsideCondition for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-ALG-SIGNATURE-MATCH
+check ExampleEmbeddedAlgorithmMismatchExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7515-KEY-UNDETERMINED-FAIL
+run ExampleNoneWithoutKeyAccepted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-KEY-UNDETERMINED-FAIL
+run ExampleUndeterminedKeyFails for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7515-KEY-UNDETERMINED-FAIL
+check ExampleUndeterminedKeyAcceptedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC8725-ALG-AGILITY
+run ExampleAgileOperations for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC8725-ALG-AGILITY
+check ExampleFixedOrRetiredAlgorithmExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC8725-ALG-HEADER-MATCH
+run ExampleOperationUsesHeaderAlg for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC8725-ALG-HEADER-MATCH
+run ExampleNoOperationOutsideCondition for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC8725-ALG-HEADER-MATCH
+check ExampleOperationUsesOtherAlgExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC8725-KEY-ALG-SINGLE
+run ExampleKeyWithOneAlgorithm for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC8725-KEY-ALG-SINGLE
+check ExampleKeyWithTwoAlgorithmsExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC8725-KEY-ALG-CHECK
+run ExampleOperationUsesKeyAlg for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC8725-KEY-ALG-CHECK
+check ExampleOperationUsesOtherKeyAlgExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC8725-CRYPTO-VALIDATE
+run ExampleAcceptedOperationValidates for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC8725-CRYPTO-VALIDATE
+check ExampleAcceptedOperationFailsExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC8725-CRYPTO-NESTED-VALIDATE
+run ExampleNestedInnerValidates for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC8725-CRYPTO-NESTED-VALIDATE
+check ExampleNestedInnerFailsExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-ID-TOKEN-SIGNED
+run ExampleIdTokenSigned for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-ID-TOKEN-SIGNED
+run ExampleUnsignedNonIdTokenOutsideCondition for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-ID-TOKEN-SIGNED
+check ExampleUnsignedIdTokenExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-CODE-SIGNATURE-VALIDATE
+run ExampleIndirectIdTokenValidated for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-CODE-SIGNATURE-VALIDATE
+run ExampleDirectIdTokenOutsideCondition for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-CODE-SIGNATURE-VALIDATE
+check ExampleIndirectIdTokenNotValidatedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-CODE-ISSUER-KEYS
+run ExampleIssuerKeyUsed for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-CODE-ISSUER-KEYS
+check ExampleOtherKeyUsedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-IMPLICIT-SIGNATURE
+run ExampleImplicitIdTokenValidated for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-IMPLICIT-SIGNATURE
+check ExampleImplicitIdTokenNotValidatedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-TOKEN-SIGNATURE-VALIDATE
+run ExampleProviderSignatureValidated for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-TOKEN-SIGNATURE-VALIDATE
+check ExampleProviderSignatureNotValidatedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-ALG-SELECT
+run ExampleSupportedAlgorithmSelected for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-ALG-SELECT
+check ExampleUnsupportedAlgorithmSelectedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-ASYMMETRIC-ALG
+run ExampleAsymmetricAlgAppropriate for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-ASYMMETRIC-ALG
+check ExampleAsymmetricAlgInappropriateExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-ASYMMETRIC-ALG
+check ExampleAsymmetricAlgMissingExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-KEY-PUBLISHED
+run ExampleSigningKeyPublished for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-KEY-PUBLISHED
+check ExampleSigningKeyUnpublishedExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-KID
+run ExampleKidWithMultipleKeys for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-KID
+run ExampleNoKidWithOneKey for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-KID
+check ExampleNoKidWithMultipleKeysExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-KEY-USAGE
+run ExampleSigningKeyUsageSig for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-KEY-USAGE
+check ExampleSigningKeyUsageEncExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-MAC-ALG
+run ExampleMacAlg for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-MAC-ALG
+check ExampleMacWithOtherAlgExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-MAC-ALG
+check ExampleMacAlgMissingExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples OIDCC-SIGNING-MAC-PUBLIC-CLIENT
+run ExamplePublicClientAsymmetric for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples OIDCC-SIGNING-MAC-PUBLIC-CLIENT
+check ExamplePublicClientSymmetricExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0

@@ -113,6 +113,7 @@ definitions:
           - "JWT Validation"
           - "Implementation Requirements"
           - "JWT String Comparison"
+          - "Security Considerations"
     target_type: "RFC 7519 Clause"
     id_format: name
   RFC7797:
@@ -146,17 +147,20 @@ definitions:
     declarations:
       - file: docs/external/standards/oidc-core.md
         sections:
+          - "Terminology"
           - "ID Token Claims"
           - "ID Token Validation in the Authorization Code Flow"
           - "ID Token Validation in the Implicit and Hybrid Flows"
           - "Signing"
           - "String Operations"
+          - "Security Considerations"
     target_type: "OpenID Connect Core Clause"
     id_format: name
   OIDCD:
     declarations:
       - file: docs/external/standards/oidc-discovery.md
         sections:
+          - "Issuer Discovery"
           - "OpenID Provider Metadata"
           - "Obtaining and Validating the Configuration"
           - "String Operations"

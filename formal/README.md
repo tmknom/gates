@@ -14,7 +14,7 @@
 追跡の検査は、[Traceability Policy](../docs/contributing/traceability.md) の規則を満たさない箇所を `ファイル:行: 内容` の形で出力し、一つでもあれば失敗します。
 `docs/` の定義、関係の表、`formal/` の注釈、`internal/` のテストの注釈を変えたら、`make trace` で確かめます。
 報告ごとの直し方は、Traceability Policy の Trace Check の節にあります。
-条項と GOJ を形式化する述語と、確かめる検査とテストを探すときは、`make trace-map` が出力する表を使います。
+条項と GOJ を形式化する述語と、確かめる検査、テスト、例の検査を探すときは、`make trace-map` が出力する表を使います。
 
 仕様の正本は [Requirements](../docs/spec/requirements.md)、[Acceptance Criteria](../docs/spec/acceptance-criteria.md)、`docs/design/` の設計文書です。
 モデルと仕様が食い違ったら、どちらが正しいかを検討し、仕様を変える場合は正本を先に直します。

@@ -71,11 +71,15 @@
 ; trace:formalizes RFC8725-TYP-PREFIX-OMIT
 (define-fun std-typ-prefix-omitted ((h Header)) Bool
   (media-type-prefix-omitted h "typ"))
-; explicit is the Condition: the JWT uses explicit typing.
+; explicit is the Condition: the JWT uses explicit typing. The format is
+; application/example+jwt with a non-empty example and no other '/'; the
+; application/ prefix may be omitted (RFC8725-TYP-PREFIX-OMIT).
 ; trace:formalizes RFC8725-TYP-MEDIA-TYPE
 (define-fun std-typ-media-type ((h Header) (explicit Bool)) Bool
   (=> explicit
       (and (string-member h "typ")
-           (str.suffixof "+jwt" (string-member-value h "typ")))))
+           (let ((s (string-member-value h "typ")))
+             (let ((t (ite (str.prefixof "application/" s) (str.substr s 12 (- (str.len s) 12)) s)))
+               (and (str.suffixof "+jwt" t) (< 4 (str.len t)) (not (str.contains t "/"))))))))
 ; trace:unformalized RFC8725-TYP-NESTED モデルは一つの JOSE Header を扱い、Nested JWT の内側の JWT を表さない
 ; trace:unformalized RFC8725-TYP-NEW-USE JWT の新しい用途を設計するときの定めで、一つの JWT の受理の判定ではない

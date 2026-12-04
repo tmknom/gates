@@ -79,6 +79,7 @@ GATES の役割に当たる強い規範と推奨の規範の条項は、すべ�
 - **Implementation**：JWS、JWT、JWK、JWK Set を処理する実装。GATES のコードと、GATES が使うライブラリを合わせたものが当たる
 - **Implementer**：標準仕様が許す選択（時刻の判定の猶予など）を決める実装者。GATES の設計が当たる
 - **Library**：JWT の暗号操作を行うライブラリ。GATES が使うライブラリが当たる。ライブラリが備えない検証は、ライブラリを使う GATES のコードが補う（RFC8725-CRYPTO-VALIDATE の本文）
+- **Consumer**：JWK を使う主体。GATES は GitHub Actions OIDC Provider の JWKS の JWK を署名の検証に使う主体として当たる
 - **JSON Parser**、**JWS Parser**、**JWT Parser**、**JWK Parser**、**JWK Set Parser**：JOSE Header、Claims Set、JWK、JWK Set を読み取る処理。GATES のコードと、GATES が使うライブラリが当たる
 
 Issuer、Producer、OpenID Provider、Signer は、GATES 用 OIDC JWT と鍵情報を作る GitHub が当たる Actor で、GATES の役割ではありません。
