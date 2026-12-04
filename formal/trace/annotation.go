@@ -13,6 +13,7 @@ type annotationKind string
 const (
 	formalizes   annotationKind = "formalizes"
 	checks       annotationKind = "checks"
+	examples     annotationKind = "examples"
 	unformalized annotationKind = "unformalized"
 )
 
@@ -63,9 +64,9 @@ type commentSyntax struct {
 	annotation *regexp.Regexp
 	// definition matches the line a trace:formalizes must precede.
 	definition *regexp.Regexp
-	// command matches the line a trace:checks of a model must precede,
-	// capturing the command and the number after expect. When nil, the
-	// checks annotation goes on the line after the "; expect:" line instead.
+	// command matches the line a trace:checks or a trace:examples of a model
+	// must precede, capturing the command and the number after expect. When
+	// nil, the annotation goes on the line after the "; expect:" line instead.
 	command *regexp.Regexp
 	// test matches the line a trace:checks of a test must precede.
 	test *regexp.Regexp
@@ -135,7 +136,7 @@ func parseAnnotations(name, content string) ([]annotation, []finding) {
 			next = textLines[i+1]
 		}
 		switch kind {
-		case formalizes, checks:
+		case formalizes, checks, examples:
 			if len(tokens) == 0 {
 				report(line, "trace:%s lists no ID", kind)
 				continue
@@ -146,6 +147,9 @@ func parseAnnotations(name, content string) ([]annotation, []finding) {
 					report(line, "%q is not an ID", token)
 					continue
 				}
+				if kind == examples && !isStandardClause(token) {
+					report(line, "trace:examples lists %s, which is not a standard clause", token)
+				}
 				a.ids = append(a.ids, token)
 			}
 			if kind == formalizes && syntax.definition != nil && !syntax.definition.MatchString(next) {
@@ -154,22 +158,33 @@ func parseAnnotations(name, content string) ([]annotation, []finding) {
 			if kind == checks && syntax.test != nil && !syntax.test.MatchString(next) {
 				report(line, "trace:checks must be on the line just before a test")
 			}
-			if kind == checks && syntax.definition != nil {
+			if kind == examples && syntax.definition == nil {
+				report(line, "trace:examples must be in a formal check")
+			}
+			if (kind == checks || kind == examples) && syntax.definition != nil {
 				if syntax.command != nil {
 					c := syntax.command.FindStringSubmatch(next)
-					if c == nil {
-						report(line, "trace:checks must be on the line just before a check or run command")
-					} else {
+					switch {
+					case c == nil:
+						report(line, "trace:%s must be on the line just before a check or run command", kind)
+					case kind == checks:
 						command, expect := c[1], c[2]
 						a.universal = command == "check" && expect == "0"
 						a.witness = expect == "1"
+					case c[2] == "":
+						// Alloy passes a command without expect whatever it
+						// finds, so such a command shows no verdict on the
+						// examples.
+						report(line, "trace:examples needs a check or run command with expect")
 					}
 				} else {
 					if line != 2 || !expectLine.MatchString(textLines[0]) {
-						report(line, `trace:checks must be on the line after "; expect:"`)
+						report(line, `trace:%s must be on the line after "; expect:"`, kind)
 					}
-					a.universal = line == 2 && allUnsat.MatchString(textLines[0])
-					a.witness = line == 2 && allSat.MatchString(textLines[0])
+					if kind == checks {
+						a.universal = line == 2 && allUnsat.MatchString(textLines[0])
+						a.witness = line == 2 && allSat.MatchString(textLines[0])
+					}
 				}
 			}
 			annotations = append(annotations, a)

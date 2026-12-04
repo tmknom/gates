@@ -19,8 +19,12 @@ JWT の生の文字列に CR / LF を含む場合も拒否します。JWS Compac
 | Satisfies | RFC7515-BASE64URL-FORMAT | なし |
 | Satisfies | RFC7515-COMPACT-FORMAT | なし |
 | Satisfies | RFC7515-KEY-HEADER-PROTECT | JWS Compact Serialization だけを受理するため、`kid` を含む JOSE Header はすべて JWS Protected Header で、署名が完全性を保護する。信頼の判断に鍵だけを使う場合の例外には頼らない |
+| Satisfies | RFC7519-IMPL-ENCRYPTED-OPTIONAL | 暗号化した JWT に対応せず、JWE Compact Serialization を拒否する |
 | Satisfies | RFC7519-SERIALIZATION | なし |
-| Satisfies | RFC7519-VALIDATE-REJECT | RFC 7519 §7.2 の手順のうち、`.` で区切った各部分を改行や空白を含まずに Base64url デコードできることの確認に当たる |
+| Satisfies | RFC7519-VALIDATE-HEADER-BASE64URL | なし |
+| Satisfies | RFC7519-VALIDATE-JWS-OR-JWE | `.` で区切った部分の数で JWS と判別し、5 つの部分の JWE Compact Serialization を拒否する |
+| Satisfies | RFC7519-VALIDATE-MESSAGE-BASE64URL | JWS Payload を改行や空白を含まずに Base64url デコードできることを確かめる |
+| Satisfies | RFC7519-VALIDATE-PERIOD | なし |
 | Narrows | RFC7519-SERIALIZATION | JWE Compact Serialization を拒否する。GATES 用 OIDC JWT は署名した JWT で、GATES は復号の鍵を持たないため |
 | Accepts | GH-OIDC-HEADER-OBSERVED | なし |
 
@@ -40,7 +44,7 @@ JOSE Header で、エスケープ解除後に同一となる JSON 名の重複�
 | Satisfies | RFC7515-HEADER-NAME-UNIQUE | なし |
 | Satisfies | RFC7515-JSON-STRICT | なし |
 | Satisfies | RFC7515-JSON-TRAILING-INVALID | なし |
-| Satisfies | RFC7519-VALIDATE-REJECT | RFC 7519 §7.2 の手順のうち、JOSE Header が UTF-8 で表した完全に有効な JSON オブジェクトであることの確認に当たる |
+| Satisfies | RFC7519-VALIDATE-HEADER-JSON | なし |
 | Satisfies | RFC8725-UTF8-APPLICATION | なし |
 | Satisfies | RFC8725-UTF8-IMPLEMENTATION | なし |
 | Accepts | GH-OIDC-HEADER-OBSERVED | なし |
@@ -111,10 +115,12 @@ JOSE Header で、エスケープ解除後に同一となる JSON 名の重複�
 
 ### GOJ-HEADER-CTY `cty`
 
-`cty` が存在する JWT は、値を問わず拒否します。`cty` を一律に拒否するのは、Nested JWT に対応しない GATES の JWS プロファイルの追加制約です。GATES は `cty` の意味を理解したうえで拒否するため、理解しない Header Parameter の無視（RFC7515-HEADER-DEFINED-UNKNOWN-IGNORE）の対象ではありません。
+`cty` が存在する JWT は、値を問わず拒否します。`cty` を一律に拒否するのは、Nested JWT に対応しない（RFC7519-IMPL-NESTED-OPTIONAL）GATES の JWS プロファイルの追加制約です。GATES は `cty` の意味を理解したうえで拒否するため、理解しない Header Parameter の無視（RFC7515-HEADER-DEFINED-UNKNOWN-IGNORE）の対象ではありません。
 
 | Relation | Clause | Note |
 |---|---|---|
+| Satisfies | RFC7519-IMPL-NESTED-OPTIONAL | Nested JWT に対応せず、`cty` を持つ JWT を値を問わず拒否する |
+| Satisfies | RFC7519-VALIDATE-NESTED | `cty` を持つ JWT を拒否するため、Nested JWT を受理しない |
 | Narrows | RFC7515-CTY-OPTIONAL | `cty` を持つ JWT を、値を問わず拒否する。GATES は Nested JWT に対応せず、Claims Set のほかの内容を受理しないため |
 | Accepts | GH-OIDC-HEADER-OBSERVED | なし |
 | Possibly Rejects | GH-OIDC-HEADER-PARAMETERS | `cty` を持つ JWT を拒否する。GitHub が `cty` を加えても、GATES が対応しない Nested JWT を受理しないことを優先する |
@@ -178,6 +184,7 @@ JOSE Header で、エスケープ解除後に同一となる JSON 名の重複�
 | Relation | Clause | Note |
 |---|---|---|
 | Satisfies | RFC7515-HEADER-EXTENSION-UNKNOWN-IGNORE | なし |
+| Satisfies | RFC7519-VALIDATE-HEADER-PARAMETERS | 理解しないときに無視すると RFC 7515 が定める Header Parameter だけを無視する。`crit` に挙げた拡張は GOJ-HEADER-CRIT が拒否する |
 | Possibly Rejects | GH-OIDC-HEADER-PARAMETERS | JSON の文字列でない `nonce` を持つ JWT を拒否する。検証ライブラリが `nonce` を文字列として解析するためで、ほかの未知の Header Parameter は拒否しない |
 
 ## Discovery
@@ -191,6 +198,7 @@ GATES は、認証 Endpoint、`client_id`、`nonce` を前提にした OpenID Co
 ### GOJ-DISCOVERY-ISSUER Discovery の取得と `issuer`
 
 署名検証鍵は、[OIDC JWT Claims](oidc-jwt-claims.md) の GOJ-ISS の固定 Issuer の検証済み Discovery / JWKS だけから得ます。
+Issuer は GOJ-ISS が固定するため、Issuer の発見は行いません。
 固定 Issuer の Discovery を、サーバー証明書を検証する TLS 1.3 の HTTPS で、リダイレクトに従わずに取得し、`issuer` が固定 Issuer と **一致することを確認した Metadata** だけを使用します。
 
 | Relation | Clause | Note |
@@ -200,13 +208,15 @@ GATES は、認証 Endpoint、`client_id`、`nonce` を前提にした OpenID Co
 | Satisfies | OIDCD-CONFIG-TLS-CHECK | なし |
 | Satisfies | OIDCD-CONFIG-VALIDATION-ABORT | なし |
 | Satisfies | OIDCD-CONFIG-VALIDATION-UNUSED | なし |
+| Satisfies | OIDCD-ISSUER-DISCOVERY-OPTIONAL | Issuer の発見を省き、固定 Issuer の設定を取得する |
 | Satisfies | OIDCD-STRING-CODE-POINT | なし |
 | Satisfies | OIDCD-STRING-NO-NORMALIZATION | なし |
 | Satisfies | OIDCD-STRING-UNESCAPE | なし |
-| Satisfies | OIDCD-TLS-BCP195 | TLS 1.3 だけを使う。BCP 195 の RFC 9325 §3.1.1 は TLS 1.2 への対応を MUST とするが、根拠は広い相互運用性で、同じ節は広い相互運用性が問題にならない場合に TLS 1.2 を省くことを認める（MAY）。取得先は固定 Issuer だけで TLS 1.3 に対応するため、TLS 1.2 を省き、TLS 1.2 の暗号スイートの選び方（RFC 9325 §4.2）が問題にならないようにする |
 | Satisfies | OIDCD-TLS-CERTIFICATE | なし |
 | Satisfies | OIDCD-TLS-CONFIDENTIALITY | なし |
 | Satisfies | OIDCD-TLS-SUPPORT | なし |
+| Satisfies | RFC7515-TLS-CONFIDENTIALITY | なし |
+| Satisfies | RFC7515-TLS-SERVER-IDENTITY | なし |
 | Accepts | GH-OIDC-DISCOVERY-ISSUER | なし |
 | Accepts | GH-OIDC-DISCOVERY-LOCATION | なし |
 | Accepts | GH-OIDC-ISS | なし |
@@ -225,10 +235,11 @@ JWT の Header やリクエストが任意の鍵取得 URL を指定すること
 | Relation | Clause | Note |
 |---|---|---|
 | Satisfies | OIDCD-JWKS-URI-HTTPS | なし |
-| Satisfies | OIDCD-TLS-BCP195 | GOJ-DISCOVERY-ISSUER と同じく、TLS 1.3 だけを使う |
 | Satisfies | OIDCD-TLS-CERTIFICATE | なし |
 | Satisfies | OIDCD-TLS-CONFIDENTIALITY | なし |
 | Satisfies | OIDCD-TLS-SUPPORT | なし |
+| Satisfies | RFC7515-TLS-CONFIDENTIALITY | なし |
+| Satisfies | RFC7515-TLS-SERVER-IDENTITY | なし |
 | Satisfies | RFC8725-ISS-KEY-VALIDATE | GOJ-ISS とともに満たす。`iss` を固定の Issuer に限り、鍵をその Issuer の `jwks_uri` だけから得る |
 | Accepts | GH-OIDC-DISCOVERY-JWKS-URI | なし |
 
@@ -390,6 +401,7 @@ JWKS 内のいずれかの JWK が `kty=oct`、または `kty` を問わず秘�
 | Relation | Clause | Note |
 |---|---|---|
 | Satisfies | OIDCD-JWKS-NO-PRIVATE | なし |
+| Satisfies | RFC7518-OTH-UNSUPPORTED-NOT-USE | GATES は秘密鍵に対応しない。`oth` を含む JWK があれば JWK Set 全体を拒否し、その鍵を含むどの鍵も使わない |
 | Satisfies | RFC9964-AKP-PRIV-PUBLIC-KEY | なし |
 | Accepts | GH-OIDC-JWKS-RSA-MEMBERS | なし |
 
@@ -454,10 +466,11 @@ JWK の受理条件（GOJ-JWK-JSON、GOJ-JWK-RSA、GOJ-JWK-KID、GOJ-JWK-USAGE�
 
 | Relation | Clause | Note |
 |---|---|---|
+| Satisfies | OIDCC-TOKEN-SIGNATURE-VALIDATE | GOJ-DISCOVERY-JWKS-URI とともに満たす。鍵を固定 Issuer の `jwks_uri` だけから得て署名を検証し、その Issuer が発行したことを確かめる |
 | Satisfies | RFC7515-SIGNATURE-VALID-REQUIRED | なし |
 | Satisfies | RFC7515-SIGNATURE-VALIDATE-ALG | なし |
 | Satisfies | RFC7518-RS256-VALIDATE | なし |
-| Satisfies | RFC7519-VALIDATE-REJECT | RFC 7519 §7.2 の手順のうち、JWS の検証に当たる |
+| Satisfies | RFC7519-VALIDATE-JWS | なし |
 | Satisfies | RFC8725-ALG-HEADER-MATCH | なし |
 | Satisfies | RFC8725-CRYPTO-VALIDATE | なし |
 | Satisfies | RFC8725-KEY-ALG-CHECK | なし |
@@ -487,12 +500,10 @@ GATES の役割に当たる Actor は [OIDC JWT Profile](oidc-jwt-profile.md) �
 | RFC7515-JKU-INTEGRITY | `jku` が参照する資源を取得する場合に限る。GATES は `jku` の URL から取得しない（GOJ-HEADER-KEY-REFERENCE） |
 | RFC7515-JKU-SERVER-IDENTITY | `jku` が参照する資源を取得する場合に限る。GATES は `jku` の URL から取得しない（GOJ-HEADER-KEY-REFERENCE） |
 | RFC7515-JKU-TLS | `jku` が参照する資源を取得する場合に限る。GATES は `jku` の URL から取得しない（GOJ-HEADER-KEY-REFERENCE） |
-| RFC7515-TLS-CONFIDENTIALITY | `jku` と `x5u` が参照する資源の取得の要件に限る（条項の本文）。GATES は取得しない。Discovery と JWKS の取得の TLS は、GOJ-DISCOVERY-ISSUER の OIDCD-TLS-CONFIDENTIALITY と OIDCD-TLS-CERTIFICATE で満たす |
-| RFC7515-TLS-SERVER-IDENTITY | `jku` と `x5u` が参照する資源の取得の要件に限る（条項の本文）。GATES は取得しない。Discovery と JWKS の取得のサーバー証明書の検証は、GOJ-DISCOVERY-ISSUER の OIDCD-TLS-CERTIFICATE で満たす |
 | RFC7515-TLS-SUPPORT | `jku` か `x5u` に対応する実装に限る。GATES は対応しない（GOJ-HEADER-KEY-REFERENCE） |
 | RFC7515-TYP-PREFIX-RESTORE | `typ` の値を使う Recipient に限る。GATES は `typ` の値を使わない（GOJ-HEADER-TYP） |
-| RFC7515-UNICODE-NON-BMP-REJECT | JSON の実装が基本多言語面の外の文字を保持して比較できない場合に限る。GATES が使う Go の JSON の実装は、これらの文字を UTF-8 で保持して比較する |
-| RFC7515-X5C-CHAIN-VALIDATE | Header の `x5c` が運ぶ証明書の鍵で JWS を検証する場合に限る（条項の本文）。GATES は Header の `x5c` を鍵の特定にも信頼の判断にも使わず、鍵は固定 Issuer の JWKS だけから得る（GOJ-HEADER-KEY-REFERENCE、GOJ-DISCOVERY-JWKS-URI） |
+| RFC7515-UNICODE-NON-BMP-REJECT | JSON の実装が基本多言語面の外の文字を保持して比較できない場合に限る。GATES が JOSE Header と Claims Set（RFC7519-CLAIMS-JWS-CONSIDERATIONS）の読み取りに使う Go の JSON の実装は、これらの文字を UTF-8 で保持して比較する |
+| RFC7515-X5C-CHAIN-VALIDATE | Header の `x5c` が運ぶ証明書の鍵で JWS を検証する場合に限る（条項の本文の解釈。文言どおりには `x5c` を含むすべての JWS に及ぶ）。GATES は Header の `x5c` を鍵の特定にも信頼の判断にも使わず、鍵は固定 Issuer の JWKS だけから得る（GOJ-HEADER-KEY-REFERENCE、GOJ-DISCOVERY-JWKS-URI）。原文が検証の失敗で無効とするのは証明書と証明書の連鎖で、GATES はその証明書を使わないため、検証しても受理の判定は変わらない |
 | RFC7515-X5U-INTEGRITY | `x5u` が参照する資源を取得する場合に限る。GATES は `x5u` の URL から取得しない（GOJ-HEADER-KEY-REFERENCE） |
 | RFC7515-X5U-SERVER-IDENTITY | `x5u` が参照する資源を取得する場合に限る。GATES は `x5u` の URL から取得しない（GOJ-HEADER-KEY-REFERENCE） |
 | RFC7515-X5U-TLS | `x5u` が参照する資源を取得する場合に限る。GATES は `x5u` の URL から取得しない（GOJ-HEADER-KEY-REFERENCE） |
@@ -505,7 +516,6 @@ GATES の役割に当たる Actor は [OIDC JWT Profile](oidc-jwt-profile.md) �
 | RFC7797-B64-CONSISTENT | `b64` を使うアプリケーションの文脈に限る。GATES は `b64` を持つ JWT を受理しない（GOJ-HEADER-B64） |
 | RFC8725-ALG-NONE-GENERATE | JWT を生成するライブラリに限る。GATES 用 OIDC JWT の検証では JWT を生成しない |
 | RFC8725-CRYPTO-NESTED-VALIDATE | Nested JWT に限る。GATES は Nested JWT を受理しない（GOJ-HEADER-CTY） |
-| RFC8725-TYP-MEDIA-TYPE | JWT に明示的な型付けを使う場合に限る。型付けは JWT を発行する GitHub が決め、GATES は `typ` の値を使わない（GOJ-HEADER-TYP） |
 
 ## Standard Clauses Not Followed
 
@@ -513,13 +523,15 @@ GATES の役割に当たる推奨の規範の条項のうち、GATES に適用�
 
 | Clause | Reason |
 |---|---|
+| OIDCC-VALIDATION-NO-EARLY-TERMINATION | GATES の署名の検証は `RS256` の公開鍵による検証だけで（GOJ-SIGNATURE）、復号と MAC の検証を行わない。検証に使う公開鍵、署名、JWT は攻撃者も知り得る値で、誤りを見つけた時点で検証を終えても、処理時間の差から実効的な鍵長を縮める情報は得られない。標準ライブラリの検証は誤りを見つけた時点で終わるため、従うには検証を自前で実装し直すことになり、誤りを持ち込む余地のほうが大きい |
+| OIDCD-TLS-BCP195 | GATES は Discovery と JWKS を TLS 1.3 だけで取得する（GOJ-DISCOVERY-ISSUER、GOJ-DISCOVERY-JWKS-URI）。BCP 195 の RFC 9325 §3.1.1 は、実装に TLS 1.2 への対応を MUST とする。BCP 195 に含まれる RFC 9852 §5 は TLS 1.2 への対応を MAY に緩めるが、対象は TLS を使う新しいプロトコルで、GATES はこの緩和に頼らない。取得先は TLS 1.3 に対応する固定 Issuer だけで、TLS 1.2 に対応しても接続できる相手は増えないため、TLS 1.2 を省き、BCP 195 のすべてに従うとは主張しない |
 | RFC8725-TYP-NEW-USE | GATES 用 OIDC JWT の型付けは発行する GitHub が決め、GATES は型付けを求められない。GATES は、同じ Issuer が発行するほかの種類の JWT と Audience で区別する（GOJ-AUD の RFC8725-KIND-EXCLUSIVE） |
 
 ## Verification Cases
 
 | 対象 | 受理例・拒否例の焦点 | 期待結果 |
 |---|---|---|
-| JSON の曖昧さ | Header の重複名、Unicode エスケープによる重複、不正 UTF-8 | 署名が正しくても拒否 |
+| JSON の曖昧さ | Header の重複名、Unicode エスケープによる重複、不正 UTF-8、UTF-16 と UTF-32 で符号化した JSON | 署名が正しくても拒否 |
 | JOSE Header | 未知 Header、`crit`、`b64`、`cty=JWT` / `cty=jwt` / その他の `cty`、`alg=none`、`kid` 欠落、改行入り JWT | 未知 Header は無視し、`cty` を含む未対応の形式・拡張を拒否 |
 | JWKS | `kid` 不在、除外した JWK だけが一致、複数一致、2048 bit 未満の法、`use`・`key_ops`・`alg` の不整合、公開指数の境界、`x5c`・Key Usage の不整合、2 個以上の証明書を含む `x5c` の署名の関係、鍵ゼロ、秘密情報混入、取得障害 | GOJ-JWKS-FORMAT、GOJ-JWKS-SECRET、GOJ-JWKS-USABLE、GOJ-JWKS-KID、GOJ-SIGNATURE の分類に一致し、すべて Fail Closed |
 

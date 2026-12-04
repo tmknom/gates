@@ -36,12 +36,12 @@ const claimsDocument = "docs/design/oidc-jwt-claims.md"
 
 // The line numbers of the fixture that findings point to.
 const (
-	claimsSatisfiesLine  = 6
-	claimsAcceptsLine    = 8
+	claimsSatisfiesLine   = 6
+	claimsAcceptsLine     = 8
 	claimsPossiblyLine    = 9
 	claimsNotFollowedLine = 14
 	claimsNotAppliedLine  = 19
-	jwtRejectLine        = 1
+	jwtRejectLine         = 1
 )
 
 // actorsOfRoles returns the OIDC JWT Profile of the fixture with actors as the
@@ -132,6 +132,7 @@ func repository(files map[string]string) fstest.MapFS {
 			"; trace:checks GOJ-AUD GH-OIDC-AUD-X",
 			"(check-sat)",
 		))},
+		standardExamplesCheck:               {Data: []byte(standardExamples("RFC7519-AUD-REJECT RFC7519-AUD-FORMAT"))},
 		"internal/x/x_test.go":              {Data: []byte(lines("//trace:checks AC-AUTHN-001", "func TestX(t *testing.T) {}"))},
 		".github/actions/a/a_test.go":       {Data: []byte(lines("package a"))},
 		"terraform/tests/kms.tftest.hcl":    {Data: []byte(lines("# trace:checks AC-AUTHN-001", `run "x" {`))},
@@ -141,6 +142,16 @@ func repository(files map[string]string) fstest.MapFS {
 		fsys[name] = &fstest.MapFile{Data: []byte(content)}
 	}
 	return fsys
+}
+
+// standardExamplesCheck is the fixture's check of the standard clauses on
+// examples.
+const standardExamplesCheck = "formal/z3/checks/examples/standards-rfc7519.smt2"
+
+// standardExamples returns the fixture's check of the standard clauses on
+// examples, listing ids in its trace:examples.
+func standardExamples(ids string) string {
+	return lines("; expect: sat unsat", "; trace:examples "+ids, "(check-sat)", "(check-sat)")
 }
 
 // goTest returns a Go test file whose test declares annotation.
@@ -499,7 +510,7 @@ func TestCheck(t *testing.T) {
 			want:  []finding{{path: claimsDocument, line: claimsNotFollowedLine + 1, message: "RFC7519-AUD-SHOULD is in the table of standard clauses not followed and in a Satisfies or Narrows row"}},
 		},
 		{
-			name: "missing list of the Actors that are GATES roles is reported",
+			name:  "missing list of the Actors that are GATES roles is reported",
 			files: map[string]string{actorsDocument: lines("## Rule ID")},
 			want:  []finding{{path: actorsDocument, line: 1, message: "no list of the Actors that are GATES roles"}},
 		},
@@ -532,6 +543,32 @@ func TestCheck(t *testing.T) {
 			name:  "formalization declared only by a Go test is reported",
 			files: map[string]string{"formal/z3/model/gates.smt2": lines("; no annotation"), "internal/x/z_test.go": lines("//trace:formalizes GOJ-AUD")},
 			want:  []finding{{path: claimsDocument, line: 2, message: "GOJ-AUD has neither trace:formalizes nor trace:unformalized"}},
+		},
+		{
+			name:  "formalized standard clause that no trace:examples lists is reported",
+			files: map[string]string{standardExamplesCheck: standardExamples("RFC7519-AUD-REJECT")},
+			want:  []finding{{path: "docs/external/standards/rfc7519.md", line: 4, message: "RFC7519-AUD-FORMAT has trace:formalizes but no trace:examples lists it"}},
+		},
+		{
+			name: "formalized standard clause listed only by trace:examples in a Go test is reported",
+			files: map[string]string{
+				standardExamplesCheck:  standardExamples("RFC7519-AUD-REJECT"),
+				"internal/x/z_test.go": goTest("//trace:examples RFC7519-AUD-FORMAT"),
+			},
+			want: []finding{
+				{path: "docs/external/standards/rfc7519.md", line: 4, message: "RFC7519-AUD-FORMAT has trace:formalizes but no trace:examples lists it"},
+				{path: "internal/x/z_test.go", line: 1, message: "trace:examples must be in a formal check"},
+			},
+		},
+		{
+			name:  "trace:examples listing a clause without trace:formalizes is reported",
+			files: map[string]string{standardExamplesCheck: standardExamples("RFC7519-AUD-REJECT RFC7519-AUD-FORMAT RFC7519-AUD-NA")},
+			want:  []finding{{path: standardExamplesCheck, line: 2, message: "trace:examples lists RFC7519-AUD-NA, which has no trace:formalizes"}},
+		},
+		{
+			name:  "trace:examples listing an unformalized ID that is not a standard clause is reported only as not a standard clause",
+			files: map[string]string{standardExamplesCheck: standardExamples("RFC7519-AUD-REJECT RFC7519-AUD-FORMAT GH-OIDC-AUD-X")},
+			want:  []finding{{path: standardExamplesCheck, line: 2, message: "trace:examples lists GH-OIDC-AUD-X, which is not a standard clause"}},
 		},
 		{
 			name: "findings are sorted by path and line",

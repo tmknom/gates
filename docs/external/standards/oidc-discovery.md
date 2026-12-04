@@ -2,8 +2,10 @@
 
 この文書は、OpenID Connect Discovery から、OpenID Provider Metadata とその取得と検証に関係する規定を、ID の付いた条項に分けて整理したものです。標準仕様の代替ではなく、規定の適用対象と条件はリンク先の原文を優先します。
 
-- **対象**：OpenID Provider Metadata のうち `issuer`、`authorization_endpoint`、`token_endpoint`、`jwks_uri`、`response_types_supported`、`subject_types_supported`、`id_token_signing_alg_values_supported` と追加の Metadata（§3）、設定の取得と検証（§4、§4.1–§4.3）、文字列の操作（§5）、TLS と成りすましへの対策（§7.1、§7.2）
-- **対象外**：Issuer の WebFinger による発見（§2）、対象に挙げたもの以外の OpenID Provider Metadata と CORS（§3、§4）、実装の考慮事項（§6）、そのほかのセキュリティの考慮事項
+- **対象**：Issuer の発見の任意性（§2）、OpenID Provider Metadata のうち `issuer`、`authorization_endpoint`、`token_endpoint`、`jwks_uri`、`response_types_supported`、`subject_types_supported`、`id_token_signing_alg_values_supported` と追加の Metadata（§3）、設定の取得と検証（§4、§4.1–§4.3）、文字列の操作（§5）、TLS と成りすましへの対策（§7.1、§7.2）
+- **対象外**：序論、記法、用語（§1、§1.1、§1.2。§1.1 の MUST NOT は、テキスト版で値を囲む引用符を値に含めない規約で、Quote を写した HTML 版は値を固定幅の字体で示す）、Issuer の WebFinger による発見の手順（§2 の、発見の任意性を除く規定と、§2.1、§2.2）、対象に挙げたもの以外の OpenID Provider Metadata と CORS（§3、§4）、実装の考慮事項（§6。Discovery を実装する Relying Party と OpenID Provider に、REQUIRED とした機能と MUST で述べた機能をすべて実装することを求める MUST で、個々の機能の規範を束ねるだけで、それ自体の判定を持たない。対象の節の機能の規範は、それぞれ条項にしている）、互換性の注記（§6.1。規範を含まない）、IANA の考慮事項（§8）
+
+出典は、OpenID Foundation が公開する、errata set 2 を取り込んだ HTML 版（OpenID Connect Discovery 1.0 incorporating errata set 2）です。Quote はこの版から写しています。
 
 各条項の Level は、原文が使う [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119.html) の語か、RFC 2119 の語を使わない定義を表す Definition です。
 OpenID Connect Discovery は、RFC 2119 の語を大文字に限る旨を書いていません。条項にした節の小文字の「may」は可能性を表す言い回しで、規範ではありません。
@@ -11,6 +13,18 @@ OpenID Connect Discovery は、RFC 2119 の語を大文字に限る旨を書い�
 Actor は、[OpenID Connect Core 1.0](oidc-core.md) と同じく、OpenID Connect Core §1.2 の定義に基づいて Relying Party と OpenID Provider に統一します。原文の Client と RP は Relying Party、OP は OpenID Provider です。
 
 OpenID Connect Discovery の規定は、OpenID Provider Metadata とその取得に対する要件で、ID Token の `iss` と `issuer` の一致（OIDCD-ISSUER-ID-TOKEN-ISS、OIDCD-CONFIG-ISSUER-ID-TOKEN）を除き、JWT の署名と Claim の検証の規則は定めません。必須の Metadata が欠けていれば Discovery の要件を満たしませんが、その OpenID Provider が発行した JWT の署名と Claim の検証は、JWS、JWK、JWT の標準仕様（[RFC 7515 JSON Web Signature](rfc7515.md)、[RFC 7519 JSON Web Token](rfc7519.md) など）の規則と、ID Token であれば [OpenID Connect Core 1.0](oidc-core.md) の規則に従います。
+
+## Issuer Discovery
+
+### OIDCD-ISSUER-DISCOVERY-OPTIONAL Issuer の発見の任意性
+
+- **Source**：[OpenID Connect Discovery 1.0 §2](https://openid.net/specs/openid-connect-discovery-1_0.html#IssuerDiscovery)
+- **Quote**：`Issuer discovery is OPTIONAL; if a Relying Party knows the OP's Issuer location through an out-of-band mechanism, it can skip this step and proceed to Section 4.`
+- **Level**：OPTIONAL
+- **Actor**：Relying Party
+
+原文は Issuer の発見を行う主体を書いていません。同じ文が、発見を省いて §4 の設定の取得に進む主体を「a Relying Party」と書くため、Actor を Relying Party とします。
+原文は OPTIONAL を条件を付けずに書き、セミコロンの後の文は、Issuer の場所を帯域外の仕組みで知る Relying Party が発見を省けること（原文は小文字の「can」）を述べます。OPTIONAL の条件として書かれていないため、Condition に書きません。
 
 ## OpenID Provider Metadata
 
@@ -119,6 +133,8 @@ OpenID Connect Discovery §3 は、OpenID Provider が自身の設定を表す M
 - **Level**：MAY
 - **Actor**：OpenID Provider
 
+暗号化鍵を署名鍵と同じ JWK Set に置く場合は、OIDCD-JWKS-USE-REQUIRED が、すべての鍵に `use` を求めます。
+
 ### OIDCD-JWKS-USE-REQUIRED 署名鍵と暗号化鍵を公開する JWK Set の `use`
 
 - **Source**：[OpenID Connect Discovery 1.0 §3](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata)
@@ -128,6 +144,7 @@ OpenID Connect Discovery §3 は、OpenID Provider が自身の設定を表す M
 - **Condition**：`jwks_uri` の JWK Set に署名鍵と暗号化鍵の両方がある
 
 RFC 7517 の `use` は、アプリケーションが求めない限り OPTIONAL です（[RFC 7517 JSON Web Key](rfc7517.md) の RFC7517-USE-OPTIONAL）。この条件では、署名鍵だけでなく、JWK Set のすべての鍵に `use` が必要です。
+この条項は、暗号化鍵を JWK Set に含めることを認める OIDCD-JWKS-ENCRYPTION-KEYS を限定します。
 
 ### OIDCD-JWKS-KEY-DUAL-USE 一つの鍵の署名と暗号化の兼用
 
@@ -143,6 +160,8 @@ RFC 7517 の `use` は、アプリケーションが求めない限り OPTIONAL 
 - **Level**：MAY
 - **Actor**：OpenID Provider
 
+`x5c` を使う場合は、OIDCD-JWKS-X5C-BARE-KEY-PRESENT と OIDCD-JWKS-X5C-BARE-KEY-MATCH が、鍵の値の存在と証明書との一致を求めます。
+
 ### OIDCD-JWKS-X5C-BARE-KEY-PRESENT `x5c` を使う JWK の鍵の値の存在
 
 - **Source**：[OpenID Connect Discovery 1.0 §3](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata)
@@ -152,6 +171,7 @@ RFC 7517 の `use` は、アプリケーションが求めない限り OPTIONAL 
 - **Condition**：JWK に `x5c` がある
 
 鍵の値は、RSA の鍵なら `n` と `e` のような、鍵の種類ごとのメンバーです。
+この条項は、`x5c` の使用を認める OIDCD-JWKS-X5C を限定します。
 
 ### OIDCD-JWKS-X5C-BARE-KEY-MATCH `x5c` を使う JWK の鍵の値と証明書の一致
 
@@ -160,6 +180,8 @@ RFC 7517 の `use` は、アプリケーションが求めない限り OPTIONAL 
 - **Level**：MUST
 - **Actor**：OpenID Provider
 - **Condition**：JWK に `x5c` がある
+
+この条項は、`x5c` の使用を認める OIDCD-JWKS-X5C を限定します。
 
 ### OIDCD-JWKS-NO-PRIVATE JWK Set の秘密鍵と対称鍵の値の禁止
 
@@ -186,6 +208,7 @@ RFC 7517 の `use` は、アプリケーションが求めない限り OPTIONAL 
 - **Condition**：Dynamic OpenID Provider である
 
 Dynamic OpenID Provider は、事前の関係なしに Relying Party が動的に使える OpenID Provider です（Core §15）。
+この条項は、これらの Response Type に対応する能力を求め、個々の認証要求でこれらを使う義務を表しません。
 
 ### OIDCD-SUBJECT-TYPES-REQUIRED `subject_types_supported` の存在
 
@@ -210,12 +233,16 @@ Dynamic OpenID Provider は、事前の関係なしに Relying Party が動的�
 - **Level**：MUST
 - **Actor**：OpenID Provider
 
+この条項は、`RS256` に対応することを一覧に示すよう求め、すべての ID Token に `RS256` を使う義務を表しません。ID Token の署名のアルゴリズムの選択は、[OpenID Connect Core 1.0](oidc-core.md) の OIDCC-SIGNING-ALG-SELECT が定めます。
+
 ### OIDCD-ID-TOKEN-SIGNING-ALG-NONE-SUPPORT `id_token_signing_alg_values_supported` の `none` への対応
 
 - **Source**：[OpenID Connect Discovery 1.0 §3](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata)
 - **Quote**：`The value none MAY be supported but MUST NOT be used unless the Response Type used returns no ID Token from the Authorization Endpoint (such as when using the Authorization Code Flow).`
 - **Level**：MAY
 - **Actor**：OpenID Provider
+
+この条項は `none` に対応する能力を認め、`none` を使うことを認めるものではありません。使用は OIDCD-ID-TOKEN-SIGNING-ALG-NONE-USE が限定します。
 
 ### OIDCD-ID-TOKEN-SIGNING-ALG-NONE-USE ID Token の `none` の使用の制限
 
@@ -225,6 +252,7 @@ Dynamic OpenID Provider は、事前の関係なしに Relying Party が動的�
 - **Actor**：OpenID Provider
 - **Condition**：ID Token で、Response Type が Authorization Endpoint から ID Token を返す
 
+この条項は、`none` への対応を認める OIDCD-ID-TOKEN-SIGNING-ALG-NONE-SUPPORT を、使用の面で限定します。
 [OpenID Connect Core 1.0](oidc-core.md) の OIDCC-ALG-NONE は、Client が登録時に `none` の使用を明示的に求めたことも条件に加えています。
 
 ### OIDCD-METADATA-ADDITIONAL 追加の OpenID Provider Metadata
@@ -287,8 +315,10 @@ Issuer が `https://example.com/issuer1` なら、要求のパスは `/issuer1/.
 - **Quote**：`A successful response MUST use the 200 OK HTTP status code and return a JSON object using the application/json content type that contains a set of Claims as its members that are a subset of the Metadata values defined in Section 3.`
 - **Level**：MUST
 - **Actor**：OpenID Provider
+- **Condition**：設定の要求に成功の応答を返す
 
 原文は応答に課す要件として書き、主体を書いていません。応答を返すのは OpenID Provider なので、Actor を OpenID Provider とします。この小節の残りの応答の条項も同じです。
+§3 の Metadata 以外の Claim を返すことは、OIDCD-CONFIG-OTHER-CLAIMS が認めます。
 
 ### OIDCD-CONFIG-OTHER-CLAIMS 設定の応答のほかの Claim
 
@@ -296,6 +326,8 @@ Issuer が `https://example.com/issuer1` なら、要求のパスは `/issuer1/.
 - **Quote**：`Other Claims MAY also be returned.`
 - **Level**：MAY
 - **Actor**：OpenID Provider
+
+この条項は、応答の Claim を §3 の Metadata の部分集合とする OIDCD-CONFIG-RESPONSE を緩めます。
 
 ### OIDCD-CONFIG-EMPTY-OMIT 要素のない Claim の省略
 
@@ -329,7 +361,7 @@ Issuer が `https://example.com/issuer1` なら、要求のパスは `/issuer1/.
 - **Level**：MUST
 - **Actor**：Relying Party
 
-§7.2 の「To prevent this, RPs MUST ensure that the Issuer URL they are using for the Configuration Request exactly matches the value of the issuer Claim in the OP Metadata document received by the RP and that this also exactly matches the iss Claim value in ID Tokens that are supposed to be from that Issuer.」は、この条項と OIDCD-CONFIG-ISSUER-ID-TOKEN を言い換えたもので、別の条項にしていません。「this」は、攻撃者が正規の OpenID Provider の Issuer の URL を `issuer` に書き、自身のエンドポイントと署名鍵を載せた文書を公開する成りすましです。比較は §5 の規則（OIDCD-STRING-UNESCAPE、OIDCD-STRING-NO-NORMALIZATION、OIDCD-STRING-CODE-POINT）に従います。
+§7.2 の「To prevent this, RPs MUST ensure that the Issuer URL they are using for the Configuration Request exactly matches the value of the issuer Claim in the OP Metadata document received by the RP and that this also exactly matches the iss Claim value in ID Tokens that are supposed to be from that Issuer.」は、この条項と OIDCD-CONFIG-ISSUER-ID-TOKEN を言い換えたもので、別の条項にしていません。「this」は、攻撃者が正規の OpenID Provider の Issuer の URL を `issuer` に書き、自身のエンドポイントと署名鍵を載せた文書を公開する成りすましです（§7.2 の直前の文）。比較は §5 の規則（OIDCD-STRING-UNESCAPE、OIDCD-STRING-NO-NORMALIZATION、OIDCD-STRING-CODE-POINT）に従います。
 
 ### OIDCD-CONFIG-ISSUER-ID-TOKEN `issuer` と ID Token の `iss` の同一性の検証
 
@@ -343,7 +375,7 @@ Issuer が `https://example.com/issuer1` なら、要求のパスは `/issuer1/.
 
 ## String Operations
 
-OpenID Connect Discovery §5 は、OpenID Connect Core §14 と同じ比較の手順を定めています。原文は比較の主体を書いていません。Discovery §6 は、Discovery を実装する Relying Party と OpenID Provider の両方が機能を実装するとし、§7.1 はその主体を「Implementations」と呼ぶため、この節の条項の Actor を Implementation とします。
+OpenID Connect Discovery §5 は、OpenID Connect Core §14 と同じ比較の手順を定めています。原文は比較の主体を書いていません。Discovery §6 は、Discovery を実装する Relying Party と OpenID Provider の両方が機能を実装するとし（原文）、§7.1 はその主体を「Implementations」と呼ぶため、この節の条項の Actor を Implementation とします。
 
 ### OIDCD-STRING-UNESCAPE 比較の前の JSON のエスケープの除去
 
@@ -351,6 +383,7 @@ OpenID Connect Discovery §5 は、OpenID Connect Core §14 と同じ比較の�
 - **Quote**：`Therefore, comparisons between JSON strings and other Unicode strings MUST be performed as specified below: Remove any JSON applied escaping to produce an array of Unicode code points.`
 - **Level**：MUST
 - **Actor**：Implementation
+- **Condition**：JSON の文字列とほかの Unicode の文字列を比較する
 
 ### OIDCD-STRING-NO-NORMALIZATION Unicode 正規化の禁止
 
@@ -358,6 +391,9 @@ OpenID Connect Discovery §5 は、OpenID Connect Core §14 と同じ比較の�
 - **Quote**：`Unicode Normalization [USA15] MUST NOT be applied at any point to either the JSON string or to the string it is to be compared against.`
 - **Level**：MUST NOT
 - **Actor**：Implementation
+- **Condition**：JSON の文字列とほかの Unicode の文字列を比較する
+
+Condition は、手順の前の文「Therefore, comparisons between JSON strings and other Unicode strings MUST be performed as specified below:」によります。次の条項も同じです。
 
 ### OIDCD-STRING-CODE-POINT コードポイント単位の等価比較
 
@@ -365,6 +401,7 @@ OpenID Connect Discovery §5 は、OpenID Connect Core §14 と同じ比較の�
 - **Quote**：`Comparisons between the two strings MUST be performed as a Unicode code point to code point equality comparison.`
 - **Level**：MUST
 - **Actor**：Implementation
+- **Condition**：JSON の文字列とほかの Unicode の文字列を比較する
 
 ## TLS and Impersonation
 
@@ -375,12 +412,17 @@ OpenID Connect Discovery §5 は、OpenID Connect Core §14 と同じ比較の�
 - **Level**：MUST
 - **Actor**：Implementation
 
+この条項は TLS に対応する能力を求めます。TLS を使うことは OIDCD-TLS-CONFIDENTIALITY が定めます。
+
 ### OIDCD-TLS-BCP195 BCP 195 の指針
 
 - **Source**：[OpenID Connect Discovery 1.0 §7.1](https://openid.net/specs/openid-connect-discovery-1_0.html#TLSRequirements)
 - **Quote**：`Implementations SHOULD follow the guidance in BCP 195 [RFC8996] [RFC9325], which provides recommendations and requirements for improving the security of deployed services that use TLS.`
 - **Level**：SHOULD
 - **Actor**：Implementation
+
+BCP 195 は、原文が挙げる RFC 8996 と RFC 9325 のほかに、RFC 9325 を更新する RFC 9852 を含みます（RFC 9852 の冒頭の「BCP: 195」と「Updates: 9325」）。
+RFC 9852 §5 は、TLS を使う新しいプロトコルについて、RFC 9325 §3.1.1 の推奨を 2 点変え、DTLS には適用しないとしています。TLS 1.3 への対応を SHOULD から MUST にし、TLS 1.2 への対応を MUST から、RFC 9852 §4 が述べる範囲での MAY にするものです。
 
 ### OIDCD-TLS-CONFIDENTIALITY 機密性と完全性を提供する暗号スイートの TLS
 
@@ -413,4 +455,6 @@ OpenID Connect Discovery §5 は、OpenID Connect Core §14 と同じ比較の�
 
 - [RFC 2119 — Key words for use in RFCs to Indicate Requirement Levels](https://www.rfc-editor.org/rfc/rfc2119.html)（1997）
 - [OpenID Connect Core 1.0 incorporating errata set 2](https://openid.net/specs/openid-connect-core-1_0.html)（2023、§1.2、§14、§15）
-- [OpenID Connect Discovery 1.0 incorporating errata set 2](https://openid.net/specs/openid-connect-discovery-1_0.html)（2023、§3、§4、§4.1–§4.3、§5、§6、§7.1、§7.2）
+- [OpenID Connect Discovery 1.0 incorporating errata set 2](https://openid.net/specs/openid-connect-discovery-1_0.html)（2023、§2、§3、§4、§4.1–§4.3、§5、§6、§7.1、§7.2）
+- [RFC 9325 — Recommendations for Secure Use of Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS)](https://www.rfc-editor.org/rfc/rfc9325.html)（2022、§3.1.1）
+- [RFC 9852 — New Protocols Using TLS Must Require TLS 1.3](https://www.rfc-editor.org/rfc/rfc9852.html)（2026、§4、§5）

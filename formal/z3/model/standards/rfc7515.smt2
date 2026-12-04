@@ -3,6 +3,7 @@
 ; conventions of model/standards/ are in rfc7159.smt2.
 
 ; trace:unformalized RFC7515-BASE64URL-FORMAT モデルはデコード後の値を扱い、Base64url の符号化を扱わない
+; trace:unformalized RFC7515-VALIDATION-STEP-FAIL モデルはデコード後の値を扱い、Base64url と JSON のデコードを含む検証の手順を扱わない
 ; trace:unformalized RFC7515-JSON-WHITESPACE モデルはデコード後の値を扱い、JSON のテキストの空白を扱わない
 ; trace:unformalized RFC7515-COMPACT-FORMAT モデルはデコード後の値を扱い、JWS Compact Serialization を扱わない
 ; trace:unformalized RFC7515-JSON-STRICT モデルは妥当な JSON をデコードした後の値を扱い、JSON のテキストを扱わない
@@ -24,8 +25,8 @@
 ; trace:unformalized RFC7515-X5U-TLS モデルは鍵と証明書の資源の取得と TLS を扱わない
 ; trace:unformalized RFC7515-X5U-SERVER-IDENTITY モデルは鍵と証明書の資源の取得と TLS を扱わない
 ; trace:unformalized RFC7515-TLS-SUPPORT モデルは鍵と証明書の資源の取得と TLS を扱わない
-; trace:unformalized RFC7515-TLS-CONFIDENTIALITY モデルは鍵と証明書の資源の取得と TLS を扱わない
-; trace:unformalized RFC7515-TLS-SERVER-IDENTITY モデルは鍵と証明書の資源の取得と TLS を扱わない
+; trace:unformalized RFC7515-TLS-CONFIDENTIALITY モデルは TLS を扱わない
+; trace:unformalized RFC7515-TLS-SERVER-IDENTITY モデルは TLS を扱わない
 ; trace:unformalized RFC7515-X5C-CHAIN-VALIDATE モデルは JOSE Header の x5c が運ぶ証明書と、その連鎖の検証を扱わない
 
 ; The Header Parameter names RFC 7515 defines.
@@ -110,6 +111,14 @@
 ; trace:formalizes RFC7515-CTY-OPTIONAL
 (define-fun std-jws-cty-omitted ((h Header)) Bool
   (= (get-member h "cty") Absent))
+; The media type predicates below compare case sensitively. Media type values
+; are case insensitive (§4.1.9, §4.1.10), which is the unformalized
+; RFC7515-TYP-CASE and RFC7515-CTY-CASE, so values that differ from the
+; examples only in case are outside the model: by the source, "Application/example"
+; carries the prefix a producer is RECOMMENDED to omit, and a recipient that
+; takes the cty value "JWT" for "application/jwt" follows the restore rule, but
+; these predicates give the opposite verdicts. A case-insensitive comparison
+; makes Z3 return unknown on the JOSE Header consistency check.
 (define-fun media-type-prefix-omitted ((h Header) (name String)) Bool
   (=> (string-member h name)
       (let ((s (string-member-value h name)))

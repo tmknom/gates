@@ -115,10 +115,12 @@ pred stdIssuerFormat[d: Discovery] {
   some d.issuer implies (d.issuer in URL and d.issuer.scheme = Https and d.issuer.query = False and d.issuer.fragment = False)
 }
 
+// trace:unformalized OIDCD-ISSUER-DISCOVERY-OPTIONAL モデルは Issuer の発見を表さず、Issuer の URL を固定の値として与える
 // trace:unformalized OIDCD-ISSUER-WEBFINGER モデルは WebFinger による Issuer の発見を表さない
 
 // idToken is the Condition: t is an ID Token issued from the Issuer of d.
-// trace:formalizes OIDCD-ISSUER-ID-TOKEN-ISS
+// OpenID Connect Core §16.15 requires the same match.
+// trace:formalizes OIDCD-ISSUER-ID-TOKEN-ISS OIDCC-ISSUER-DISCOVERY-ISS
 pred stdIssuerIdTokenIss[d: Discovery, t: Token, idToken: Bool] {
   idToken = True implies (some t.iss and t.iss = d.issuer)
 }
@@ -248,6 +250,15 @@ pred stdStringEqual[a, b: Value] { one a and a in Text and a = b }
 // trace:unformalized OIDCD-TLS-CERTIFICATE モデルは TLS を扱わない
 // trace:unformalized OIDCD-CONFIG-TLS-CHECK モデルは TLS を扱わない
 
+// ---- Standard layer: OpenID Connect Core Issuer Identifier ----
+
+// Every URL of the model has a host with its port, and the model has no path.
+// trace:formalizes OIDCC-ISSUER-IDENTIFIER-FORMAT
+pred stdIssuerIdentifierFormat[u: Value] { u in URL and u.scheme = Https and u.query = False and u.fragment = False }
+
+// trace:unformalized OIDCC-ISSUER-IDENTIFIER-PATH モデルの URL はパスを要素として持たず、パスの異なる URL を別の値として区別する
+// trace:unformalized OIDCC-ISSUER-SINGLE-PER-HOST モデルは OpenID Provider が一つのホストに置く Issuer の数を制約しない
+
 // ---- Standard layer: RFC 8725 ----
 
 // belongs tells which keys belong to which Issuer; how it is determined is
@@ -371,7 +382,7 @@ pred stdOpenIDProvider[i: URL, d: Discovery] {
 
 pred StandardLayerConsistent {
   some i: URL, d: Discovery, t: Token {
-    stdOpenIDProvider[i, d]
+    stdOpenIDProvider[i, d] and stdIssuerIdentifierFormat[i]
     stdResponseTypesDynamic[d, True] and stdSigningAlgsNone[d] and stdAdditionalMembers[d]
     stdAuthorizationEndpointQuery[d] and stdTokenEndpointQuery[d]
     stdIssuerIdTokenIss[d, t, True] and stdNoneUse[t, True, True]
@@ -520,3 +531,367 @@ assert GitHubDiscoveryHasEndpoints {
 check GitHubDiscoveryMeetsStandardMetadata for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
 // trace:checks GH-OIDC-DISCOVERY-MEMBERS OIDCD-AUTHORIZATION-ENDPOINT-REQUIRED OIDCD-TOKEN-ENDPOINT-REQUIRED
 check GitHubDiscoveryHasEndpoints for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+
+// ---- Examples: the standard layer on concrete instances ----
+
+// Each command evaluates the predicate of the clauses it lists on concrete
+// instances. The expected verdict comes from the text of the clause: a run
+// with expect 1 shows an instance the clause allows, and a check with expect 0
+// shows that every instance the clause forbids falsifies the predicate. For a
+// clause that permits a choice (MAY), the instances without the choice show
+// that the predicate is the choice; the clause forbids nothing.
+
+// Discovery §3 issuer: REQUIRED.
+pred ExampleIssuerPresent { some d: Discovery | d.json = True and d.issuer = ActionsIssuer and stdIssuerRequired[d] }
+assert ExampleIssuerMissingExcluded { all d: Discovery | no d.issuer implies not stdIssuerRequired[d] }
+
+// Discovery §3 issuer: a URL using the https scheme with no query or fragment components.
+pred ExampleIssuerHttpsURL { some d: Discovery | d.issuer = ActionsIssuer and stdIssuerFormat[d] }
+assert ExampleIssuerNotHttpsURLExcluded {
+  all d: Discovery |
+    (some d.issuer and (d.issuer not in URL or d.issuer.scheme = OtherScheme or d.issuer.query = True or d.issuer.fragment = True))
+      implies not stdIssuerFormat[d]
+}
+
+// Core §1.2 Issuer Identifier: a URL using the https scheme with no query or fragment components.
+pred ExampleIssuerIdentifierHttpsURL { stdIssuerIdentifierFormat[ActionsIssuer] }
+assert ExampleIssuerIdentifierNotHttpsURLExcluded {
+  all u: Value | (u not in URL or u.scheme = OtherScheme or u.query = True or u.fragment = True) implies not stdIssuerIdentifierFormat[u]
+}
+
+// Discovery §3 issuer and Core §16.15: the iss of an ID Token is identical to the issuer.
+// A token that is not an ID Token is outside the Condition.
+pred ExampleIdTokenIssMatchesIssuer {
+  some d: Discovery, t: Token | d.issuer = ActionsIssuer and t.iss = ActionsIssuer and stdIssuerIdTokenIss[d, t, True]
+}
+pred ExampleNonIdTokenIssOutsideCondition {
+  some d: Discovery, t: Token | d.issuer = ActionsIssuer and some t.iss and t.iss != ActionsIssuer and stdIssuerIdTokenIss[d, t, False]
+}
+assert ExampleIdTokenIssMismatchExcluded {
+  all d: Discovery, t: Token | (some d.issuer and (no t.iss or t.iss != d.issuer)) implies not stdIssuerIdTokenIss[d, t, True]
+}
+
+// Discovery §3 authorization_endpoint: REQUIRED.
+pred ExampleAuthorizationEndpointPresent {
+  some d: Discovery | d.authorizationEndpoint in URL and d.authorizationEndpoint.scheme = Https and stdAuthorizationEndpointRequired[d]
+}
+assert ExampleAuthorizationEndpointMissingExcluded { all d: Discovery | no d.authorizationEndpoint implies not stdAuthorizationEndpointRequired[d] }
+
+// Discovery §3 authorization_endpoint: the URL MUST use the https scheme.
+pred ExampleAuthorizationEndpointHttps {
+  some d: Discovery | d.authorizationEndpoint in URL and d.authorizationEndpoint.scheme = Https and stdAuthorizationEndpointHttps[d]
+}
+assert ExampleAuthorizationEndpointNotHttpsExcluded {
+  all d: Discovery |
+    (some d.authorizationEndpoint and (d.authorizationEndpoint not in URL or d.authorizationEndpoint.scheme = OtherScheme))
+      implies not stdAuthorizationEndpointHttps[d]
+}
+
+// Discovery §3 authorization_endpoint: the URL MAY contain query parameter components.
+pred ExampleAuthorizationEndpointWithQuery {
+  some d: Discovery | d.authorizationEndpoint in URL and d.authorizationEndpoint.query = True and stdAuthorizationEndpointQuery[d]
+}
+assert ExampleAuthorizationEndpointWithoutQueryNotChoice {
+  all d: Discovery | (no d.authorizationEndpoint or d.authorizationEndpoint.query = False) implies not stdAuthorizationEndpointQuery[d]
+}
+
+// Discovery §3 token_endpoint: REQUIRED unless only the Implicit Flow is used.
+pred ExampleTokenEndpointPresent {
+  some d: Discovery | d.tokenEndpoint in URL and some d.tokenEndpoint and stdTokenEndpointRequired[d, False]
+}
+pred ExampleTokenEndpointMissingImplicitOnly { some d: Discovery | no d.tokenEndpoint and stdTokenEndpointRequired[d, True] }
+assert ExampleTokenEndpointMissingExcluded { all d: Discovery | no d.tokenEndpoint implies not stdTokenEndpointRequired[d, False] }
+
+// Discovery §3 token_endpoint: the URL MUST use the https scheme.
+pred ExampleTokenEndpointHttps {
+  some d: Discovery | d.tokenEndpoint in URL and d.tokenEndpoint.scheme = Https and stdTokenEndpointHttps[d]
+}
+assert ExampleTokenEndpointNotHttpsExcluded {
+  all d: Discovery |
+    (some d.tokenEndpoint and (d.tokenEndpoint not in URL or d.tokenEndpoint.scheme = OtherScheme)) implies not stdTokenEndpointHttps[d]
+}
+
+// Discovery §3 token_endpoint: the URL MAY contain query parameter components.
+pred ExampleTokenEndpointWithQuery {
+  some d: Discovery | d.tokenEndpoint in URL and d.tokenEndpoint.query = True and stdTokenEndpointQuery[d]
+}
+assert ExampleTokenEndpointWithoutQueryNotChoice {
+  all d: Discovery | (no d.tokenEndpoint or d.tokenEndpoint.query = False) implies not stdTokenEndpointQuery[d]
+}
+
+// Discovery §3 jwks_uri: REQUIRED.
+pred ExampleJwksUriPresent { some d: Discovery | d.jwksUri = ActionsJwks and stdJwksUriRequired[d] }
+assert ExampleJwksUriMissingExcluded { all d: Discovery | no d.jwksUri implies not stdJwksUriRequired[d] }
+
+// Discovery §3 jwks_uri: MUST use the https scheme.
+pred ExampleJwksUriHttps { some d: Discovery | d.jwksUri = ActionsJwks and stdJwksUriHttps[d] }
+assert ExampleJwksUriNotHttpsExcluded {
+  all d: Discovery | (some d.jwksUri and (d.jwksUri not in URL or d.jwksUri.scheme = OtherScheme)) implies not stdJwksUriHttps[d]
+}
+
+// Discovery §3 response_types_supported: REQUIRED, a JSON array.
+pred ExampleResponseTypesArray {
+  some d: Discovery | d.responseTypes in Array and d.responseTypes.elements = IdToken and stdResponseTypesRequired[d]
+}
+assert ExampleResponseTypesNotArrayExcluded {
+  all d: Discovery | (no d.responseTypes or d.responseTypes not in Array) implies not stdResponseTypesRequired[d]
+}
+
+// Discovery §3 response_types_supported: a Dynamic OpenID Provider supports
+// code, id_token, and id_token token. Another provider is outside the Condition.
+pred ExampleDynamicResponseTypes {
+  some d: Discovery | d.responseTypes in Array and d.responseTypes.elements = Code + IdToken + IdTokenToken and stdResponseTypesDynamic[d, True]
+}
+pred ExampleStaticResponseTypesOutsideCondition {
+  some d: Discovery | d.responseTypes in Array and d.responseTypes.elements = IdToken and stdResponseTypesDynamic[d, False]
+}
+assert ExampleDynamicResponseTypesMissingExcluded {
+  all d: Discovery | (d.responseTypes in Array and d.responseTypes.elements = Code + IdToken) implies not stdResponseTypesDynamic[d, True]
+}
+
+// Discovery §3 subject_types_supported: REQUIRED, a JSON array.
+pred ExampleSubjectTypesArray {
+  some d: Discovery | d.subjectTypes in Array and d.subjectTypes.elements = Public + Pairwise and stdSubjectTypesRequired[d]
+}
+assert ExampleSubjectTypesNotArrayExcluded {
+  all d: Discovery | (no d.subjectTypes or d.subjectTypes not in Array) implies not stdSubjectTypesRequired[d]
+}
+
+// Discovery §3 id_token_signing_alg_values_supported: REQUIRED, a JSON array.
+pred ExampleSigningAlgsArray {
+  some d: Discovery | d.signingAlgs in Array and d.signingAlgs.elements = RS256 and stdSigningAlgsRequired[d]
+}
+assert ExampleSigningAlgsNotArrayExcluded {
+  all d: Discovery | (no d.signingAlgs or d.signingAlgs not in Array) implies not stdSigningAlgsRequired[d]
+}
+
+// Discovery §3 id_token_signing_alg_values_supported: RS256 MUST be included.
+pred ExampleSigningAlgsWithRS256 { some d: Discovery | d.signingAlgs in Array and d.signingAlgs.elements = RS256 + None and stdSigningAlgsRS256[d] }
+assert ExampleSigningAlgsWithoutRS256Excluded { all d: Discovery | RS256 not in d.signingAlgs.elements implies not stdSigningAlgsRS256[d] }
+
+// Discovery §3 id_token_signing_alg_values_supported: none MAY be supported.
+pred ExampleSigningAlgsWithNone { some d: Discovery | d.signingAlgs in Array and d.signingAlgs.elements = RS256 + None and stdSigningAlgsNone[d] }
+assert ExampleSigningAlgsWithoutNoneNotChoice { all d: Discovery | None not in d.signingAlgs.elements implies not stdSigningAlgsNone[d] }
+
+// Discovery §3: none MUST NOT be used unless the Response Type returns no ID
+// Token from the Authorization Endpoint, as in the Authorization Code Flow.
+pred ExampleNoneUnusedForAuthorizationEndpoint { some t: Token | t.alg = RS256 and stdNoneUse[t, True, True] }
+pred ExampleNoneInCodeFlowOutsideCondition { some t: Token | t.alg = None and stdNoneUse[t, True, False] }
+assert ExampleNoneForAuthorizationEndpointExcluded { all t: Token | t.alg = None implies not stdNoneUse[t, True, True] }
+
+// Discovery §3 and §4.2: additional metadata and other claims MAY be returned.
+pred ExampleAdditionalMembers { some d: Discovery | d.json = True and d.additional = True and stdAdditionalMembers[d] }
+assert ExampleNoAdditionalMembersNotChoice { all d: Discovery | d.additional = False implies not stdAdditionalMembers[d] }
+
+// Discovery §4: a provider supporting Discovery makes a JSON document
+// available at the Issuer with /.well-known/openid-configuration appended.
+// A provider that does not support Discovery is outside the Condition.
+pred ExampleConfigurationAtWellKnownPath {
+  some d: Discovery | d = discoveryAt[ActionsIssuer.configuration] and d.json = True and stdConfigPath[ActionsIssuer, True]
+}
+pred ExampleConfigurationUnsupportedOutsideCondition {
+  no discoveryAt[ActionsIssuer.configuration] and stdConfigPath[ActionsIssuer, False]
+}
+assert ExampleConfigurationMissingExcluded {
+  all i: URL | (no discoveryAt[i.configuration] or discoveryAt[i.configuration].json = False) implies not stdConfigPath[i, True]
+}
+
+// Discovery §4: openid-configuration points to a JSON document.
+pred ExampleConfigurationIsJSON { some d: Discovery | d.json = True and stdConfigDocument[d, True] }
+assert ExampleConfigurationNotJSONExcluded { all d: Discovery | d.json = False implies not stdConfigDocument[d, True] }
+
+// Discovery §4.2: Claims with zero elements MUST be omitted.
+pred ExampleNonEmptyArraysReturned {
+  some d: Discovery | d.responseTypes in Array and d.responseTypes.elements = IdToken and stdConfigEmptyOmit[d]
+}
+assert ExampleEmptyArrayReturnedExcluded {
+  all d: Discovery | (some a: d.(responseTypes + subjectTypes + signingAlgs) & Array | no a.elements) implies not stdConfigEmptyOmit[d]
+}
+
+// Discovery §4.3: the issuer is identical to the Issuer URL used as the prefix.
+pred ExampleIssuerMatchesPrefix { some d: Discovery | d.issuer = ActionsIssuer and stdConfigIssuerMatch[d, ActionsIssuer] }
+assert ExampleIssuerOtherThanPrefixExcluded { all d: Discovery, p: URL | d.issuer != p implies not stdConfigIssuerMatch[d, p] }
+
+// Discovery §4.3: when the validation fails, the operations requiring the
+// information are aborted. A validated document lets them complete.
+pred ExampleValidatedConfigurationCompletes {
+  some d: Discovery | d.issuer = ActionsIssuer and stdConfigValidationAbort[d, ActionsIssuer, True]
+}
+pred ExampleUnvalidatedConfigurationAborted {
+  some d: Discovery | some d.issuer and d.issuer != ActionsIssuer and stdConfigValidationAbort[d, ActionsIssuer, False]
+}
+assert ExampleUnvalidatedConfigurationCompletesExcluded {
+  all d: Discovery | d.issuer != ActionsIssuer implies not stdConfigValidationAbort[d, ActionsIssuer, True]
+}
+
+// Discovery §4.3: the information that failed to validate is not used.
+pred ExampleUnvalidatedConfigurationUnused {
+  some d: Discovery | some d.issuer and d.issuer != ActionsIssuer and some d.jwksUri and stdConfigValidationUnused[d, ActionsIssuer, none]
+}
+assert ExampleUnvalidatedJwksUriUsedExcluded {
+  all d: Discovery | (d.issuer != ActionsIssuer and some d.jwksUri) implies not stdConfigValidationUnused[d, ActionsIssuer, d.jwksUri]
+}
+
+// Discovery §4.3: the issuer is identical to the iss of the ID Tokens issued
+// from the Issuer. A rejected token is outside what the clause constrains.
+pred ExampleAcceptedIdTokenIssMatches {
+  some d: Discovery, t: Token | d.issuer = ActionsIssuer and t.iss = ActionsIssuer and stdConfigIssuerIdToken[d, t, True, True]
+}
+pred ExampleRejectedIdTokenIssMismatch {
+  some d: Discovery, t: Token | d.issuer = ActionsIssuer and some t.iss and t.iss != ActionsIssuer and stdConfigIssuerIdToken[d, t, True, False]
+}
+assert ExampleAcceptedIdTokenIssMismatchExcluded {
+  all d: Discovery, t: Token | (some d.issuer and (no t.iss or t.iss != d.issuer)) implies not stdConfigIssuerIdToken[d, t, True, True]
+}
+
+// Discovery §6.1: strings are compared code point by code point, without
+// Unicode Normalization. A string that differs from another only by its
+// normalization form or by case is another sequence of code points, so it is
+// another atom.
+pred ExampleSameCodePointsEqual { stdStringEqual[ActionsIssuer, ActionsIssuer] }
+assert ExampleOtherCodePointsNotEqual { all disj a, b: Text | not stdStringEqual[a, b] }
+
+// RFC 8725 §3.8: when a JWT contains iss, the keys used belong to the issuer.
+// A JWT without iss is outside the Condition.
+pred ExampleKeyBelongsToIssuer {
+  some t: Token, k: Key | t.iss = ActionsIssuer and t.key = k and stdIssKeyValidate[t, True, ActionsIssuer -> k]
+}
+pred ExampleNoIssOutsideCondition {
+  some t: Token, disj k1, k2: Key | no t.iss and t.key = k2 and stdIssKeyValidate[t, True, ActionsIssuer -> k1]
+}
+assert ExampleKeyOfAnotherIssuerExcluded {
+  all t: Token, k: Key | (t.iss = ActionsIssuer and some t.key and t.key != k) implies not stdIssKeyValidate[t, True, ActionsIssuer -> k]
+}
+
+// trace:examples OIDCD-ISSUER-REQUIRED
+run ExampleIssuerPresent for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ISSUER-REQUIRED
+check ExampleIssuerMissingExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-ISSUER-FORMAT
+run ExampleIssuerHttpsURL for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ISSUER-FORMAT
+check ExampleIssuerNotHttpsURLExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCC-ISSUER-IDENTIFIER-FORMAT
+run ExampleIssuerIdentifierHttpsURL for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCC-ISSUER-IDENTIFIER-FORMAT
+check ExampleIssuerIdentifierNotHttpsURLExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-ISSUER-ID-TOKEN-ISS OIDCC-ISSUER-DISCOVERY-ISS
+run ExampleIdTokenIssMatchesIssuer for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ISSUER-ID-TOKEN-ISS OIDCC-ISSUER-DISCOVERY-ISS
+run ExampleNonIdTokenIssOutsideCondition for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ISSUER-ID-TOKEN-ISS OIDCC-ISSUER-DISCOVERY-ISS
+check ExampleIdTokenIssMismatchExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-AUTHORIZATION-ENDPOINT-REQUIRED
+run ExampleAuthorizationEndpointPresent for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-AUTHORIZATION-ENDPOINT-REQUIRED
+check ExampleAuthorizationEndpointMissingExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-AUTHORIZATION-ENDPOINT-HTTPS
+run ExampleAuthorizationEndpointHttps for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-AUTHORIZATION-ENDPOINT-HTTPS
+check ExampleAuthorizationEndpointNotHttpsExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-AUTHORIZATION-ENDPOINT-COMPONENTS
+run ExampleAuthorizationEndpointWithQuery for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-AUTHORIZATION-ENDPOINT-COMPONENTS
+check ExampleAuthorizationEndpointWithoutQueryNotChoice for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-TOKEN-ENDPOINT-REQUIRED
+run ExampleTokenEndpointPresent for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-TOKEN-ENDPOINT-REQUIRED
+run ExampleTokenEndpointMissingImplicitOnly for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-TOKEN-ENDPOINT-REQUIRED
+check ExampleTokenEndpointMissingExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-TOKEN-ENDPOINT-HTTPS
+run ExampleTokenEndpointHttps for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-TOKEN-ENDPOINT-HTTPS
+check ExampleTokenEndpointNotHttpsExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-TOKEN-ENDPOINT-COMPONENTS
+run ExampleTokenEndpointWithQuery for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-TOKEN-ENDPOINT-COMPONENTS
+check ExampleTokenEndpointWithoutQueryNotChoice for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-JWKS-URI-REQUIRED
+run ExampleJwksUriPresent for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-JWKS-URI-REQUIRED
+check ExampleJwksUriMissingExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-JWKS-URI-HTTPS
+run ExampleJwksUriHttps for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-JWKS-URI-HTTPS
+check ExampleJwksUriNotHttpsExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-RESPONSE-TYPES-REQUIRED
+run ExampleResponseTypesArray for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-RESPONSE-TYPES-REQUIRED
+check ExampleResponseTypesNotArrayExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-RESPONSE-TYPES-DYNAMIC
+run ExampleDynamicResponseTypes for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-RESPONSE-TYPES-DYNAMIC
+run ExampleStaticResponseTypesOutsideCondition for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-RESPONSE-TYPES-DYNAMIC
+check ExampleDynamicResponseTypesMissingExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-SUBJECT-TYPES-REQUIRED
+run ExampleSubjectTypesArray for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-SUBJECT-TYPES-REQUIRED
+check ExampleSubjectTypesNotArrayExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-REQUIRED
+run ExampleSigningAlgsArray for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-REQUIRED
+check ExampleSigningAlgsNotArrayExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-RS256
+run ExampleSigningAlgsWithRS256 for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-RS256
+check ExampleSigningAlgsWithoutRS256Excluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-NONE-SUPPORT
+run ExampleSigningAlgsWithNone for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-NONE-SUPPORT
+check ExampleSigningAlgsWithoutNoneNotChoice for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-NONE-USE
+run ExampleNoneUnusedForAuthorizationEndpoint for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-NONE-USE
+run ExampleNoneInCodeFlowOutsideCondition for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-ID-TOKEN-SIGNING-ALG-NONE-USE
+check ExampleNoneForAuthorizationEndpointExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-METADATA-ADDITIONAL OIDCD-CONFIG-OTHER-CLAIMS
+run ExampleAdditionalMembers for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-METADATA-ADDITIONAL OIDCD-CONFIG-OTHER-CLAIMS
+check ExampleNoAdditionalMembersNotChoice for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-CONFIG-PATH
+run ExampleConfigurationAtWellKnownPath for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-PATH
+run ExampleConfigurationUnsupportedOutsideCondition for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-PATH
+check ExampleConfigurationMissingExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-CONFIG-DOCUMENT
+run ExampleConfigurationIsJSON for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-DOCUMENT
+check ExampleConfigurationNotJSONExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-CONFIG-EMPTY-OMIT
+run ExampleNonEmptyArraysReturned for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-EMPTY-OMIT
+check ExampleEmptyArrayReturnedExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-CONFIG-ISSUER-MATCH
+run ExampleIssuerMatchesPrefix for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-ISSUER-MATCH
+check ExampleIssuerOtherThanPrefixExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-CONFIG-VALIDATION-ABORT
+run ExampleValidatedConfigurationCompletes for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-VALIDATION-ABORT
+run ExampleUnvalidatedConfigurationAborted for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-VALIDATION-ABORT
+check ExampleUnvalidatedConfigurationCompletesExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-CONFIG-VALIDATION-UNUSED
+run ExampleUnvalidatedConfigurationUnused for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-VALIDATION-UNUSED
+check ExampleUnvalidatedJwksUriUsedExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-CONFIG-ISSUER-ID-TOKEN
+run ExampleAcceptedIdTokenIssMatches for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-ISSUER-ID-TOKEN
+run ExampleRejectedIdTokenIssMismatch for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-CONFIG-ISSUER-ID-TOKEN
+check ExampleAcceptedIdTokenIssMismatchExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples OIDCD-STRING-CODE-POINT OIDCD-STRING-NO-NORMALIZATION
+run ExampleSameCodePointsEqual for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples OIDCD-STRING-CODE-POINT OIDCD-STRING-NO-NORMALIZATION
+check ExampleOtherCodePointsNotEqual for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0
+// trace:examples RFC8725-ISS-KEY-VALIDATE
+run ExampleKeyBelongsToIssuer for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples RFC8725-ISS-KEY-VALIDATE
+run ExampleNoIssOutsideCondition for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 1
+// trace:examples RFC8725-ISS-KEY-VALIDATE
+check ExampleKeyOfAnotherIssuerExcluded for 14 but 2 Discovery, 2 KeySet, 2 Token, 3 Key, 2 Host expect 0

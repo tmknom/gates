@@ -38,7 +38,7 @@ func TestClient_RequestsOverTLS13(t *testing.T) {
 	}
 }
 
-// TLS 1.3 を話さないサーバーには要求を送らない。TLS 1.2 の暗号スイートの選び方を BCP 195 に合わせる必要をなくすため。
+// TLS 1.3 を話さないサーバーには要求を送らない。
 func TestClient_ServerWithoutTLS13ReturnsErrTransientFailure(t *testing.T) {
 	//nolint:gosec // G402: TLS 1.3 を話さないサーバーを作り、クライアントが接続しないことを確かめる
 	stub := newAPIStubWithTLS(t, respondBody(marshal(t, recordedInstallation())), &tls.Config{MaxVersion: tls.VersionTLS12})

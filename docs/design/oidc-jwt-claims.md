@@ -664,7 +664,7 @@ Claims Set は UTF-8 の JSON オブジェクトとし、不正な UTF-8 と、�
 | Satisfies | RFC7515-JSON-TRAILING-INVALID | なし |
 | Satisfies | RFC7519-CLAIM-NAME-DUPLICATE | 重複した Claim 名を持つ JWT を拒否する側を選ぶ |
 | Satisfies | RFC7519-CLAIM-NAME-UNIQUE | なし |
-| Satisfies | RFC7519-VALIDATE-REJECT | RFC 7519 §7.2 の手順のうち、Payload が UTF-8 で表した完全に有効な JSON オブジェクトであることの確認に当たる |
+| Satisfies | RFC7519-VALIDATE-CLAIMS-JSON | なし |
 | Satisfies | RFC8725-UTF8-APPLICATION | なし |
 | Satisfies | RFC8725-UTF8-IMPLEMENTATION | なし |
 

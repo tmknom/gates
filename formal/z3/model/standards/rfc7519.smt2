@@ -144,9 +144,19 @@
 (define-fun std-jwt-unsecured ((h Header)) Bool
   (= (get-member h "alg") (Present (JString "none"))))
 
-; trace:unformalized RFC7519-VALIDATE-REJECT §7.2 の手順は直列化、Base64url、JSON の解析と署名の検証で、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-VALIDATE-PERIOD 直列化の形の判定で、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-VALIDATE-HEADER-BASE64URL Base64url のデコードで、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-VALIDATE-HEADER-JSON JSON の解析で、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-VALIDATE-HEADER-PARAMETERS Errata 8060 により RFC 7515 の JOSE Header の規則に従うことを求める手順で、その規則は RFC 7515 の条項ごとに形式化する
+; trace:unformalized RFC7519-VALIDATE-JWS-OR-JWE 直列化の形の判定で、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-VALIDATE-JWS 署名の検証で、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-VALIDATE-NESTED Message を JWT として検証し直す手順で、モデルは一つの JOSE Header と Claims Set だけを扱う
+; trace:unformalized RFC7519-VALIDATE-MESSAGE-BASE64URL Base64url のデコードで、デコード後の値を扱うモデルの外にある
+; trace:unformalized RFC7519-VALIDATE-CLAIMS-JSON JSON の解析で、デコード後の値を扱うモデルの外にある
 ; trace:unformalized RFC7519-IMPL-ALG-REQUIRED 実装が備えるアルゴリズムの定めで、一つの JWT の受理の判定ではない
 ; trace:unformalized RFC7519-IMPL-ALG-RECOMMENDED 実装が備えるアルゴリズムの定めで、一つの JWT の受理の判定ではない
+; trace:unformalized RFC7519-IMPL-ENCRYPTED-OPTIONAL 実装が備える機能の定めで、一つの JWT の受理の判定ではない
+; trace:unformalized RFC7519-IMPL-NESTED-OPTIONAL 実装が備える機能の定めで、一つの JWT の受理の判定ではない
 ; acceptable is the set of algorithms the application accepts.
 ; trace:formalizes RFC7519-ALG-ACCEPTABLE
 (define-fun std-jwt-alg-acceptable ((h Header) (acceptable (Array String Bool))) Bool
@@ -157,3 +167,5 @@
 ; trace:formalizes RFC7519-STRING-COMPARE
 (define-fun std-jwt-string-equal ((a String) (b String)) Bool
   (std-json-string-equal a b))
+
+; trace:unformalized RFC7519-CLAIMS-JWS-CONSIDERATIONS RFC 7515 §10.12 と §10.13 の条項を Claims Set に適用する定めで、適用される条項はどれも JSON のテキストか JSON の実装の性質の定めで、形式化しない

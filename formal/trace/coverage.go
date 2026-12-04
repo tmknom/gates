@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 )
 
@@ -90,15 +91,8 @@ func (l *links) isDefined(id string) bool {
 // clause takes neither, because a model leaves what GitHub has not settled
 // unconstrained.
 func (l *links) formalizationFindings() []finding {
-	formalized := make(map[string]bool)
-	for _, a := range l.annotations {
-		if a.kind == formalizes && a.inModel() {
-			for _, id := range a.ids {
-				formalized[id] = true
-			}
-		}
-	}
-	unformalizedIDs := l.unformalizedIDs()
+	formalized := l.idsInModels(formalizes)
+	unformalizedIDs := l.idsInModels(unformalized)
 	var findings []finding
 	report := func(d definition, message string) {
 		findings = append(findings, finding{path: d.path, line: d.line, message: d.id + " " + message})
@@ -120,4 +114,46 @@ func (l *links) formalizationFindings() []finding {
 		}
 	}
 	return findings
+}
+
+// unexampledFormalizations reports a formalized standard clause that no
+// trace:examples lists, and a trace:examples that lists a clause without
+// trace:formalizes. A mistranscribed standard predicate would let a check
+// expecting no counterexample pass against a wrong reading of the clause, and
+// the GATES-layer checks take the standard layer as correct, so only examples
+// whose verdicts come from the clause can catch it.
+func (l *links) unexampledFormalizations() []finding {
+	formalized := l.idsInModels(formalizes)
+	exemplified := l.idsInModels(examples)
+	var findings []finding
+	for _, d := range l.definitions {
+		if isStandardClause(d.id) && formalized[d.id] && !exemplified[d.id] {
+			findings = append(findings, finding{path: d.path, line: d.line, message: d.id + " has trace:formalizes but no trace:examples lists it"})
+		}
+	}
+	for _, a := range l.annotations {
+		if a.kind != examples {
+			continue
+		}
+		for _, id := range a.ids {
+			// An ID that is not a standard clause is already reported by the annotation parser.
+			if isStandardClause(id) && !formalized[id] {
+				findings = append(findings, finding{path: a.path, line: a.line, message: fmt.Sprintf("trace:examples lists %s, which has no trace:formalizes", id)})
+			}
+		}
+	}
+	return findings
+}
+
+// idsInModels returns the IDs that the annotations of kind in a model list.
+func (l *links) idsInModels(kind annotationKind) map[string]bool {
+	ids := make(map[string]bool)
+	for _, a := range l.annotations {
+		if a.kind == kind && a.inModel() {
+			for _, id := range a.ids {
+				ids[id] = true
+			}
+		}
+	}
+	return ids
 }

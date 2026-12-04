@@ -27,7 +27,7 @@ trace: ## check the links between the IDs in docs/ and the documents, models, an
 	go -C .. run ./formal/trace
 
 .PHONY: trace-map
-trace-map: ## print the annotations that formalize and check each clause and GOJ
+trace-map: ## print the annotations that formalize, check, and evaluate on examples each clause and GOJ
 	@go -C .. run ./formal/trace -map
 
 # Targets

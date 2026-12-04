@@ -13,6 +13,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
@@ -32,6 +33,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/go-jose/go-jose/v4"
 
@@ -71,9 +73,11 @@ type issuerStub struct {
 	server            *httptest.Server
 	discoveryRequests atomic.Int32
 	jwksRequests      atomic.Int32
-	newConnections    atomic.Int32
-	discovery         atomic.Pointer[http.HandlerFunc]
-	jwks              atomic.Pointer[http.HandlerFunc]
+	// otherRequests は、Discovery と JWKS のほかのパスへの要求の数で、要求には 404 を返す
+	otherRequests  atomic.Int32
+	newConnections atomic.Int32
+	discovery      atomic.Pointer[http.HandlerFunc]
+	jwks           atomic.Pointer[http.HandlerFunc]
 	// certificate は、サーバーが接続ごとに示す証明書で、差し替えると以後の接続に効く
 	certificate atomic.Pointer[tls.Certificate]
 	// maxTLSVersion は、サーバーが以後の接続で話す TLS の最も新しいバージョンで、ゼロ値は crypto/tls の既定である
@@ -96,10 +100,35 @@ type requestRecorder struct {
 	tlsState *tls.ConnectionState
 }
 
+// certificateAuthority は、TLS のサーバー証明書を発行する認証局で、クライアントはこの認証局だけを信頼する。
+type certificateAuthority struct {
+	key         *rsa.PrivateKey
+	certificate *x509.Certificate
+}
+
+// certificateIdentity は、サーバー証明書が表すサーバーの名前と IP アドレスである。
+type certificateIdentity struct {
+	dnsNames []string
+	ips      []net.IP
+}
+
+// Issuer の発見（WebFinger など）を行わず、固定の Issuer の Discovery と JWKS だけを要求する。
+//
+//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-ISSUER-DISCOVERY-OPTIONAL
 func TestAuthenticate_RetrievesKeysFromIssuer(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 
 	assertAuthenticated(t, stub.verifier(t), stub.token(t, testKey(t), testKeyID))
+
+	if requests := stub.discoveryRequests.Load(); requests != 1 {
+		t.Errorf("discovery requests = %d, want 1", requests)
+	}
+	if requests := stub.jwksRequests.Load(); requests != 1 {
+		t.Errorf("JWKS requests = %d, want 1", requests)
+	}
+	if requests := stub.otherRequests.Load(); requests != 0 {
+		t.Errorf("requests to other paths = %d, want 0", requests)
+	}
 }
 
 func TestAuthenticate_OpensConnectionForEachRetrieval(t *testing.T) {
@@ -232,6 +261,7 @@ func TestAuthenticate_JWKSWithSecretKeyMaterial(t *testing.T) {
 	}{
 		{"RSA private key", strings.TrimSuffix(strings.TrimPrefix(jwksBodyOf(t, jose.JSONWebKey{Key: generateKey(t), KeyID: "secret"}), `{"keys":[`), `]}`)},
 		{"RSA public key with a prime", jwkWith(t, generateKey(t), "secret", map[string]any{"p": "AQ"})},
+		{"RSA key with other primes", jwkWith(t, generateKey(t), "secret", map[string]any{"oth": []any{map[string]any{"r": responseMarker, "d": "AQ", "t": "AQ"}}})},
 		{"symmetric key", `{"kty":"oct","kid":"secret","k":"` + responseMarker + `"}`},
 		{"EC private key", `{"kty":"EC","kid":"secret","crv":"P-256","d":"` + responseMarker + `"}`},
 		{"RSA key with a symmetric key value", jwkWith(t, generateKey(t), "secret", map[string]any{"k": responseMarker})},
@@ -443,7 +473,7 @@ func TestAuthenticate_SameKeyID(t *testing.T) {
 	})
 }
 
-//trace:checks AC-AUTHN-005 GOJ-HEADER-JSON RFC7515-HEADER-NAME-DUPLICATE RFC7515-HEADER-NAME-UNIQUE RFC7515-JSON-STRICT RFC7515-JSON-TRAILING-INVALID RFC7519-VALIDATE-REJECT RFC8725-UTF8-APPLICATION RFC8725-UTF8-IMPLEMENTATION
+//trace:checks AC-AUTHN-005 GOJ-HEADER-JSON RFC7515-HEADER-NAME-DUPLICATE RFC7515-HEADER-NAME-UNIQUE RFC7515-JSON-STRICT RFC7515-JSON-TRAILING-INVALID RFC7519-VALIDATE-HEADER-JSON RFC8725-UTF8-APPLICATION RFC8725-UTF8-IMPLEMENTATION
 func TestAuthenticate_UnacceptableHeaderIsRejectedWithoutRetrieval(t *testing.T) {
 	const base = `"alg":"RS256","kid":"` + testKeyID + `"`
 	tests := []struct {
@@ -461,13 +491,13 @@ func TestAuthenticate_UnacceptableHeaderIsRejectedWithoutRetrieval(t *testing.T)
 		{"duplicate name", `{` + base + `,"kid":"` + testKeyID + `"}`},
 		{"duplicate name after unescaping", `{` + base + `,` + escapedName("kid") + `:"` + testKeyID + `"}`},
 		{"invalid UTF-8", `{` + base + `,"unknown":"` + "\xff" + `"}`},
+		{"UTF-16 with a byte order mark", utf16WithByteOrderMark(`{` + base + `}`)},
+		{"UTF-32", utf32LittleEndian(`{` + base + `}`)},
 		{"trailing comma", `{` + base + `,}`},
 		{"text after the object", `{` + base + `}x`},
 		{"second object after the object", `{` + base + `}{}`},
 		{"array", `[{` + base + `}]`},
 		{"null", `null`},
-		// cty の拒否は値によらないため、Nested JWT を示す値で確かめる
-		{"cty", `{` + base + `,"cty":"JWT"}`},
 		{"alg none", `{"alg":"none","kid":"` + testKeyID + `"}`},
 		{"no kid", `{"alg":"RS256"}`},
 		{"empty kid", `{"alg":"RS256","kid":""}`},
@@ -476,6 +506,26 @@ func TestAuthenticate_UnacceptableHeaderIsRejectedWithoutRetrieval(t *testing.T)
 		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			token := stub.tokenWithHeader(t, testKey(t), tt.header)
+
+			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+
+			assertRejected(t, got, err, ErrAuthenticationFailure, token)
+			if requests := stub.documentRequests(); requests != 0 {
+				t.Errorf("retrieved documents %d times, want 0", requests)
+			}
+		})
+	}
+}
+
+// cty の拒否は値によらないため、Nested JWT を示す値で確かめる。メディアタイプの値は大文字と小文字を区別せず、
+// application/ を省いた形も同じメディアタイプを表すため、Nested JWT を示す値の書き方ごとに確かめる。
+//
+//trace:checks AC-AUTHN-005 GOJ-HEADER-CTY RFC7519-IMPL-NESTED-OPTIONAL RFC7519-VALIDATE-NESTED
+func TestAuthenticate_NestedJWTIsRejectedWithoutRetrieval(t *testing.T) {
+	for _, cty := range []string{"JWT", "jwt", "application/JWT"} {
+		t.Run(cty+" returns ErrAuthenticationFailure", func(t *testing.T) {
+			stub := newIssuerStub(t, testKey(t), testKeyID)
+			token := stub.tokenWithHeader(t, testKey(t), `{"alg":"RS256","kid":"`+testKeyID+`","cty":"`+cty+`"}`)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
@@ -497,6 +547,7 @@ func TestAuthenticate_ObservedHeaderIsAccepted(t *testing.T) {
 	assertAuthenticated(t, stub.verifier(t), token)
 }
 
+//trace:checks GOJ-HEADER-UNKNOWN RFC7519-VALIDATE-HEADER-PARAMETERS
 func TestAuthenticate_UnknownHeaderIsIgnored(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	token := stub.tokenWithHeader(t, testKey(t), `{"alg":"RS256","kid":"`+testKeyID+`","unknown":{"nested":1}}`)
@@ -676,7 +727,7 @@ func TestAuthenticate_RequestsDocumentsWithoutCache(t *testing.T) {
 	}
 }
 
-//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-CONFIG-GET OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY OIDCD-TLS-BCP195
+//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-CONFIG-GET OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY RFC7515-TLS-CONFIDENTIALITY
 func TestAuthenticate_RequestsDiscoveryWithGetOverTLS(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	var recorder requestRecorder
@@ -687,7 +738,7 @@ func TestAuthenticate_RequestsDiscoveryWithGetOverTLS(t *testing.T) {
 	recorder.assertSecureGet(t, "discovery")
 }
 
-//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY OIDCD-TLS-BCP195
+//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-SUPPORT OIDCD-TLS-CONFIDENTIALITY RFC7515-TLS-CONFIDENTIALITY
 func TestAuthenticate_RequestsJWKSOverTLS(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	var recorder requestRecorder
@@ -713,9 +764,9 @@ func TestAuthenticate_KeyIDRewrittenAfterSigningIsRejected(t *testing.T) {
 	assertRejected(t, got, err, ErrAuthenticationFailure, token)
 }
 
-// TLS 1.3 を話さないサーバーからは、Discovery を読まない。TLS 1.2 の暗号スイートの選び方を BCP 195 に合わせる必要をなくすため。
+// TLS 1.3 を話さないサーバーからは、Discovery を読まない。
 //
-//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-TLS-BCP195
+//trace:checks GOJ-DISCOVERY-ISSUER
 func TestAuthenticate_DiscoveryWithoutTLS13IsNotRead(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	stub.maxTLSVersion.Store(tls.VersionTLS12)
@@ -743,7 +794,7 @@ func TestAuthenticate_EscapedDiscoveryIssuerIsAccepted(t *testing.T) {
 // Issuer と同じホストとポートの JWKS でも、サーバー証明書を検証し、信頼しない証明書なら JWKS を読まない。
 // Discovery の取得の後で証明書を差し替える。取得ごとに接続を張るため、JWKS の取得は新しい証明書で TLS を始める。
 //
-//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-CERTIFICATE
+//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-CERTIFICATE RFC7515-TLS-SERVER-IDENTITY
 func TestAuthenticate_JWKSWithUntrustedCertificateIsNotRead(t *testing.T) {
 	// httptest のサーバーはどれも同じ証明書を使うため、信頼しない証明書は別に作る
 	untrustedKey := generateKey(t)
@@ -767,7 +818,7 @@ func TestAuthenticate_JWKSWithUntrustedCertificateIsNotRead(t *testing.T) {
 	}
 }
 
-//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-TLS-CERTIFICATE OIDCD-CONFIG-TLS-CHECK
+//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-TLS-CERTIFICATE OIDCD-CONFIG-TLS-CHECK RFC7515-TLS-SERVER-IDENTITY
 func TestAuthenticate_DefaultClientRejectsUntrustedCertificate(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	verifier, err := NewVerifier(stub.issuer(), testAudience, testClock, discardLog)
@@ -781,6 +832,68 @@ func TestAuthenticate_DefaultClientRejectsUntrustedCertificate(t *testing.T) {
 	assertRejected(t, got, err, ErrTransientFailure, token)
 	if requests := stub.discoveryRequests.Load(); requests != 0 {
 		t.Errorf("discovery requests = %d, want 0", requests)
+	}
+}
+
+// クライアントが信頼する証明書でも、Issuer のホストの証明書でなければ Discovery を読まない。
+// 同じ発行者の、Issuer のホストの証明書なら読めることを並べて確かめ、拒否の理由がホスト名の不一致だけであることを示す。
+//
+//trace:checks GOJ-DISCOVERY-ISSUER OIDCD-TLS-CERTIFICATE OIDCD-CONFIG-TLS-CHECK RFC7515-TLS-SERVER-IDENTITY
+func TestAuthenticate_DiscoveryWithCertificateForAnotherHostIsNotRead(t *testing.T) {
+	authority := newCertificateAuthority(t)
+	tests := []struct {
+		name     string
+		identity certificateIdentity
+		accepted bool
+	}{
+		{"certificate for the issuer host is read", certificateIdentity{ips: []net.IP{net.IPv4(127, 0, 0, 1)}}, true},
+		{"certificate for another host is not read", certificateIdentity{dnsNames: []string{"other.example"}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stub := newIssuerStub(t, testKey(t), testKeyID)
+			certificate := authority.issue(t, tt.identity)
+			stub.certificate.Store(&certificate)
+			verifier := authority.verifier(t, stub)
+			token := stub.token(t, testKey(t), testKeyID)
+
+			if tt.accepted {
+				assertAuthenticated(t, verifier, token)
+				return
+			}
+			got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+			assertRejected(t, got, err, ErrTransientFailure, token)
+			if requests := stub.discoveryRequests.Load(); requests != 0 {
+				t.Errorf("discovery requests = %d, want 0", requests)
+			}
+		})
+	}
+}
+
+// Discovery の取得の後で、クライアントが信頼するが Issuer のホストのものでない証明書に差し替え、JWKS を読まないことを確かめる。
+//
+//trace:checks GOJ-DISCOVERY-JWKS-URI OIDCD-TLS-CERTIFICATE RFC7515-TLS-SERVER-IDENTITY
+func TestAuthenticate_JWKSWithCertificateForAnotherHostIsNotRead(t *testing.T) {
+	authority := newCertificateAuthority(t)
+	issuerHost := authority.issue(t, certificateIdentity{ips: []net.IP{net.IPv4(127, 0, 0, 1)}})
+	anotherHost := authority.issue(t, certificateIdentity{dnsNames: []string{"other.example"}})
+	stub := newIssuerStub(t, testKey(t), testKeyID)
+	stub.certificate.Store(&issuerHost)
+	discovery := *stub.discovery.Load()
+	stub.respondDiscovery(func(w http.ResponseWriter, r *http.Request) {
+		discovery(w, r)
+		stub.certificate.Store(&anotherHost)
+	})
+	token := stub.token(t, testKey(t), testKeyID)
+
+	got, _, err := authority.verifier(t, stub).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+
+	assertRejected(t, got, err, ErrTransientFailure, token)
+	if requests := stub.discoveryRequests.Load(); requests != 1 {
+		t.Errorf("discovery requests = %d, want 1", requests)
+	}
+	if requests := stub.jwksRequests.Load(); requests != 0 {
+		t.Errorf("JWKS requests = %d, want 0", requests)
 	}
 }
 
@@ -1008,7 +1121,7 @@ func TestAuthenticate_SuccessfulRetrievalClearsPreviousFailure(t *testing.T) {
 	assertRejected(t, got, err, ErrAuthenticationFailure, unknownKeyToken)
 }
 
-//trace:checks GOJ-SIGNATURE RFC7519-VALIDATE-REJECT
+//trace:checks GOJ-SIGNATURE RFC7519-VALIDATE-JWS
 func TestAuthenticate_RetrievedKeysRejectInvalidToken(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -1146,14 +1259,17 @@ func TestAuthenticate_UnacceptableClaimsSetIsRejectedWithoutRetrieval(t *testing
 
 // Claims Set が JSON オブジェクトであることも鍵情報に依存しないため、取得の前に判定する。
 // 配列や文字列は復号の error で拒否され、null だけが error にならずに復号される。
+// UTF-8 でない符号化（UTF-16、UTF-32）で書いた JSON オブジェクトも、JSON オブジェクトとして読まない。
 //
-//trace:checks GOJ-CLAIMS-JSON RFC7515-JSON-STRICT RFC7515-JSON-TRAILING-INVALID RFC7519-VALIDATE-REJECT
+//trace:checks GOJ-CLAIMS-JSON RFC7515-JSON-STRICT RFC7515-JSON-TRAILING-INVALID RFC7519-VALIDATE-CLAIMS-JSON RFC8725-UTF8-APPLICATION RFC8725-UTF8-IMPLEMENTATION
 func TestAuthenticate_ClaimsSetThatIsNotJSONObjectIsRejectedWithoutRetrieval(t *testing.T) {
 	tests := []struct {
 		name  string
 		build func(claims string) string
 	}{
 		{"null", func(string) string { return `null` }},
+		{"UTF-16 with a byte order mark", utf16WithByteOrderMark},
+		{"UTF-32", utf32LittleEndian},
 		{"array", func(claims string) string { return "[" + claims + "]" }},
 		{"trailing comma", func(claims string) string { return strings.TrimSuffix(claims, "}") + ",}" }},
 		{"text after the object", func(claims string) string { return claims + "x" }},
@@ -1177,7 +1293,7 @@ func TestAuthenticate_ClaimsSetThatIsNotJSONObjectIsRejectedWithoutRetrieval(t *
 
 // go-oidc の解析は JSON 形式と空白を含む JWT を通し、go-jose の解析は CR と LF を読み飛ばすため、正当な署名でも拒否することを確かめる。
 //
-//trace:checks GOJ-SERIALIZATION-COMPACT RFC7515-BASE64URL-FORMAT RFC7515-COMPACT-FORMAT RFC7519-SERIALIZATION RFC7519-VALIDATE-REJECT
+//trace:checks GOJ-SERIALIZATION-COMPACT RFC7515-BASE64URL-FORMAT RFC7515-COMPACT-FORMAT RFC7519-IMPL-ENCRYPTED-OPTIONAL RFC7519-SERIALIZATION RFC7519-VALIDATE-HEADER-BASE64URL RFC7519-VALIDATE-JWS-OR-JWE RFC7519-VALIDATE-MESSAGE-BASE64URL RFC7519-VALIDATE-PERIOD
 func TestAuthenticate_NonCompactSerializationIsRejectedWithoutRetrieval(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -1200,6 +1316,9 @@ func TestAuthenticate_NonCompactSerializationIsRejectedWithoutRetrieval(t *testi
 		{"compact with LF returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
 			return strings.Replace(compact, ".", ".\n", 1)
 		}},
+		{"no period returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+			return strings.ReplaceAll(compact, ".", "")
+		}},
 		{"two parts returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
 			return compact[:strings.LastIndex(compact, ".")]
 		}},
@@ -1214,6 +1333,9 @@ func TestAuthenticate_NonCompactSerializationIsRejectedWithoutRetrieval(t *testi
 		}},
 		{"Base64 standard alphabet returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
 			return compact[:strings.LastIndex(compact, ".")+1] + "+" + compact[strings.LastIndex(compact, ".")+2:]
+		}},
+		{"Base64 standard alphabet in Payload returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+			return compact[:strings.Index(compact, ".")+1] + "+" + compact[strings.Index(compact, ".")+2:]
 		}},
 	}
 	for _, tt := range tests {
@@ -1242,6 +1364,10 @@ func newIssuerStub(t *testing.T, key *rsa.PrivateKey, keyID string) *issuerStub 
 	mux.HandleFunc(jwksPath, func(w http.ResponseWriter, r *http.Request) {
 		stub.jwksRequests.Add(1)
 		(*stub.jwks.Load())(w, r)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		stub.otherRequests.Add(1)
+		http.NotFound(w, r)
 	})
 	stub.server = httptest.NewUnstartedServer(mux)
 	// 接続ごとに certificate の証明書を示す。StartTLS は自身の証明書を Certificates に加え、この設定を残す
@@ -1456,6 +1582,50 @@ func selfSignedCertificate(t *testing.T, subject *rsa.PrivateKey, keyUsage x509.
 	return createCertificate(t, template, template, subject, subject)
 }
 
+func newCertificateAuthority(t *testing.T) *certificateAuthority {
+	t.Helper()
+	key := generateKey(t)
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "test authority"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	return &certificateAuthority{key: key, certificate: createCertificate(t, template, template, key, key)}
+}
+
+// issue は identity を表すサーバー証明書を、認証局の鍵で署名して作る。
+func (a *certificateAuthority) issue(t *testing.T, identity certificateIdentity) tls.Certificate {
+	t.Helper()
+	key := generateKey(t)
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     identity.dnsNames,
+		IPAddresses:  identity.ips,
+	}
+	certificate := createCertificate(t, template, a.certificate, key, a.key)
+	return tls.Certificate{Certificate: [][]byte{certificate.Raw}, PrivateKey: key}
+}
+
+// verifier は、stub を Issuer とし、TLS のサーバー証明書をこの認証局だけで検証する Verifier を作る。
+func (a *certificateAuthority) verifier(t *testing.T, stub *issuerStub) *Verifier {
+	t.Helper()
+	rootCAs := x509.NewCertPool()
+	rootCAs.AddCert(a.certificate)
+	verifier, err := NewVerifier(stub.issuer(), testAudience, testClock, discardLog, WithRootCAs(rootCAs))
+	if err != nil {
+		t.Fatalf("NewVerifier returned error: %v", err)
+	}
+	return verifier
+}
+
 // issuedCertificate は subject の公開鍵の証明書を、発行者の証明書 parent の鍵 signer で署名して作る。
 func issuedCertificate(t *testing.T, subject *rsa.PrivateKey, parent *x509.Certificate, signer *rsa.PrivateKey) *x509.Certificate {
 	t.Helper()
@@ -1510,6 +1680,24 @@ func signWithHeader(t *testing.T, key *rsa.PrivateKey, header string, payload []
 		t.Fatalf("SignPKCS1v15 returned error: %v", err)
 	}
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(signature)
+}
+
+// utf16WithByteOrderMark は、s をバイト順マークを付けた UTF-16（ビッグエンディアン）で符号化する。
+func utf16WithByteOrderMark(s string) string {
+	encoded := []byte{0xFE, 0xFF}
+	for _, unit := range utf16.Encode([]rune(s)) {
+		encoded = binary.BigEndian.AppendUint16(encoded, unit)
+	}
+	return string(encoded)
+}
+
+// utf32LittleEndian は、s をバイト順マークのない UTF-32（リトルエンディアン）で符号化する。
+func utf32LittleEndian(s string) string {
+	var encoded []byte
+	for _, r := range s {
+		encoded = binary.LittleEndian.AppendUint32(encoded, uint32(r))
+	}
+	return string(encoded)
 }
 
 func attackerKeyHeader(t *testing.T, attacker *rsa.PrivateKey) string {

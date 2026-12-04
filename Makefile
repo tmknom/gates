@@ -151,7 +151,7 @@ trace: ## check the links between the IDs in docs/ and the documents, models, an
 
 # 出力をそのまま読めるよう、ディレクトリの移動の表示を止める
 .PHONY: trace-map
-trace-map: ## print the annotations that formalize and check each clause and GOJ by formal/Makefile
+trace-map: ## print the annotations that formalize, check, and evaluate on examples each clause and GOJ by formal/Makefile
 	@$(MAKE) --no-print-directory -C $(FORMAL_DIR) trace-map
 
 # Targets: GitHub Actions
