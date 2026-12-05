@@ -369,7 +369,7 @@ GOJ の述語を本文と違う読み方で書いても、読み違えた述語�
 
 関係は、次の検査で確かめます。
 
-- Relation が Satisfies の行ごとに、GOJ と条項の両方の ID を挙げた `trace:checks` を持ち、反例のないことを期待する検査（`; expect:` がすべて `unsat` の Z3 の検査か、`expect 0` の Alloy の `check`）を置く。GOJ が受理するすべての JWT が条項に従うことは、反例のないことでしか示せないためである
+- Relation が Satisfies の行ごとに、GOJ と条項の両方の ID を挙げた `trace:checks` を持ち、反例のないことを期待する検査（`; expect:` がすべて `unsat` の Z3 の検査か、`expect 0` の Alloy の `check`）を置く。GOJ が受理するすべての JWT が条項に従うことは、反例のないことでしか示せないためである。Note に合わせて満たす GOJ や前提を挙げた行では、それらを含めた受理について確かめる
 - Relation が Accepts の行ごとに、GOJ と条項の両方の ID を挙げた `trace:checks` を持つ `formal/` の検査を置く
 - Satisfies と Accepts の行の GOJ か条項が `trace:unformalized` のときは、`formal/` の検査の代わりに、GOJ と条項の両方の ID を `trace:checks` で宣言した Go のテストを置いてもよい。JSON のバイト列や直列化のように、デコード後の値を扱うモデルが表せない規範は、Go のテストだけが確かめられるためである
 - Relation が Possibly Rejects の行ごとに、互換性の反例を期待し（`; expect:` がすべて `sat` の Z3 の検査か、`expect 1` の Alloy の `run` か `check`）、GOJ と条項の両方の ID を挙げた `trace:checks` を持つ検査を置く。Alloy は `expect` のないコマンドでは反例があっても成功するため、`expect` のないコマンドはどちらの検査にも数えない

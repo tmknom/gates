@@ -42,6 +42,9 @@ Claim ごとでない規則の ID は、規則の内容を表す名前です（G
 各規則は、JWT を受理するための条件の一つです。
 規則の本文の「受理する」「許容する」は、その規則では拒否しないことを表します。
 JWT を受理するのは、すべての規則を満たしたときに限ります。
+規則を判定できないとき（検証鍵を取得できない、値を読めないなど）は、その規則を満たさないものとして扱い、JWT を受理しません。
+「拒否する条件に当たらなければ受理する」と読むと、判定できない JWT を受理することになるためです。
+判定できないことを拒否と区別して応答するか（内部障害とするなど）は、エラー応答を扱うコンポーネント設計の責務です。
 
 OIDC JWT Claims と OIDC JWT Signature の末尾の Verification Cases は、規則ごとの受理例と拒否例（記録の規則では、記録する例と記録しない例）の索引で、テストの一覧ではありません。
 期待結果は、行の対象の規則による判定で、ほかの規則は満たすものとします。
@@ -57,13 +60,33 @@ Satisfies と Narrows は標準仕様の条項に、Accepts と Possibly Rejects
 
 - **Satisfies**：規則に従って受理と拒否を決めれば、標準仕様の条項に従ったことになる。Actor が Recipient のように受信の側の条項なら、規則が受理する JWT は条項の下で受理してよい JWT に限られ、Actor が Issuer のように発行の側の条項や、Level が Definition の条項なら、規則が受理する JWT は条項を満たす。Level が MAY の条項が許す選択を規則が使うとき（`nbf` の判定の猶予を設けるなど）も、選択が条項の許す範囲にあることを表して Satisfies に挙げる。選択を使わないときは Narrows に挙げる
 - **Narrows**：標準仕様の条項が許す入力の一部を、規則が拒否する。Level が MAY や OPTIONAL の条項が許す選択（Claim を省くことなど）や、Level が Definition の条項が表す値の形の一部を拒否する場合も含む。互換性に影響するため、狭める理由を Note に書く。理由には、防ぐ危険、従う要求、採る ID Token の要件（[ID Token の要件との関係](#id-token-の要件との関係)）のように、狭めて得るものを書き、受理する範囲を示すことや、別の規則の判定に使うことだけを理由にしない。Narrows は条項に従うことを表さないため、強い規範と推奨の規範（[GATES の役割に当たる Actor](#gates-の役割に当たる-actor)）の条項を狭める規則は、Satisfies の行にも挙げる
-- **Accepts**：GitHub の条項が表す発行を、規則が受理する。その規則だけの受理を表し、ほかの規則を含めて JWT を受理することや、GitHub が今後も同じ発行をすることは表さない。Evidence が Published と Observed の条項だけを根拠にした Accepts の行は、取得・観測した時点と条件での受理で、GitHub が保証した受理ではない
+- **Accepts**：GitHub の条項が表す発行を、規則が受理する。その規則だけの受理を表し、ほかの規則を含めて JWT を受理することや、GitHub が今後も同じ発行をすることや、受理した JWT の Claim が GATES の想定する意味を持つこと（[GitHub の振る舞いへの依存](#github-の振る舞いへの依存)）は表さない。Evidence が Published と Observed の条項だけを根拠にした Accepts の行は、取得・観測した時点と条件での受理で、GitHub が保証した受理ではない
 - **Possibly Rejects**：GitHub の条項（多くは Evidence が Unconfirmed の条項）が許す発行の一部を、規則が拒否する。Evidence が Unconfirmed の条項では、GitHub がその発行を実際に行うかは確定していないため、拒否は起こり得るものにとどまる。GATES が受け入れた既知の非互換を表し、拒否し得る発行と、それを受け入れた理由を Note に書く
 - **None**：関係する条項がない
+
+一つの規則だけでは標準仕様の条項に従ったことにならず、複数の規則を合わせて初めて従うときは、そのうちの一つの規則の Satisfies の行に挙げ、Note に合わせて満たす規則の ID を書きます。
+規則のほかに、ドメインの不変条件のような前提が要るときも、その前提を Note に書きます。
+前提にできるのは、ほかの規則やドメインの不変条件が別に保証する事柄に限ります。
+条項に従うことそのものを前提に置くと、Satisfies が確かめるまでもなく成り立つためです。
+この行の Satisfies は、Note に挙げた規則と前提を合わせた受理と拒否が条項に従うことを表します。
+合わせて満たす規則のそれぞれに Satisfies の行を置かないのは、各規則が単独で条項に従うと読まれるためです。
 
 条項の内容は、標準仕様は `docs/external/standards/` の文書、GitHub の仕様と観測は [GitHub Actions OIDC Constraints](../external/github/oidc.md) を正本とし、規則の本文には繰り返しません。
 規則の本文には、GATES の判断とその理由を書きます。
 公式資料から確定できない GitHub の振る舞いは GitHub Actions OIDC Constraints の Evidence が Unconfirmed の条項に、GATES がそれによって拒否し得る発行は各規則の Possibly Rejects の行に書きます。
+
+### GitHub の振る舞いへの依存
+
+規則が GitHub の振る舞いに依存する仕方は二つあり、関係の表が表すのは一つ目だけです。
+
+- **受理の依存**：GitHub が条項と異なる発行をすると、規則が正当な JWT を拒否する。影響は可用性にとどまる。Accepts と Possibly Rejects の行が表す
+- **意味の依存**：GitHub が条項と異なる発行をすると、規則が受理した JWT の Claim が、GATES の想定と異なる主体や値を示す（`repository_owner_id` がリポジトリのオーナーの ID を示さないなど）。影響は、別の主体を Caller とする誤った受理に及ぶ
+
+規則が GitHub の条項に意味の依存をするときは、規則の本文に、依存する条項の ID と、条項が成り立たないときに規則の判定がどうなるかを書きます。
+Accepts の行は GitHub の発行を規則が受理することだけを表し、受理した JWT の Claim が想定する意味を持つことは表さないためです。
+依存する条項の Evidence が Documented でなければ、GitHub が保証していない振る舞いへの依存です。
+条項が成り立たないときに誤った受理ではなく拒否になる判定を選べるときは、その判定を選び、本文にそのことを書きます（名前の規則が崩れても、ID の一致を求めることで正当な JWT を拒否するだけになる、など）。
+依存によって残るリスクの評価は、信頼境界と残留リスクを扱うコンポーネント設計の責務です。
 
 ### 標準仕様に従う範囲
 
@@ -73,7 +96,9 @@ Satisfies は規則と条項の関係であり、コードが規則のとおり�
 
 GATES の役割に当たる強い規範と推奨の規範の条項は、すべて Satisfies の行か、OIDC JWT Claims と OIDC JWT Signature の表（適用しない条項と、従わない条項）に挙げます（[GATES の役割に当たる Actor](#gates-の役割に当たる-actor)）。
 追加で受理対象を狭くする場合は、Narrows の行で狭める条項と理由を、Possibly Rejects の行で互換性への影響を示します。
-「理解しない Claim / Header Parameter は無視する」という標準規定も尊重し、無関係な新規 Claim や Header Parameter の追加だけを拒否の理由にしません。
+Narrows で狭められるのは、条項が許す入力に限ります。
+条項が受理か無視を求める入力（理解しない Claim や Header Parameter を含む JWT など）を拒否することは、条項に従わないことで、Narrows では表せません。
+そのため、無関係な新規 Claim や Header Parameter の追加だけを拒否の理由にしません。
 
 ## Roles in Standard Clauses
 
@@ -92,6 +117,7 @@ GATES の役割に当たる強い規範と推奨の規範の条項は、すべ�
 
 Issuer、Producer、OpenID Provider、Signer は、GATES 用 OIDC JWT と鍵情報を作る GitHub が当たる Actor で、GATES の役割ではありません。
 これらの Actor の条項も、GATES が受理する JWT がその条項を満たすことを規則が保証する場合は、Satisfies の行に挙げます（`exp` を NumericDate に限る RFC7519-EXP-NUMERICDATE など）。
+この Satisfies は、受理する JWT が条項を満たすことを表し、GATES が Issuer の義務を果たすことや、条項が Recipient に拒否を求めることは表しません。
 
 Actor がこの一覧にある条項のうち、Level が MUST、MUST NOT、REQUIRED、SHALL、SHALL NOT の条項を **強い規範**、SHOULD、SHOULD NOT、RECOMMENDED、NOT RECOMMENDED の条項を **推奨の規範** と呼びます。
 強い規範の条項は、いずれかの規則の Satisfies の行に挙げるか、条項が扱う対象に応じて OIDC JWT Claims か OIDC JWT Signature の Standard Clauses Not Applied の表に、適用しない理由とともに挙げます。
