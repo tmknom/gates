@@ -38,7 +38,10 @@ abstract sig Text extends Value {
   // The string is the Base64url encoding of 20 octets, or of 32 octets.
   sha1Form: one Bool,
   sha256Form: one Bool,
-  // The string parses as a URL.
+  // The string is a URI of RFC 3986, which has a scheme.
+  uri: one Bool,
+  // The string parses as a URL by the library. This differs from uri both
+  // ways: the library rejects some URIs and accepts some strings that are not.
   url: one Bool
 }
 one sig Empty, RSA, EC, Oct, AKP, Sig, Enc, Sign, Verify, Encrypt, Decrypt, WrapKey, UnwrapKey,
@@ -308,6 +311,9 @@ pred stdJwkKidOmitted[j: JWK] { no j.kid }
 // The kid of a JWS matches the kid of a JWK when the two strings are equal.
 // trace:formalizes RFC7517-KID-HEADER-MATCH RFC7515-KID-JWK-MATCH
 pred stdKidMatches[t: JWT, j: JWK] { some t.kid and stdStringEqual[t.kid, j.kid] }
+
+// trace:formalizes RFC7517-X5U-FORMAT
+pred stdX5uFormat[j: JWK] { some j.x5u implies (j.x5u in Text and j.x5u.uri = True) }
 
 // trace:formalizes RFC7517-X5U-OPTIONAL
 pred stdX5uOmitted[j: JWK] { no j.x5u }
@@ -1393,6 +1399,12 @@ assert ExampleJwkKidPresentNotChoice { all j: JWK | some j.kid implies not stdJw
 pred ExampleKidMatches { some t: JWT, j: JWK, w: Word | t.kid = w and j.kid = w and stdKidMatches[t, j] }
 assert ExampleKidDiffersExcluded { all t: JWT, j: JWK | (no t.kid or t.kid != j.kid) implies not stdKidMatches[t, j] }
 
+// RFC 7517 §4.6: x5u is a URI.
+pred ExampleX5uUri { some j: JWK | some j.x5u and j.x5u.uri = True and stdX5uFormat[j] }
+assert ExampleX5uNotUriExcluded {
+  all j: JWK | (some j.x5u and (j.x5u not in Text or j.x5u.uri = False)) implies not stdX5uFormat[j]
+}
+
 // RFC 7517 §4.6 to §4.9: x5u, x5c, x5t, and x5t#S256 are OPTIONAL.
 pred ExampleX5uOmitted { some j: JWK | no j.x5u and stdX5uOmitted[j] }
 assert ExampleX5uPresentNotChoice { all j: JWK | some j.x5u implies not stdX5uOmitted[j] }
@@ -2039,6 +2051,10 @@ check ExampleJwkKidPresentNotChoice for 24 but 2 KeySet, 2 JWT, 2 Verification, 
 run ExampleKidMatches for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
 // trace:examples RFC7517-KID-HEADER-MATCH RFC7515-KID-JWK-MATCH
 check ExampleKidDiffersExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
+// trace:examples RFC7517-X5U-FORMAT
+run ExampleX5uUri for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
+// trace:examples RFC7517-X5U-FORMAT
+check ExampleX5uNotUriExcluded for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 0
 // trace:examples RFC7517-X5U-OPTIONAL
 run ExampleX5uOmitted for 24 but 2 KeySet, 2 JWT, 2 Verification, 3 JWK, 3 Element, 3 PublicKey, 3 UInt, 2 Certificate, 2 Name, 4 seq expect 1
 // trace:examples RFC7517-X5U-OPTIONAL

@@ -71,3 +71,21 @@ curl --silent --show-error --fail \
   ]
 }
 ```
+
+## TLS のバージョン
+
+2026/12/05 に、TLS 1.3 だけを許した接続で取得できることを、次のコマンドで確かめました。
+
+```bash
+curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' --verbose \
+  --tlsv1.3 --tls-max 1.3 \
+  https://token.actions.githubusercontent.com/.well-known/openid-configuration
+```
+
+出力のうち、TLS のバージョンと応答のステータスの行は次のとおりです。
+
+```text
+* SSL connection using TLSv1.3 / TLS_AES_128_GCM_SHA256 / x25519 / RSASSA-PSS
+< HTTP/2 200
+200
+```

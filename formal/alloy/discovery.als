@@ -291,6 +291,8 @@ fun ghDiscovery: lone Discovery { discoveryAt[ActionsIssuer.configuration] }
 // trace:formalizes GH-OIDC-DISCOVERY-ISSUER
 pred ghDiscoveryIssuer { ghDiscovery.json = True and ghDiscovery.issuer = ActionsIssuer }
 
+// trace:unformalized GH-OIDC-DISCOVERY-TLS モデルは TLS を扱わない
+
 // trace:formalizes GH-OIDC-DISCOVERY-JWKS-URI
 pred ghDiscoveryJwksUri { ghDiscovery.json = True and ghDiscovery.jwksUri = ActionsJwks }
 
