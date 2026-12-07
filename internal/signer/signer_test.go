@@ -30,6 +30,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 )
 
@@ -175,40 +176,40 @@ func TestSigner_Sign_ClassifiesKMSFailure(t *testing.T) {
 		name   string
 		client *kms.Client
 		ctx    func(t *testing.T) context.Context
-		want   error
+		want   failure.Kind
 		// wantInMessage は、調査のためにエラー文言に含める AWS のエラーコード、HTTP ステータス、request ID である
 		wantInMessage []string
 	}{
-		{name: "ThrottlingException returns ErrTransientFailure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "ThrottlingException")), want: ErrTransientFailure, wantInMessage: []string{"ThrottlingException", testRequestID}},
-		{name: "KMSInternalException with 500 returns ErrTransientFailure", client: newKMSClientSendingTo(respondKMSError(http.StatusInternalServerError, "KMSInternalException")), want: ErrTransientFailure, wantInMessage: []string{"KMSInternalException", testRequestID}},
-		{name: "503 with a non-JSON body returns ErrTransientFailure", client: newKMSClientSendingTo(respond(http.StatusServiceUnavailable, http.Header{"Content-Type": {"text/html"}}, "<html>"+kmsMessageMarker+"</html>")), want: ErrTransientFailure, wantInMessage: []string{"503"}},
-		{name: "502 with an empty body returns ErrTransientFailure", client: newKMSClientSendingTo(respond(http.StatusBadGateway, http.Header{}, "")), want: ErrTransientFailure, wantInMessage: []string{"502"}},
-		{name: "connection reset while receiving the body returns ErrTransientFailure", client: newKMSClientSendingTo(respondCutOff(http.StatusOK, syscall.ECONNRESET)), want: ErrTransientFailure, wantInMessage: []string{"200", testRequestID}},
-		{name: "connection reset while receiving an error body returns ErrTransientFailure", client: newKMSClientSendingTo(respondCutOff(http.StatusBadRequest, syscall.ECONNRESET)), want: ErrTransientFailure, wantInMessage: []string{"400", testRequestID}},
-		{name: "fully received but malformed error body returns ErrInternalFailure", client: newKMSClientSendingTo(respond(http.StatusBadRequest, http.Header{"X-Amzn-Requestid": {testRequestID}, "Content-Type": {"application/x-amz-json-1.1"}}, `{"__type":"DisabledException","message":"`+kmsMessageMarker)), want: ErrInternalFailure, wantInMessage: []string{"400", testRequestID}},
-		{name: "connection failure returns ErrTransientFailure", client: newKMSClientSendingTo(func(*http.Request) (*http.Response, error) {
+		{name: "ThrottlingException returns transient failure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "ThrottlingException")), want: failure.KindTransientFailure, wantInMessage: []string{"ThrottlingException", testRequestID}},
+		{name: "KMSInternalException with 500 returns transient failure", client: newKMSClientSendingTo(respondKMSError(http.StatusInternalServerError, "KMSInternalException")), want: failure.KindTransientFailure, wantInMessage: []string{"KMSInternalException", testRequestID}},
+		{name: "503 with a non-JSON body returns transient failure", client: newKMSClientSendingTo(respond(http.StatusServiceUnavailable, http.Header{"Content-Type": {"text/html"}}, "<html>"+kmsMessageMarker+"</html>")), want: failure.KindTransientFailure, wantInMessage: []string{"503"}},
+		{name: "502 with an empty body returns transient failure", client: newKMSClientSendingTo(respond(http.StatusBadGateway, http.Header{}, "")), want: failure.KindTransientFailure, wantInMessage: []string{"502"}},
+		{name: "connection reset while receiving the body returns transient failure", client: newKMSClientSendingTo(respondCutOff(http.StatusOK, syscall.ECONNRESET)), want: failure.KindTransientFailure, wantInMessage: []string{"200", testRequestID}},
+		{name: "connection reset while receiving an error body returns transient failure", client: newKMSClientSendingTo(respondCutOff(http.StatusBadRequest, syscall.ECONNRESET)), want: failure.KindTransientFailure, wantInMessage: []string{"400", testRequestID}},
+		{name: "fully received but malformed error body returns internal failure", client: newKMSClientSendingTo(respond(http.StatusBadRequest, http.Header{"X-Amzn-Requestid": {testRequestID}, "Content-Type": {"application/x-amz-json-1.1"}}, `{"__type":"DisabledException","message":"`+kmsMessageMarker)), want: failure.KindInternalFailure, wantInMessage: []string{"400", testRequestID}},
+		{name: "connection failure returns transient failure", client: newKMSClientSendingTo(func(*http.Request) (*http.Response, error) {
 			return nil, errors.New(kmsMessageMarker)
-		}), want: ErrTransientFailure},
-		{name: "deadline exceeded while waiting for KMS returns ErrTransientFailure", client: newKMSClientSendingTo(func(r *http.Request) (*http.Response, error) {
+		}), want: failure.KindTransientFailure},
+		{name: "deadline exceeded while waiting for KMS returns transient failure", client: newKMSClientSendingTo(func(r *http.Request) (*http.Response, error) {
 			<-r.Context().Done()
 			return nil, r.Context().Err()
 		}), ctx: func(t *testing.T) context.Context {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
 			t.Cleanup(cancel)
 			return ctx
-		}, want: ErrTransientFailure},
-		{name: "context canceled before the call returns ErrTransientFailure", client: newKMSClientSendingTo(respondSignature()), ctx: func(t *testing.T) context.Context {
+		}, want: failure.KindTransientFailure},
+		{name: "context canceled before the call returns transient failure", client: newKMSClientSendingTo(respondSignature()), ctx: func(t *testing.T) context.Context {
 			ctx, cancel := context.WithCancel(t.Context())
 			cancel()
 			return ctx
-		}, want: ErrTransientFailure},
-		{name: "DisabledException returns ErrInternalFailure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "DisabledException")), want: ErrInternalFailure, wantInMessage: []string{"DisabledException", testRequestID}},
-		{name: "KMSInvalidStateException returns ErrInternalFailure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "KMSInvalidStateException")), want: ErrInternalFailure, wantInMessage: []string{"KMSInvalidStateException", testRequestID}},
-		{name: "NotFoundException returns ErrInternalFailure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "NotFoundException")), want: ErrInternalFailure, wantInMessage: []string{"NotFoundException", testRequestID}},
-		{name: "AccessDeniedException with 403 returns ErrInternalFailure", client: newKMSClientSendingTo(respondKMSError(http.StatusForbidden, "AccessDeniedException")), want: ErrInternalFailure, wantInMessage: []string{"AccessDeniedException", testRequestID}},
-		{name: "200 with a malformed body returns ErrInternalFailure", client: newKMSClientSendingTo(respond(http.StatusOK, http.Header{"X-Amzn-Requestid": {testRequestID}}, `{"Signature": "`+kmsMessageMarker)), want: ErrInternalFailure, wantInMessage: []string{testRequestID}},
-		{name: "200 without a signature returns ErrInternalFailure", client: newKMSClientSendingTo(respond(http.StatusOK, http.Header{}, "")), want: ErrInternalFailure},
-		{name: "failure before sending the request returns ErrInternalFailure", client: kms.New(kms.Options{Credentials: aws.AnonymousCredentials{}, HTTPClient: respondSignature()}), want: ErrInternalFailure},
+		}, want: failure.KindTransientFailure},
+		{name: "DisabledException returns internal failure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "DisabledException")), want: failure.KindInternalFailure, wantInMessage: []string{"DisabledException", testRequestID}},
+		{name: "KMSInvalidStateException returns internal failure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "KMSInvalidStateException")), want: failure.KindInternalFailure, wantInMessage: []string{"KMSInvalidStateException", testRequestID}},
+		{name: "NotFoundException returns internal failure", client: newKMSClientSendingTo(respondKMSError(http.StatusBadRequest, "NotFoundException")), want: failure.KindInternalFailure, wantInMessage: []string{"NotFoundException", testRequestID}},
+		{name: "AccessDeniedException with 403 returns internal failure", client: newKMSClientSendingTo(respondKMSError(http.StatusForbidden, "AccessDeniedException")), want: failure.KindInternalFailure, wantInMessage: []string{"AccessDeniedException", testRequestID}},
+		{name: "200 with a malformed body returns internal failure", client: newKMSClientSendingTo(respond(http.StatusOK, http.Header{"X-Amzn-Requestid": {testRequestID}}, `{"Signature": "`+kmsMessageMarker)), want: failure.KindInternalFailure, wantInMessage: []string{testRequestID}},
+		{name: "200 without a signature returns internal failure", client: newKMSClientSendingTo(respond(http.StatusOK, http.Header{}, "")), want: failure.KindInternalFailure},
+		{name: "failure before sending the request returns internal failure", client: kms.New(kms.Options{Credentials: aws.AnonymousCredentials{}, HTTPClient: respondSignature()}), want: failure.KindInternalFailure},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -217,11 +218,8 @@ func TestSigner_Sign_ClassifiesKMSFailure(t *testing.T) {
 				ctx = tt.ctx(t)
 			}
 			_, err := newTestSigner(t, tt.client).Sign(ctx)
-			if !errors.Is(err, tt.want) {
-				t.Fatalf("Sign error = %v, want %v", err, tt.want)
-			}
-			if errors.Is(err, ErrTransientFailure) && errors.Is(err, ErrInternalFailure) {
-				t.Errorf("Sign error %v matches both failure kinds", err)
+			if !hasKind(err, tt.want) {
+				t.Fatalf("Sign error = %v, want kind %v", err, tt.want)
 			}
 			msg := err.Error()
 			// 応答本文と AWS SDK の文言は kmsMessageMarker を含む。eyJ は JSON の Base64URL 表記の先頭で、署名入力の断片を含まないことを確かめる
@@ -245,8 +243,8 @@ func TestSigner_Sign_DoesNotRetry(t *testing.T) {
 		attempts++
 		return respondKMSError(http.StatusInternalServerError, "KMSInternalException")(r)
 	})
-	if _, err := newTestSigner(t, client).Sign(t.Context()); !errors.Is(err, ErrTransientFailure) {
-		t.Fatalf("Sign error = %v, want %v", err, ErrTransientFailure)
+	if _, err := newTestSigner(t, client).Sign(t.Context()); !hasKind(err, failure.KindTransientFailure) {
+		t.Fatalf("Sign error = %v, want %v", err, failure.KindTransientFailure)
 	}
 	if attempts != 1 {
 		t.Errorf("KMS was called %d times, want 1", attempts)
@@ -408,4 +406,13 @@ func decodeSegment(t *testing.T, segment string) []byte {
 		t.Fatalf("DecodeString returned error: %v", err)
 	}
 	return b
+}
+
+// hasKind は、err が kind の種別の失敗の値かを返す。一時的な障害は、依存先が KMS であることも確かめる。
+func hasKind(err error, kind failure.Kind) bool {
+	f, ok := errors.AsType[failure.Failure](err)
+	if !ok || f.Kind() != kind {
+		return false
+	}
+	return kind != failure.KindTransientFailure || f.Dependency() == failure.KMS
 }

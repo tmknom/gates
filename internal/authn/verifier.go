@@ -14,6 +14,7 @@ import (
 
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/repository"
 	"github.com/tmknom/gates/internal/request"
 )
@@ -35,12 +36,13 @@ const awsAudience = "sts.amazonaws.com"
 const githubURL = "https://github.com"
 
 // keySetRecorder は、公開鍵の取得の失敗と、署名を検証した Payload を、Verify の戻り値の外に持ち出す。
-// go-oidc の Verify は oidc.KeySet の error を %v で包むため、戻り値からは errors.Is で判定できない。
+// go-oidc の Verify は oidc.KeySet の error を %v で包むため、戻り値からは失敗の値を取り出せない。
 // go-oidc は署名を検証してから iss、aud、exp、nbf を判定し、それらで拒否すると Payload を返さない。
 type keySetRecorder struct {
-	keys      oidc.KeySet
-	failure   error
-	claimsSet claimsset.SignatureVerified
+	keys oidc.KeySet
+	// retrievalFailure は、公開鍵の取得の失敗の値で、取得に失敗しなければ nil である
+	retrievalFailure error
+	claimsSet        claimsset.SignatureVerified
 }
 
 // NewVerifier は固定設定を確かめ、Issuer の Discovery と JWKS から公開鍵を取得する Verifier を作る。
@@ -74,16 +76,17 @@ func newVerifier(issuer, audience string, keys oidc.KeySet, now func() time.Time
 
 func (r *keySetRecorder) VerifySignature(ctx context.Context, jwt string) ([]byte, error) {
 	payload, err := r.keys.VerifySignature(ctx, jwt)
-	if errors.Is(err, ErrTransientFailure) || errors.Is(err, ErrInternalFailure) {
-		r.failure = err
-	}
 	if err != nil {
+		// 公開鍵の集合が失敗の値で返すのは取得の失敗だけで、署名の不一致のような拒否は失敗の値でない error で返す
+		if _, ok := errors.AsType[failure.Failure](err); ok {
+			r.retrievalFailure = err
+		}
 		return nil, err
 	}
 	claimsSet, err := claimsset.NewSignatureVerified(payload)
 	// checkClaimsSet が同じ Payload を先に拒否するため届かないが、署名を検証した値を記録できないまま受理しないよう、拒否して Fail Closed にする
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAuthenticationFailure, err)
+		return nil, authenticationFailure(failure.NewCondition("invalid claims set"))
 	}
 	r.claimsSet = claimsSet
 	return payload, nil
@@ -91,6 +94,10 @@ func (r *keySetRecorder) VerifySignature(ctx context.Context, jwt string) ([]byt
 
 // Authenticate は、未検証の GATES 用 OIDC JWT から Caller を確定する。
 // 署名検証済みの Claims Set は、署名検証の後の判定で error を返すときにも返す。署名を検証しなかったときはゼロ値を返す。
+//
+// error は失敗の値で、種別は認証失敗、Issuer の一時的な障害、内部障害のどれか一つである。
+// 拒否の理由は、条件の固定の文言と、Issuer の応答のステータスだけから作る。
+// 認証前の Claim の値と、JWT とその断片は未検証の主体の情報で、検証ライブラリ、通信、復号の文言と、Issuer の応答本文や本文から読んだ値には、それらや Issuer が返した任意の内容が入り得るため、拒否の理由に入れない。
 func (v *Verifier) Authenticate(ctx context.Context, unverifiedOIDCJWT request.UnverifiedOIDCJWT) (caller.Caller, claimsset.SignatureVerified, error) {
 	jwt := unverifiedOIDCJWT.Expose()
 
@@ -116,11 +123,11 @@ func (v *Verifier) Authenticate(ctx context.Context, unverifiedOIDCJWT request.U
 func (v *Verifier) verify(ctx context.Context, jwt string, recorder *keySetRecorder) (caller.Caller, error) {
 	idToken, err := oidc.NewVerifier(v.issuer, recorder, v.config).Verify(ctx, jwt)
 	if err != nil {
-		if recorder.failure != nil {
-			return caller.Caller{}, recorder.failure
+		if recorder.retrievalFailure != nil {
+			return caller.Caller{}, recorder.retrievalFailure
 		}
-		// ErrAuthenticationFailure の文言の規則に従い、error を包まない
-		return caller.Caller{}, fmt.Errorf("%w: key selection, signature, issuer, audience, or time condition is not satisfied", ErrAuthenticationFailure)
+		// go-oidc の文言は JWT の値を含み得るため、error を包まない
+		return caller.Caller{}, authenticationFailure(failure.NewCondition("key selection, signature, issuer, audience, or time condition is not satisfied"))
 	}
 
 	// Claims は encoding/json (v1) で復号するため、重複したキーを拒否する callerFromClaims に生の JSON を渡す。
@@ -130,19 +137,19 @@ func (v *Verifier) verify(ctx context.Context, jwt string, recorder *keySetRecor
 
 	// go-oidc は aud の含有だけを確かめるため、ここでは要素数だけを判定する
 	if len(idToken.Audience) != 1 {
-		return caller.Caller{}, fmt.Errorf("%w: aud must have exactly one value", ErrAuthenticationFailure)
+		return caller.Caller{}, authenticationFailure(failure.NewCondition("aud must have exactly one value"))
 	}
 	// go-oidc は iat を読むだけで検証しない
 	if idToken.IssuedAt.IsZero() {
-		return caller.Caller{}, fmt.Errorf("%w: iat is required", ErrAuthenticationFailure)
+		return caller.Caller{}, authenticationFailure(failure.NewCondition("iat is required"))
 	}
 	now := v.config.Now()
 	if idToken.IssuedAt.After(now.Add(clockSkew)) {
-		return caller.Caller{}, fmt.Errorf("%w: iat must not be later than the current time plus the clock skew", ErrAuthenticationFailure)
+		return caller.Caller{}, authenticationFailure(failure.NewCondition("iat must not be later than the current time plus the clock skew"))
 	}
 	// go-oidc の exp の判定は Expiry.Before(now) で、現在時刻と等しい exp を受理する。設定で変えられないため重ねて判定する
 	if !now.Before(idToken.Expiry) {
-		return caller.Caller{}, fmt.Errorf("%w: exp must be later than the current time", ErrAuthenticationFailure)
+		return caller.Caller{}, authenticationFailure(failure.NewCondition("exp must be later than the current time"))
 	}
 
 	return callerFromClaims(raw)

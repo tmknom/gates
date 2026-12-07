@@ -5,22 +5,23 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 
 	"github.com/go-jose/go-jose/v4"
+
+	"github.com/tmknom/gates/internal/failure"
 )
 
 // retrieveJWKS は JWKS を取得し、使用可能な鍵だけを返す。除外した JWK は log に記録する。
 // go-oidc の RemoteKeySet の復号を使わないのは、JWK の受理条件を判定せずに鍵を保持し、応答本文をエラーに含めるため。
 // 要素ごとに受理を判定するのは、go-jose が対応しない鍵一つで鍵の集合全体の復号を失敗させるため。
 func retrieveJWKS(ctx context.Context, client *http.Client, jwksURL *url.URL, log *slog.Logger) (jose.JSONWebKeySet, error) {
-	body, err := retrieveDocument(ctx, client, jwksURL)
+	body, err := retrieveDocument(ctx, client, jwksURL, failure.NewCondition("retrieve jwks"))
 	if err != nil {
-		return jose.JSONWebKeySet{}, fmt.Errorf("retrieve jwks: %w", err)
+		return jose.JSONWebKeySet{}, err
 	}
 
 	elements, err := decodeKeys(body)
@@ -29,7 +30,7 @@ func retrieveJWKS(ctx context.Context, client *http.Client, jwksURL *url.URL, lo
 	}
 	// 鍵ごとの除外より前に全体を確かめ、秘密鍵の値を含む集合からは一つの鍵も受け入れず、除外としても記録しない
 	if slices.ContainsFunc(elements, hasSecretKeyMaterial) {
-		return jose.JSONWebKeySet{}, fmt.Errorf("%w: jwks has secret key material", ErrInternalFailure)
+		return jose.JSONWebKeySet{}, internalFailure(failure.NewCondition("jwks has secret key material"))
 	}
 
 	var keys []jose.JSONWebKey
@@ -43,7 +44,7 @@ func retrieveJWKS(ctx context.Context, client *http.Client, jwksURL *url.URL, lo
 	}
 	// 使用可能な鍵のない集合を保持すると、すべての JWT が署名の不一致に見え、Issuer の異常が認証失敗に紛れる
 	if len(keys) == 0 {
-		return jose.JSONWebKeySet{}, fmt.Errorf("%w: jwks has no usable key", ErrInternalFailure)
+		return jose.JSONWebKeySet{}, internalFailure(failure.NewCondition("jwks has no usable key"))
 	}
 	return jose.JSONWebKeySet{Keys: keys}, nil
 }
@@ -56,7 +57,7 @@ func decodeKeys(body []byte) ([]jsontext.Value, error) {
 		Keys []jsontext.Value `json:"keys"`
 	}
 	if err := json.Unmarshal(body, &document, jsontext.AllowDuplicateNames(true)); err != nil || hasDuplicateRootName(body) {
-		return nil, fmt.Errorf("%w: jwks cannot be decoded", ErrInternalFailure)
+		return nil, internalFailure(failure.NewCondition("jwks cannot be decoded"))
 	}
 	return document.Keys, nil
 }

@@ -3,9 +3,9 @@ package authn
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 )
 
 // claims は、GATES 用 OIDC JWT の Claim のうち、Caller の確定に読むものを復号する入れ物である。
@@ -32,7 +32,7 @@ type claims struct {
 func decodeClaims(rawClaims []byte) (claims, error) {
 	var c claims
 	if err := json.Unmarshal(rawClaims, &c); err != nil {
-		return claims{}, fmt.Errorf("%w: claims cannot be decoded", ErrAuthenticationFailure)
+		return claims{}, authenticationFailure(failure.NewCondition("claims cannot be decoded"))
 	}
 	return c, nil
 }

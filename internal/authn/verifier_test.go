@@ -20,6 +20,7 @@ import (
 
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
+	"github.com/tmknom/gates/internal/failure"
 )
 
 const testIssuer = "https://token.actions.githubusercontent.com"
@@ -246,7 +247,7 @@ func TestVerifierAuthenticate_InvalidToken(t *testing.T) {
 		}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns authentication failure", func(t *testing.T) {
 			assertAuthenticationFailure(t, tt.token(t))
 		})
 	}
@@ -272,7 +273,7 @@ func TestVerifierAuthenticate_InvalidNumericDate(t *testing.T) {
 	}
 	for _, name := range []string{"exp", "iat", "nbf"} {
 		for _, tt := range literals {
-			t.Run(name+" "+tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+			t.Run(name+" "+tt.name+" returns authentication failure", func(t *testing.T) {
 				assertAuthenticationFailure(t, signLeadingClaims(t, `"`+name+`":`+tt.literal, name), tt.literal)
 			})
 		}
@@ -359,7 +360,7 @@ func TestVerifierAuthenticate_NonAliasClaimName(t *testing.T) {
 //trace:checks AC-AUTHN-004
 func TestVerifierAuthenticate_ClaimAlias(t *testing.T) {
 	for alias, name := range claimAliases(func(r rune) []rune { return claimAliasLetters[r] }) {
-		t.Run(alias+" with "+name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(alias+" with "+name+" returns authentication failure", func(t *testing.T) {
 			// 別名の値を正しい名前と同じにし、別名の拒否だけが拒否できるようにする
 			value, err := json.Marshal(validClaims()[name])
 			if err != nil {
@@ -440,8 +441,8 @@ func TestVerifierAuthenticate_ClaimsSetOfRejectedToken(t *testing.T) {
 
 			_, got, err := newTestVerifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, tt.token(t, payload)))
 
-			if !errors.Is(err, ErrAuthenticationFailure) {
-				t.Fatalf("Authenticate error = %v, want ErrAuthenticationFailure", err)
+			if !hasKind(err, failure.KindAuthenticationFailure) {
+				t.Fatalf("Authenticate error = %v, want authentication failure", err)
 			}
 			if !tt.want {
 				if !got.IsZero() {
@@ -478,8 +479,8 @@ func TestKeySetRecorder_RejectsPayloadThatIsNotClaimsSet(t *testing.T) {
 
 	_, err := recorder.VerifySignature(t.Context(), "")
 
-	if !errors.Is(err, ErrAuthenticationFailure) {
-		t.Errorf("VerifySignature error = %v, want ErrAuthenticationFailure", err)
+	if !hasKind(err, failure.KindAuthenticationFailure) {
+		t.Errorf("VerifySignature error = %v, want authentication failure", err)
 	}
 	if !recorder.claimsSet.IsZero() {
 		t.Errorf("claims set is not zero for a payload that is not a claims set")
@@ -528,8 +529,8 @@ func parseObservedID(t *testing.T, id string) int64 {
 func assertAuthenticationFailure(t *testing.T, token string, values ...string) {
 	t.Helper()
 	got, _, err := newTestVerifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-	if !errors.Is(err, ErrAuthenticationFailure) {
-		t.Fatalf("Authenticate error = %v, want ErrAuthenticationFailure", err)
+	if !hasKind(err, failure.KindAuthenticationFailure) {
+		t.Fatalf("Authenticate error = %v, want authentication failure", err)
 	}
 	if got != (caller.Caller{}) {
 		t.Errorf("Authenticate = %+v, want zero Caller", got)

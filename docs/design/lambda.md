@@ -369,9 +369,9 @@ Lambda Handler は、その種別をエラーコードに写します。
 [Domain Model](domain.md#failure-kinds) では操作が返して発行処理を終わらせる失敗は一つの種別に属するため、複数に当たるのは操作が種別を定め損ねた場合です。
 優先順位を置くと、操作が定めていない種別が、写像の順序によって応答と監査記録に残ります。
 
-Payload の形式検証と Authorization（保護対象の一覧とリポジトリポリシーの判定を含む）は、失敗を [Domain Model](domain.md#failure-kinds) の失敗の値で返します。
-OIDC Verifier、KMS Signer、GitHub Client は、失敗の種別を種別ごとの sentinel error で返します。
-Token Issuer は、Authorization が返した失敗の値を包まずに返し、自身の照合失敗と、KMS Signer と GitHub Client の失敗は種別ごとの sentinel error で返します。
+Payload の形式検証、OIDC Verifier、Authorization（保護対象の一覧とリポジトリポリシーの判定を含む）、KMS Signer は、失敗を [Domain Model](domain.md#failure-kinds) の失敗の値で返します。
+GitHub Client は、失敗の種別を種別ごとの sentinel error で返します。
+Token Issuer は、Authorization と KMS Signer が返した失敗の値を包まずに返し、自身の照合失敗と、GitHub Client の失敗は種別ごとの sentinel error で返します。
 Lambda Handler は、失敗の値なら種別と依存先から、sentinel error ならその値から、エラーコードを決めます。
 失敗の値と sentinel error の両方に当たる失敗と、複数の失敗の値を持つ失敗も、複数の種別に当たる失敗として `internal_error` に写します。
 監査記録の拒否の理由には、失敗の値ならその表記を、sentinel error ならエラーの文言を書きます。

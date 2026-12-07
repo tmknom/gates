@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/request"
 )
 
@@ -203,4 +205,13 @@ func unverifiedOIDCJWT(t *testing.T, token string) request.UnverifiedOIDCJWT {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 	return raw
+}
+
+// hasKind は、err が kind の種別の失敗の値かを返す。一時的な障害は、依存先が Issuer であることも確かめる。
+func hasKind(err error, kind failure.Kind) bool {
+	f, ok := errors.AsType[failure.Failure](err)
+	if !ok || f.Kind() != kind {
+		return false
+	}
+	return kind != failure.KindTransientFailure || f.Dependency() == failure.Issuer
 }

@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+
+	"github.com/tmknom/gates/internal/failure"
 )
 
 // issuerKeySet は Issuer の公開鍵を取得して保持する oidc.KeySet である。
@@ -31,8 +32,8 @@ type issuerKeySet struct {
 	keys    jose.JSONWebKeySet
 	// retrievalStartedAt は前回の取得の開始時刻で、ゼロ値は取得を一度も試みていないことを示す。
 	retrievalStartedAt time.Time
-	// retrievalFailure は前回の取得の失敗の種別で、成功していれば nil である。
-	retrievalFailure error
+	// limitedRetrievalFailure は、前回の取得が失敗したとき、再取得の上限の間に返す失敗で、前回の取得が成功していれば nil である。
+	limitedRetrievalFailure error
 }
 
 // keyRetrievalInterval の値の理由は Lambda Design の JWKS の再取得の上限に置く。
@@ -74,7 +75,7 @@ func newIssuerKeySet(issuer *url.URL, now func() time.Time, log *slog.Logger, op
 }
 
 // VerifySignature は、JWT を保持している公開鍵で検証できなければ、再取得の上限の範囲で取得し直して、もう一度だけ検証する。
-// 取得の失敗は失敗の種別を包んで返し、それ以外の拒否は種別を包まずに返す。
+// 取得の失敗は Issuer の一時的な障害か内部障害の失敗の値で返し、それ以外の拒否（kid が一意でない、署名の不一致）は失敗の値でない error で返す。
 // この KeySet に渡る jwt は、直列化と JOSE Header の受理条件を満たしたもので、解析は失敗せず kid を持つ。
 func (k *issuerKeySet) VerifySignature(ctx context.Context, jwt string) ([]byte, error) {
 	signature, _ := jose.ParseSignedCompact(jwt, []jose.SignatureAlgorithm{jose.RS256})
@@ -93,15 +94,15 @@ func (k *issuerKeySet) VerifySignature(ctx context.Context, jwt string) ([]byte,
 	// retrievalStartedAt がゼロ値なら経過時間は time.Duration の上限に飽和し、上限に当たらない。
 	// 壁時計が戻ると経過時間が負になる。上限に当てると、戻った分だけ取得が止まる
 	if elapsed := now.Sub(k.retrievalStartedAt); elapsed >= 0 && elapsed < keyRetrievalInterval {
-		if k.retrievalFailure != nil {
-			return nil, fmt.Errorf("%w: key retrieval is limited after the previous retrieval failed", k.retrievalFailure)
+		if k.limitedRetrievalFailure != nil {
+			return nil, k.limitedRetrievalFailure
 		}
 		return nil, err
 	}
 	k.retrievalStartedAt = now
-	k.retrievalFailure = nil
+	k.limitedRetrievalFailure = nil
 	if err := k.retrieve(ctx); err != nil {
-		k.retrievalFailure = retrievalFailureKind(err)
+		k.limitedRetrievalFailure = limitedRetrievalFailureAfter(err)
 		return nil, err
 	}
 	return k.verify(signature)
@@ -144,11 +145,13 @@ func newTransport() *http.Transport {
 	return transport
 }
 
-// retrievalFailureKind は取得の失敗から種別だけを取り出す。応答のステータスのような内容を、後の呼び出しの失敗に持ち越さないため。
-// retrieve の失敗はどれも ErrTransientFailure か ErrInternalFailure を包む。
-func retrievalFailureKind(err error) error {
-	if errors.Is(err, ErrTransientFailure) {
-		return ErrTransientFailure
+// limitedRetrievalFailureAfter は、取得の失敗 err と同じ種別で、再取得の上限の間に返す失敗を作る。
+// 種別だけを引き継ぐのは、応答のステータスのような内容を、後の呼び出しの失敗に持ち越さないため。
+// retrieve の失敗はどれも、Issuer の一時的な障害か内部障害の失敗の値である。
+func limitedRetrievalFailureAfter(err error) failure.Failure {
+	condition := failure.NewCondition("key retrieval is limited after the previous retrieval failed")
+	if previous, _ := errors.AsType[failure.Failure](err); previous.Kind() == failure.KindTransientFailure {
+		return issuerTransientFailure(condition)
 	}
-	return ErrInternalFailure
+	return internalFailure(condition)
 }

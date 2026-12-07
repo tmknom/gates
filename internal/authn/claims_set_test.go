@@ -27,6 +27,24 @@ func TestClaimAliases_MatchDecoderAndRejection(t *testing.T) {
 	}
 }
 
+// 拒否の理由の条件は Claim ごとに持つため、判定した Claim と条件が名指す Claim が食い違えば失敗させる。
+func TestCheckClaimsSet_NumericDateReasonNamesTheClaim(t *testing.T) {
+	for _, name := range []string{"exp", "iat", "nbf"} {
+		t.Run(name+" out of range returns authentication failure naming "+name, func(t *testing.T) {
+			raw, err := jsonv1.Marshal(map[string]any{name: -1})
+			if err != nil {
+				t.Fatalf("Marshal returned error: %v", err)
+			}
+
+			err = checkClaimsSet(raw)
+
+			if want := "authentication failure: " + name + " must be an integer NumericDate within the accepted range"; err == nil || err.Error() != want {
+				t.Errorf("checkClaimsSet() error = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
 // claimNameCandidates は、5 つの Claim 名と、その各文字を単純な Case Folding で同じ文字に畳み込まれる文字に置き換えた名前を返す。
 // i には、トルコ語用の対応でだけ i と同じになる İ と、i に似るがどの Case Folding でも i にならない ı も充てる。
 // 完全な Case Folding でだけ ss と同じになる iß も加える。
