@@ -21,3 +21,4 @@
 | [external/](external/README.md) | GATES が従う標準仕様と GitHub の仕様を、規定として整理した文書 |
 | [research/](research/README.md) | GitHub などの外部仕様を調査し、取得した値を記録した文書 |
 | [spec/](spec/README.md) | GATES が満たす要求と将来取り込む想定の機能 |
+| [studies/](studies/README.md) | 分析と設計の検討の記録。対象のリビジョンに対する記録で、現在有効な定義ではない |

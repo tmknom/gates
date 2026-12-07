@@ -92,6 +92,7 @@ flowchart TD
 |---|---|
 | `architecture.md` | コンポーネントの全体構成と処理の流れ |
 | `domain.md` | 概念の名前、意味、ルール、不変条件 |
+| `domain-strategy.md` | 問題領域の Subdomain、アプリケーションの前提条件と境界の契約、戦略的な分類、中核的な知識 |
 | `security.md` | 信頼境界、認証・認可、資格情報の保護、失敗時の扱い |
 | `oidc-jwt-profile.md` | GATES 用 OIDC JWT の受理条件に共通する、対象のトークン、規則の ID と書き方、外部仕様の条項との関係の読み方、標準仕様に従う範囲、標準仕様の条項で GATES が当たる役割 |
 | `oidc-jwt-claims.md` | GATES 用 OIDC JWT の Claim の受理条件 |
@@ -110,6 +111,10 @@ flowchart TD
 `docs/design/` の他のドキュメントを参照するのは付録だけとし、本文は付録とそれらのドキュメントを読まずに理解できるようにします。
 
 `domain.md` の扱いは [§4](#4-concept-names-and-domainmd) に定めます。
+
+`domain-strategy.md` は、規則と不変条件を定義し直さず、`requirements.md` と `domain.md` の ID で参照します。
+どの知識に設計の重点を置くかと、その理由だけを書きます。
+規則を転記すると、規則の変更のたびに二か所を直すことになるためです。
 
 ### 2.4 docs/contributing/
 
@@ -235,7 +240,16 @@ GATES が従う外部仕様を、規定として整理して保持します。
 
 - `docs/external/` は、GATES の他のドキュメントに依存しない。`docs/spec/` や `docs/design/` に依存すると、規定を GATES の都合で選んだり読んだりできるようになるためである
 - `github/` は、標準仕様との差分を説明するためにも `standards/` に依存しない。GitHub の仕様と標準仕様を比べた結論は、`docs/design/` の側に書く
-- `docs/external/` に依存してよいのは、`docs/design/`、`docs/user-guide/`、`formal/` と、他のドキュメントへの依存を一般に認めた `docs/contributing/` と `README.md` に限る。`docs/spec/` からの依存は、必要が生じるまで許可しない
+- `docs/external/` に依存してよいのは、`docs/design/`、`docs/user-guide/`、`formal/` と、他のドキュメントへの依存を一般に認めた `docs/contributing/`、`docs/studies/`、`README.md` に限る。`docs/spec/` からの依存は、必要が生じるまで許可しない
+
+### 2.10 docs/studies/
+
+分析と設計の検討の記録を保持します。
+記録は対象のリビジョンに対するもので、現在有効な定義ではありません。
+
+- 対象のリビジョンと、調査した範囲を記録する
+- `docs/studies/` は他のドキュメントに依存してよい。分析の対象を指すためである
+- `docs/studies/` 以外のドキュメントは `docs/studies/` に依存しない。記録から採用した内容は、責務を持つドキュメントに書く。記録を参照させると、過去の時点の分析が現在の定義として読まれるためである
 
 ## 3. Dependencies within docs/design
 
@@ -276,6 +290,13 @@ flowchart TD
     formats --> security
     formats --> domain
     formats --> infra
+    strategy["domain-strategy.md"] --> domain
+    strategy --> security
+    strategy --> claims
+    strategy --> signature
+    strategy --> rr
+    strategy --> infra
+    strategy --> actions
 ```
 
 依存するときは、次の規則を守ります。
@@ -328,6 +349,7 @@ Lambda のコードに現れる OIDC JWT は GATES 用 OIDC JWT だけのため�
 | 受け入れ条件 | `acceptance-criteria.md` | `docs/design/`、テスト、`formal/` |
 | コンポーネントの全体構成と処理の流れ | `architecture.md` | `docs/design/` の他のドキュメント、`docs/user-guide/` |
 | 概念の名前と意味 | `domain.md` | `requirements.md`、`acceptance-criteria.md`、`scope.md`、`docs/design/` の他のドキュメント、`docs/user-guide/`、コード、`formal/` |
+| Subdomain、戦略的な分類、中核的な知識の位置づけ | `domain-strategy.md` | `docs/design/` の他のドキュメント |
 | GATES 用 OIDC JWT の Claim・JOSE・JWK の受理条件 | `oidc-jwt-profile.md`、`oidc-jwt-claims.md`、`oidc-jwt-signature.md` | `docs/design/` の他のドキュメント、`docs/user-guide/`、コード |
 | Docker Action の入出力と処理手順 | `github-actions.md` | `docs/user-guide/`、コード |
 | 運用者の手順（デプロイ、鍵素材のインポート、鍵の更新、配布物の検証） | `docs/user-guide/` | `docs/contributing/` |
