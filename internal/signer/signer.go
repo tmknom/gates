@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 )
 
@@ -62,6 +63,10 @@ func NewSigner(clientID, kmsKeyARN string, client kmsClient, now func() time.Tim
 }
 
 // Sign は、GitHub App JWT を作る。
+//
+// error は失敗の値で、種別は KMS の一時的な障害か内部障害のどちらか一つである。
+// 拒否の理由に KMS の応答本文と AWS SDK の文言を入れない。AWS SDK の文言には、要求の内容と KMS が返した message が入り得るため。
+// AWS のエラーコード、HTTP ステータス、request ID は、調査のために入れる。
 func (s *Signer) Sign(ctx context.Context) (github.AppJWT, error) {
 	compact, err := s.sign(ctx)
 	if err != nil {
@@ -90,7 +95,7 @@ func (s *Signer) sign(ctx context.Context) (string, error) {
 	}
 	if len(out.Signature) == 0 {
 		// AWS SDK は 200 の応答に署名がなくてもエラーにしない
-		return "", fmt.Errorf("%w: kms returned an empty signature", ErrInternalFailure)
+		return "", failure.InternalFailure(failure.NewReason(failure.NewCondition("kms returned an empty signature")))
 	}
 	return input + "." + base64.RawURLEncoding.EncodeToString(out.Signature), nil
 }

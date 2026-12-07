@@ -3,9 +3,10 @@ package authn
 import (
 	"context"
 	"encoding/json/v2"
-	"fmt"
 	"net/http"
 	"net/url"
+
+	"github.com/tmknom/gates/internal/failure"
 )
 
 type discoveryDocument struct {
@@ -19,21 +20,21 @@ func discoverJWKSURL(ctx context.Context, client *http.Client, issuer *url.URL) 
 	discoveryURL := *issuer
 	discoveryURL.Path = "/.well-known/openid-configuration"
 
-	body, err := retrieveDocument(ctx, client, &discoveryURL)
+	body, err := retrieveDocument(ctx, client, &discoveryURL, failure.NewCondition("retrieve discovery"))
 	if err != nil {
-		return nil, fmt.Errorf("retrieve discovery: %w", err)
+		return nil, err
 	}
 
 	var document discoveryDocument
 	if err := json.Unmarshal(body, &document); err != nil {
-		return nil, fmt.Errorf("%w: discovery cannot be decoded", ErrInternalFailure)
+		return nil, internalFailure(failure.NewCondition("discovery cannot be decoded"))
 	}
 	if document.Issuer != issuer.String() {
-		return nil, fmt.Errorf("%w: discovery issuer differs from the fixed issuer", ErrInternalFailure)
+		return nil, internalFailure(failure.NewCondition("discovery issuer differs from the fixed issuer"))
 	}
 	jwksURL, err := url.Parse(document.JWKSURI)
 	if err != nil || jwksURL.Scheme != "https" || jwksURL.Host != issuer.Host {
-		return nil, fmt.Errorf("%w: discovery jwks_uri is not on the issuer host", ErrInternalFailure)
+		return nil, internalFailure(failure.NewCondition("discovery jwks_uri is not on the issuer host"))
 	}
 	return jwksURL, nil
 }

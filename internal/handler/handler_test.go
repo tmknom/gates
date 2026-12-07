@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/failure"
@@ -19,7 +18,6 @@ import (
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
-	"github.com/tmknom/gates/internal/signer"
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
@@ -109,9 +107,9 @@ func TestHandle_AuthenticationFailureStopsBeforeAuthorization(t *testing.T) {
 		err  error
 		code string
 	}{
-		{name: "rejected OIDC JWT returns invalid_id_token", err: fmt.Errorf("%w: signature mismatch", authn.ErrAuthenticationFailure), code: "invalid_id_token"},
-		{name: "transient key retrieval failure returns identity_verification_unavailable", err: fmt.Errorf("%w: JWKS timeout", authn.ErrTransientFailure), code: "identity_verification_unavailable"},
-		{name: "unexpected provider response returns internal_error", err: fmt.Errorf("%w: issuer mismatch", authn.ErrInternalFailure), code: "internal_error"},
+		{name: "rejected OIDC JWT returns invalid_id_token", err: failure.AuthenticationFailure(failure.NewReason(failure.NewCondition("signature mismatch"))), code: "invalid_id_token"},
+		{name: "transient key retrieval failure returns identity_verification_unavailable", err: failure.TransientFailure(failure.Issuer, failure.NewReason(failure.NewCondition("JWKS timeout"))), code: "identity_verification_unavailable"},
+		{name: "unexpected provider response returns internal_error", err: failure.InternalFailure(failure.NewReason(failure.NewCondition("issuer mismatch"))), code: "internal_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tokenIssuer := &tokenIssuerStub{}
@@ -135,7 +133,7 @@ func TestHandle_AuthenticationFailureStopsBeforeAuthorization(t *testing.T) {
 //
 //trace:checks AC-OPS-009
 func TestHandle_AuthenticationFailureAfterSignatureVerificationWritesClaimsSet(t *testing.T) {
-	verifier := &verifierStub{claimsSet: signatureVerifiedClaimsSet(t), err: fmt.Errorf("%w: sub mismatch", authn.ErrAuthenticationFailure)}
+	verifier := &verifierStub{claimsSet: signatureVerifiedClaimsSet(t), err: failure.AuthenticationFailure(failure.NewReason(failure.NewCondition("sub mismatch")))}
 	tokenIssuer := &tokenIssuerStub{}
 
 	inv := handleEnforced(t, verifier, tokenIssuer, validPayload(t))
@@ -235,11 +233,11 @@ func TestHandle_GrantRejectionKeepsResolvedInstallation(t *testing.T) {
 //
 //trace:checks AC-QUALITY-001
 func TestHandle_TokenIssuerFailureWritesErrorCodeAndReason(t *testing.T) {
-	err := fmt.Errorf("%w: KMS throttled", signer.ErrTransientFailure)
+	err := fmt.Errorf("%w: secondary rate limit", github.ErrTransientFailure)
 
 	inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, &tokenIssuerStub{err: err}, validPayload(t))
 
-	record := inv.assertFailed(t, "signing_unavailable")
+	record := inv.assertFailed(t, "github_api_unavailable")
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller")...)
 	if record["reason"] != err.Error() {
 		t.Errorf("reason = %v, want %q", record["reason"], err.Error())

@@ -3,11 +3,23 @@ package authn
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
 	"strings"
+
+	"github.com/tmknom/gates/internal/failure"
 )
 
 const maxAcceptedNumericDate = 253402300799
+
+// numericDateClaims は、NumericDate の範囲を確かめる Claim と、満たさなかったときの条件である。
+// 拒否の理由の条件は定数の文字列だけから作るため、Claim 名を書式で埋めずに、Claim ごとに条件を持つ。
+var numericDateClaims = []struct {
+	name      string
+	condition failure.Condition
+}{
+	{name: "exp", condition: failure.NewCondition("exp must be an integer NumericDate within the accepted range")},
+	{name: "iat", condition: failure.NewCondition("iat must be an integer NumericDate within the accepted range")},
+	{name: "nbf", condition: failure.NewCondition("nbf must be an integer NumericDate within the accepted range")},
+}
 
 // checkClaimsSet は、go-oidc が読む Claim を受理の判定に使ってよい Claim の組かを、go-oidc が読む前に確かめる。
 // go-oidc の Config にこれらの判定を有効にする設定はなく、encoding/json (v1) で読むため、Payload を encoding/json/v2 で読む。
@@ -16,17 +28,17 @@ func checkClaimsSet(rawClaims []byte) error {
 	// encoding/json/v2 は null をエラーにせず nil の map に復号するため、nil を JSON オブジェクトでない Claims Set として拒否する
 	var claimsSet map[string]jsontext.Value
 	if err := json.Unmarshal(rawClaims, &claimsSet); err != nil || claimsSet == nil {
-		return fmt.Errorf("%w: claims cannot be decoded", ErrAuthenticationFailure)
+		return authenticationFailure(failure.NewCondition("claims cannot be decoded"))
 	}
 	for name := range claimsSet {
 		if isClaimAlias(name) {
-			return fmt.Errorf("%w: a claim name is an alias of iss, aud, exp, iat, or nbf", ErrAuthenticationFailure)
+			return authenticationFailure(failure.NewCondition("a claim name is an alias of iss, aud, exp, iat, or nbf"))
 		}
 	}
-	for _, name := range []string{"exp", "iat", "nbf"} {
+	for _, date := range numericDateClaims {
 		// exp と iat の欠落は go-oidc の判定と Authenticate の判定が拒否し、nbf は欠落を許す
-		if value, ok := claimsSet[name]; ok && !isAcceptedNumericDate(value) {
-			return fmt.Errorf("%w: %s must be an integer NumericDate within the accepted range", ErrAuthenticationFailure, name)
+		if value, ok := claimsSet[date.name]; ok && !isAcceptedNumericDate(value) {
+			return authenticationFailure(date.condition)
 		}
 	}
 	return nil

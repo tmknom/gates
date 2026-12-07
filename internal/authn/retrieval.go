@@ -2,11 +2,12 @@ package authn
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/tmknom/gates/internal/failure"
 )
 
 // 値の理由は Lambda Design の「取得の制限」に記述する。
@@ -15,8 +16,8 @@ const (
 	keyRetrievalSizeLimit = 64 * 1024
 )
 
-// retrieveDocument は Discovery か JWKS の本文を取得し、取得の失敗を分類する。
-func retrieveDocument(ctx context.Context, client *http.Client, documentURL *url.URL) ([]byte, error) {
+// retrieveDocument は Discovery か JWKS の本文を取得し、取得の失敗を分類して、取得する文書を示す stage を前に足す。
+func retrieveDocument(ctx context.Context, client *http.Client, documentURL *url.URL, stage failure.Condition) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, keyRetrievalTimeout)
 	defer cancel()
 
@@ -29,28 +30,30 @@ func retrieveDocument(ctx context.Context, client *http.Client, documentURL *url
 	}).WithContext(ctx)
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("%w: request failed", ErrTransientFailure)
+		return nil, issuerTransientFailure(failure.NewCondition("request failed")).Prefixed(stage)
 	}
 	// 読み取りの結果は本文の読み取りで確かめており、Close の失敗は結果に影響しない
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode != http.StatusOK {
-		return nil, statusFailure(response.StatusCode)
+		return nil, statusFailure(response.StatusCode).Prefixed(stage)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(response.Body, keyRetrievalSizeLimit+1))
 	if err != nil {
-		return nil, fmt.Errorf("%w: response body cannot be read", ErrTransientFailure)
+		return nil, issuerTransientFailure(failure.NewCondition("response body cannot be read")).Prefixed(stage)
 	}
 	if len(body) > keyRetrievalSizeLimit {
-		return nil, fmt.Errorf("%w: response exceeds %d bytes", ErrInternalFailure, keyRetrievalSizeLimit)
+		// 条件は定数の文字列だけから作るため、上限の値を文言に写している
+		return nil, internalFailure(failure.NewCondition("response exceeds 65536 bytes")).Prefixed(stage)
 	}
 	return body, nil
 }
 
-func statusFailure(status int) error {
+func statusFailure(status int) failure.Failure {
+	condition := failure.NewCondition("status %d")
 	if status >= http.StatusInternalServerError || status == http.StatusForbidden || status == http.StatusTooManyRequests {
-		return fmt.Errorf("%w: status %d", ErrTransientFailure, status)
+		return issuerTransientFailure(condition, failure.Status(status))
 	}
-	return fmt.Errorf("%w: status %d", ErrInternalFailure, status)
+	return internalFailure(condition, failure.Status(status))
 }

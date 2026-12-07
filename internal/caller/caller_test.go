@@ -53,17 +53,21 @@ func TestNewCaller_Invalid(t *testing.T) {
 		repositoryID int64
 		runID        int64
 		runAttempt   int64
+		id           error
 	}{
-		{name: "zero owner id returns ErrInvalidCaller", ownerID: 0, repositoryID: 22, runID: 33, runAttempt: 1},
-		{name: "zero repository id returns ErrInvalidCaller", ownerID: 11, repositoryID: 0, runID: 33, runAttempt: 1},
-		{name: "zero run id returns ErrInvalidCaller", ownerID: 11, repositoryID: 22, runID: 0, runAttempt: 1},
-		{name: "zero run attempt returns ErrInvalidCaller", ownerID: 11, repositoryID: 22, runID: 33, runAttempt: 0},
+		{name: "zero owner id returns ErrInvalidCaller and ErrInvalidOwnerID", ownerID: 0, repositoryID: 22, runID: 33, runAttempt: 1, id: caller.ErrInvalidOwnerID},
+		{name: "zero repository id returns ErrInvalidCaller and ErrInvalidRepositoryID", ownerID: 11, repositoryID: 0, runID: 33, runAttempt: 1, id: caller.ErrInvalidRepositoryID},
+		{name: "zero run id returns ErrInvalidCaller and ErrInvalidRunID", ownerID: 11, repositoryID: 22, runID: 0, runAttempt: 1, id: caller.ErrInvalidRunID},
+		{name: "zero run attempt returns ErrInvalidCaller and ErrInvalidRunAttempt", ownerID: 11, repositoryID: 22, runID: 33, runAttempt: 0, id: caller.ErrInvalidRunAttempt},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := caller.NewCaller(tt.ownerID, tt.repositoryID, tt.runID, tt.runAttempt, caller.WorkflowTriggerAttributes{})
 			if !errors.Is(err, caller.ErrInvalidCaller) {
 				t.Errorf("NewCaller() error = %v, want %v", err, caller.ErrInvalidCaller)
+			}
+			if !errors.Is(err, tt.id) {
+				t.Errorf("NewCaller() error = %v, want %v", err, tt.id)
 			}
 		})
 	}

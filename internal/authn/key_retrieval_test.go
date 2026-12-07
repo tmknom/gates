@@ -38,6 +38,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 )
 
 // documents は、Discovery と JWKS で同じ規則になることを文書ごとに確かめるための表である。
@@ -54,10 +55,10 @@ var documents = []struct {
 var retrievalFailures = []struct {
 	name   string
 	status int
-	want   error
+	want   failure.Kind
 }{
-	{"transient failure", 500, ErrTransientFailure},
-	{"internal failure", 404, ErrInternalFailure},
+	{"transient failure", 500, failure.KindTransientFailure},
+	{"internal failure", 404, failure.KindInternalFailure},
 }
 
 const (
@@ -161,16 +162,16 @@ func TestAuthenticate_RetrievalFailure(t *testing.T) {
 	tests := []struct {
 		name    string
 		handler http.HandlerFunc
-		want    error
+		want    failure.Kind
 	}{
-		{"connection closed returns ErrTransientFailure", closeConnection, ErrTransientFailure},
-		{"status 500 returns ErrTransientFailure", respondStatus(500), ErrTransientFailure},
-		{"status 403 returns ErrTransientFailure", respondStatus(403), ErrTransientFailure},
-		{"status 429 returns ErrTransientFailure", respondStatus(429), ErrTransientFailure},
-		{"body cut off returns ErrTransientFailure", truncateBody, ErrTransientFailure},
-		{"status 404 returns ErrInternalFailure", respondStatus(404), ErrInternalFailure},
-		{"redirect returns ErrInternalFailure", redirectToDocument, ErrInternalFailure},
-		{"non JSON body returns ErrInternalFailure", respondBody("<html>" + responseMarker), ErrInternalFailure},
+		{"connection closed returns transient failure", closeConnection, failure.KindTransientFailure},
+		{"status 500 returns transient failure", respondStatus(500), failure.KindTransientFailure},
+		{"status 403 returns transient failure", respondStatus(403), failure.KindTransientFailure},
+		{"status 429 returns transient failure", respondStatus(429), failure.KindTransientFailure},
+		{"body cut off returns transient failure", truncateBody, failure.KindTransientFailure},
+		{"status 404 returns internal failure", respondStatus(404), failure.KindInternalFailure},
+		{"redirect returns internal failure", redirectToDocument, failure.KindInternalFailure},
+		{"non JSON body returns internal failure", respondBody("<html>" + responseMarker), failure.KindInternalFailure},
 	}
 	for _, document := range documents {
 		for _, tt := range tests {
@@ -210,14 +211,14 @@ func TestAuthenticate_UnacceptableDiscovery(t *testing.T) {
 		}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrInternalFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns internal failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			stub.respondDiscovery(respondBody(tt.body(stub)))
 			token := stub.token(t, testKey(t), testKeyID)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrInternalFailure, token)
+			assertRejected(t, got, err, failure.KindInternalFailure, token)
 			if requests := stub.jwksRequests.Load(); requests != 0 {
 				t.Errorf("JWKS requests = %d, want 0", requests)
 			}
@@ -241,14 +242,14 @@ func TestAuthenticate_UnacceptableJWKS(t *testing.T) {
 		{"only an excluded key", jwksOf(`{"kty":"EC","kid":"` + testKeyID + `","crv":"P-256"}`)},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrInternalFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns internal failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			stub.respondJWKS(respondBody(tt.body))
 			token := stub.token(t, testKey(t), testKeyID)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrInternalFailure, token)
+			assertRejected(t, got, err, failure.KindInternalFailure, token)
 		})
 	}
 }
@@ -276,14 +277,14 @@ func TestAuthenticate_JWKSWithSecretKeyMaterial(t *testing.T) {
 	// 秘密鍵の値の前に除外される JWK を置き、鍵ごとの判定より先に集合全体を確かめることを確かめる
 	excluded := `{"kty":"EC","kid":"excluded","crv":"P-256"}`
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrInternalFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns internal failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			stub.respondJWKS(respondBody(jwksOf(excluded, jwkWith(t, testKey(t), testKeyID, nil), tt.secret)))
 			token := stub.token(t, testKey(t), testKeyID)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrInternalFailure, token)
+			assertRejected(t, got, err, failure.KindInternalFailure, token)
 			if records := excludedRecords(t, &stub.logs); len(records) != 0 {
 				t.Errorf("excluded records = %v, want none", records)
 			}
@@ -364,7 +365,7 @@ func TestAuthenticate_ExcludedJWK(t *testing.T) {
 			// 除外した JWK の kid は保持しないため、その kid の JWT は鍵の値によらず拒否される
 			token := stub.token(t, key, keyID)
 			got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-			assertRejected(t, got, err, ErrAuthenticationFailure, token)
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 
 			records := excludedRecords(t, &stub.logs)
 			if len(records) == 0 {
@@ -429,14 +430,14 @@ func TestAuthenticate_ExponentAtBoundaryIsKept(t *testing.T) {
 		{"exponent 2^31 - 1", "f____w"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns authentication failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			stub.respondJWKS(respondBody(jwksOf(jwkWith(t, testKey(t), testKeyID, map[string]any{"e": tt.exponent}))))
 			token := stub.token(t, testKey(t), testKeyID)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrAuthenticationFailure, token)
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 		})
 	}
 }
@@ -460,7 +461,7 @@ func TestAuthenticate_SameKeyID(t *testing.T) {
 		stub.respondJWKS(respondBody(jwksOf(jwkWith(t, testKey(t), testKeyID, nil), jwkWith(t, generateKey(t), testKeyID, nil))))
 		token := stub.token(t, testKey(t), testKeyID)
 		got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-		assertRejected(t, got, err, ErrAuthenticationFailure, token)
+		assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 
 		stub.respondJWKS(respondBody(jwksOf(jwkWith(t, testKey(t), testKeyID, nil))))
 		clock.advance(keyRetrievalInterval)
@@ -512,13 +513,13 @@ func TestAuthenticate_UnacceptableHeaderIsRejectedWithoutRetrieval(t *testing.T)
 		{"nonce that is not a string", `{` + base + `,"nonce":1}`},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns authentication failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			token := stub.tokenWithHeader(t, testKey(t), tt.header)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrAuthenticationFailure, token)
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 			if requests := stub.documentRequests(); requests != 0 {
 				t.Errorf("retrieved documents %d times, want 0", requests)
 			}
@@ -532,13 +533,13 @@ func TestAuthenticate_UnacceptableHeaderIsRejectedWithoutRetrieval(t *testing.T)
 //trace:checks AC-AUTHN-005 GOJ-HEADER-CTY RFC7519-IMPL-NESTED-OPTIONAL RFC7519-VALIDATE-NESTED
 func TestAuthenticate_NestedJWTIsRejectedWithoutRetrieval(t *testing.T) {
 	for _, cty := range []string{"JWT", "jwt", "application/JWT"} {
-		t.Run(cty+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(cty+" returns authentication failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			token := stub.tokenWithHeader(t, testKey(t), `{"alg":"RS256","kid":"`+testKeyID+`","cty":"`+cty+`"}`)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrAuthenticationFailure, token)
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 			if requests := stub.documentRequests(); requests != 0 {
 				t.Errorf("retrieved documents %d times, want 0", requests)
 			}
@@ -590,14 +591,14 @@ func TestAuthenticate_KeyHeadersDoNotChangeRetrievalOrVerificationKey(t *testing
 	}
 }
 
-func TestAuthenticate_SignatureByKeyInHeaderReturnsErrAuthenticationFailure(t *testing.T) {
+func TestAuthenticate_SignatureByKeyInHeaderReturnsAuthenticationFailure(t *testing.T) {
 	stub := newIssuerStub(t, testKey(t), testKeyID)
 	attacker := generateKey(t)
 	token := stub.tokenWithHeader(t, attacker, attackerKeyHeader(t, attacker))
 
 	got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrAuthenticationFailure, token)
+	assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 }
 
 func TestAuthenticate_ResponseSizeLimit(t *testing.T) {
@@ -616,20 +617,24 @@ func TestAuthenticate_ResponseSizeLimit(t *testing.T) {
 
 			assertAuthenticated(t, stub.verifier(t), stub.token(t, testKey(t), testKeyID))
 		})
-		t.Run(document.name+" over the limit returns ErrInternalFailure", func(t *testing.T) {
+		t.Run(document.name+" over the limit returns internal failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			document.respond(stub, respondBody(padded(document.body(stub), keyRetrievalSizeLimit+1)))
 			token := stub.token(t, testKey(t), testKeyID)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrInternalFailure, token)
+			assertRejected(t, got, err, failure.KindInternalFailure, token)
+			// 拒否の理由の条件は定数の文字列のため、上限の値を写している。上限を変えて文言が古いまま残れば失敗させる
+			if want := fmt.Sprintf("response exceeds %d bytes", keyRetrievalSizeLimit); !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("Authenticate error = %q, want suffix %q", err.Error(), want)
+			}
 		})
 	}
 }
 
 //trace:checks AC-QUALITY-001
-func TestAuthenticate_DeadlineExceededReturnsErrTransientFailure(t *testing.T) {
+func TestAuthenticate_DeadlineExceededReturnsTransientFailure(t *testing.T) {
 	waitForDisconnect := func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 	authenticateWithDeadline := func(t *testing.T, verifier *Verifier, token string) {
 		t.Helper()
@@ -638,16 +643,16 @@ func TestAuthenticate_DeadlineExceededReturnsErrTransientFailure(t *testing.T) {
 
 		got, _, err := verifier.Authenticate(ctx, unverifiedOIDCJWT(t, token))
 
-		assertRejected(t, got, err, ErrTransientFailure, token)
+		assertRejected(t, got, err, failure.KindTransientFailure, token)
 	}
-	t.Run("discovery deadline exceeded returns ErrTransientFailure", func(t *testing.T) {
+	t.Run("discovery deadline exceeded returns transient failure", func(t *testing.T) {
 		stub := newIssuerStub(t, testKey(t), testKeyID)
 		stub.respondDiscovery(waitForDisconnect)
 
 		authenticateWithDeadline(t, stub.verifier(t), stub.token(t, testKey(t), testKeyID))
 	})
 	// 先に Discovery を保持し、期限が JWKS の取得の間に切れるようにする
-	t.Run("jwks deadline exceeded returns ErrTransientFailure", func(t *testing.T) {
+	t.Run("jwks deadline exceeded returns transient failure", func(t *testing.T) {
 		stub := newIssuerStub(t, testKey(t), testKeyID)
 		clock := &movableClock{}
 		verifier := stub.verifierWithClock(t, clock.now)
@@ -718,7 +723,7 @@ func TestAuthenticate_CommunicationFailureKeepsResponseValuesOutOfError(t *testi
 
 	got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrTransientFailure, token)
+	assertRejected(t, got, err, failure.KindTransientFailure, token)
 }
 
 func TestAuthenticate_RequestsDocumentsWithoutCache(t *testing.T) {
@@ -777,7 +782,7 @@ func TestAuthenticate_KeyIDRewrittenAfterSigningIsRejected(t *testing.T) {
 
 	got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrAuthenticationFailure, token)
+	assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 }
 
 // TLS 1.3 を話さないサーバーからは、Discovery を読まない。
@@ -790,7 +795,7 @@ func TestAuthenticate_DiscoveryWithoutTLS13IsNotRead(t *testing.T) {
 
 	got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrTransientFailure, token)
+	assertRejected(t, got, err, failure.KindTransientFailure, token)
 	if requests := stub.discoveryRequests.Load(); requests != 0 {
 		t.Errorf("discovery requests = %d, want 0", requests)
 	}
@@ -828,7 +833,7 @@ func TestAuthenticate_JWKSWithUntrustedCertificateIsNotRead(t *testing.T) {
 
 	got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrTransientFailure, token)
+	assertRejected(t, got, err, failure.KindTransientFailure, token)
 	if requests := stub.jwksRequests.Load(); requests != 0 {
 		t.Errorf("JWKS requests = %d, want 0", requests)
 	}
@@ -845,7 +850,7 @@ func TestAuthenticate_DefaultClientRejectsUntrustedCertificate(t *testing.T) {
 
 	got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrTransientFailure, token)
+	assertRejected(t, got, err, failure.KindTransientFailure, token)
 	if requests := stub.discoveryRequests.Load(); requests != 0 {
 		t.Errorf("discovery requests = %d, want 0", requests)
 	}
@@ -878,7 +883,7 @@ func TestAuthenticate_DiscoveryWithCertificateForAnotherHostIsNotRead(t *testing
 				return
 			}
 			got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-			assertRejected(t, got, err, ErrTransientFailure, token)
+			assertRejected(t, got, err, failure.KindTransientFailure, token)
 			if requests := stub.discoveryRequests.Load(); requests != 0 {
 				t.Errorf("discovery requests = %d, want 0", requests)
 			}
@@ -904,7 +909,7 @@ func TestAuthenticate_JWKSWithCertificateForAnotherHostIsNotRead(t *testing.T) {
 
 	got, _, err := authority.verifier(t, stub).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrTransientFailure, token)
+	assertRejected(t, got, err, failure.KindTransientFailure, token)
 	if requests := stub.discoveryRequests.Load(); requests != 1 {
 		t.Errorf("discovery requests = %d, want 1", requests)
 	}
@@ -922,7 +927,7 @@ func TestAuthenticate_JWKSFailureKeepsDiscovery(t *testing.T) {
 	stub.respondJWKS(respondStatus(500))
 
 	got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-	assertRejected(t, got, err, ErrTransientFailure, token)
+	assertRejected(t, got, err, failure.KindTransientFailure, token)
 
 	stub.respondJWKS(valid)
 	clock.advance(keyRetrievalInterval)
@@ -993,7 +998,7 @@ func TestAuthenticate_RetrievalIntervalAfterSuccess(t *testing.T) {
 				clock.advance(tt.elapsed)
 				got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-				assertRejected(t, got, err, ErrAuthenticationFailure, token)
+				assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 				if requests := stub.jwksRequests.Load(); requests != tt.wantJWKS {
 					t.Errorf("JWKS requests = %d, want %d", requests, tt.wantJWKS)
 				}
@@ -1020,7 +1025,7 @@ func TestAuthenticate_RetrievalIntervalCountsFromRetrievalStart(t *testing.T) {
 	clock.advance(time.Minute - retrievalDuration)
 	got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-	assertRejected(t, got, err, ErrAuthenticationFailure, token)
+	assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 	if requests := stub.jwksRequests.Load(); requests != 2 {
 		t.Errorf("JWKS requests = %d, want 2", requests)
 	}
@@ -1052,8 +1057,8 @@ func TestIssuerKeySet_RetrievalIntervalUsesWallClock(t *testing.T) {
 }
 
 func TestAuthenticate_RetrievalIntervalAfterFailureWithKeys(t *testing.T) {
-	for _, failure := range retrievalFailures {
-		t.Run(failure.name+" is returned without retrieval and retrieved again after the interval", func(t *testing.T) {
+	for _, previous := range retrievalFailures {
+		t.Run(previous.name+" is returned without retrieval and retrieved again after the interval", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			clock := &movableClock{}
 			verifier := stub.verifierWithClock(t, clock.now)
@@ -1062,16 +1067,16 @@ func TestAuthenticate_RetrievalIntervalAfterFailureWithKeys(t *testing.T) {
 			rotated := generateKey(t)
 			rotatedToken := stub.token(t, rotated, "rotated")
 
-			stub.respondJWKS(respondStatus(failure.status))
+			stub.respondJWKS(respondStatus(previous.status))
 			clock.advance(keyRetrievalInterval)
 			got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, rotatedToken))
-			assertRejected(t, got, err, failure.want, rotatedToken)
+			assertRejected(t, got, err, previous.want, rotatedToken)
 			requests := stub.documentRequests()
 
 			stub.respondJWKS(respondBody(jwksBody(t, rotated, "rotated")))
 			clock.advance(keyRetrievalInterval - time.Second)
 			got, _, err = verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, rotatedToken))
-			assertRejected(t, got, err, failure.want, rotatedToken)
+			assertRejected(t, got, err, previous.want, rotatedToken)
 			assertFailureKindOnly(t, err)
 			// 上限の間でも、手元の鍵で検証できる JWT の検証は妨げない
 			assertAuthenticated(t, verifier, token)
@@ -1087,23 +1092,23 @@ func TestAuthenticate_RetrievalIntervalAfterFailureWithKeys(t *testing.T) {
 
 func TestAuthenticate_RetrievalIntervalAfterFailureWithoutKeys(t *testing.T) {
 	for _, document := range documents {
-		for _, failure := range retrievalFailures {
-			t.Run(document.name+" "+failure.name+" is returned without retrieval and retrieved again after the interval", func(t *testing.T) {
+		for _, previous := range retrievalFailures {
+			t.Run(document.name+" "+previous.name+" is returned without retrieval and retrieved again after the interval", func(t *testing.T) {
 				stub := newIssuerStub(t, testKey(t), testKeyID)
 				clock := &movableClock{}
 				verifier := stub.verifierWithClock(t, clock.now)
 				token := stub.token(t, testKey(t), testKeyID)
 				valid := document.current(stub)
 
-				document.respond(stub, respondStatus(failure.status))
+				document.respond(stub, respondStatus(previous.status))
 				got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-				assertRejected(t, got, err, failure.want, token)
+				assertRejected(t, got, err, previous.want, token)
 				requests := stub.documentRequests()
 
 				document.respond(stub, valid)
 				clock.advance(keyRetrievalInterval - time.Second)
 				got, _, err = verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-				assertRejected(t, got, err, failure.want, token)
+				assertRejected(t, got, err, previous.want, token)
 				assertFailureKindOnly(t, err)
 				if got := stub.documentRequests(); got != requests {
 					t.Errorf("document requests = %d, want %d", got, requests)
@@ -1126,7 +1131,7 @@ func TestAuthenticate_SuccessfulRetrievalClearsPreviousFailure(t *testing.T) {
 
 	stub.respondJWKS(respondStatus(500))
 	got, _, err := verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
-	assertRejected(t, got, err, ErrTransientFailure, token)
+	assertRejected(t, got, err, failure.KindTransientFailure, token)
 
 	stub.respondJWKS(valid)
 	clock.advance(keyRetrievalInterval)
@@ -1134,7 +1139,7 @@ func TestAuthenticate_SuccessfulRetrievalClearsPreviousFailure(t *testing.T) {
 
 	unknownKeyToken := stub.token(t, generateKey(t), "unknown")
 	got, _, err = verifier.Authenticate(t.Context(), unverifiedOIDCJWT(t, unknownKeyToken))
-	assertRejected(t, got, err, ErrAuthenticationFailure, unknownKeyToken)
+	assertRejected(t, got, err, failure.KindAuthenticationFailure, unknownKeyToken)
 }
 
 //trace:checks GOJ-SIGNATURE RFC7519-VALIDATE-JWS
@@ -1154,16 +1159,13 @@ func TestAuthenticate_RetrievedKeysRejectInvalidToken(t *testing.T) {
 		}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns authentication failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			token := tt.token(t, stub)
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrAuthenticationFailure, token)
-			if errors.Is(err, ErrTransientFailure) || errors.Is(err, ErrInternalFailure) {
-				t.Errorf("Authenticate error = %v, want only ErrAuthenticationFailure", err)
-			}
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 		})
 	}
 }
@@ -1199,8 +1201,8 @@ func TestAuthenticate_ConcurrentUnknownKeyIDsStayWithinRetrievalInterval(t *test
 	var calls sync.WaitGroup
 	for range 8 {
 		calls.Go(func() {
-			if _, _, err := verifier.Authenticate(t.Context(), unknownKeyToken); !errors.Is(err, ErrAuthenticationFailure) {
-				t.Errorf("Authenticate error = %v, want ErrAuthenticationFailure", err)
+			if _, _, err := verifier.Authenticate(t.Context(), unknownKeyToken); !hasKind(err, failure.KindAuthenticationFailure) {
+				t.Errorf("Authenticate error = %v, want authentication failure", err)
 			}
 		})
 	}
@@ -1227,13 +1229,13 @@ func TestAuthenticate_ConcurrentRetrievalFailureDoesNotReachCallsRejectedWithout
 	var calls sync.WaitGroup
 	for range 8 {
 		calls.Go(func() {
-			if _, _, err := verifier.Authenticate(t.Context(), unknownKeyToken); !errors.Is(err, ErrTransientFailure) {
-				t.Errorf("unknown key error = %v, want ErrTransientFailure", err)
+			if _, _, err := verifier.Authenticate(t.Context(), unknownKeyToken); !hasKind(err, failure.KindTransientFailure) {
+				t.Errorf("unknown key error = %v, want transient failure", err)
 			}
 		})
 		calls.Go(func() {
-			if _, _, err := verifier.Authenticate(t.Context(), rejectedToken); !errors.Is(err, ErrAuthenticationFailure) {
-				t.Errorf("other audience error = %v, want ErrAuthenticationFailure", err)
+			if _, _, err := verifier.Authenticate(t.Context(), rejectedToken); !hasKind(err, failure.KindAuthenticationFailure) {
+				t.Errorf("other audience error = %v, want authentication failure", err)
 			}
 		})
 	}
@@ -1256,7 +1258,7 @@ func TestAuthenticate_UnacceptableClaimsSetIsRejectedWithoutRetrieval(t *testing
 		{"numeric date as a string", `"exp":"1700000300"`, "exp"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns authentication failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			claims := claimsWith(map[string]any{"iss": stub.issuer()})
 			delete(claims, tt.omitted)
@@ -1265,7 +1267,7 @@ func TestAuthenticate_UnacceptableClaimsSetIsRejectedWithoutRetrieval(t *testing
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrAuthenticationFailure, token)
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 			if requests := stub.documentRequests(); requests != 0 {
 				t.Errorf("retrieved documents %d times, want 0", requests)
 			}
@@ -1292,14 +1294,14 @@ func TestAuthenticate_ClaimsSetThatIsNotJSONObjectIsRejectedWithoutRetrieval(t *
 		{"second object after the object", func(claims string) string { return claims + "{}" }},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrAuthenticationFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns authentication failure", func(t *testing.T) {
 			stub := newIssuerStub(t, testKey(t), testKeyID)
 			claims := string(marshalClaims(t, claimsWith(map[string]any{"iss": stub.issuer()})))
 			token := signWithKeyID(t, jose.RS256, testKey(t), testKeyID, []byte(tt.build(claims)))
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
 
-			assertRejected(t, got, err, ErrAuthenticationFailure, token)
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, token)
 			if requests := stub.documentRequests(); requests != 0 {
 				t.Errorf("retrieved documents %d times, want 0", requests)
 			}
@@ -1315,7 +1317,7 @@ func TestAuthenticate_NonCompactSerializationIsRejectedWithoutRetrieval(t *testi
 		name      string
 		serialize func(t *testing.T, compact string) string
 	}{
-		{"JSON serialization returns ErrAuthenticationFailure", func(t *testing.T, compact string) string {
+		{"JSON serialization returns authentication failure", func(t *testing.T, compact string) string {
 			t.Helper()
 			signature, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{jose.RS256})
 			if err != nil {
@@ -1323,34 +1325,34 @@ func TestAuthenticate_NonCompactSerializationIsRejectedWithoutRetrieval(t *testi
 			}
 			return signature.FullSerialize()
 		}},
-		{"compact with whitespace returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"compact with whitespace returns authentication failure", func(_ *testing.T, compact string) string {
 			return strings.Replace(compact, ".", ". ", 1)
 		}},
-		{"compact with CR returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"compact with CR returns authentication failure", func(_ *testing.T, compact string) string {
 			return strings.Replace(compact, ".", ".\r", 1)
 		}},
-		{"compact with LF returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"compact with LF returns authentication failure", func(_ *testing.T, compact string) string {
 			return strings.Replace(compact, ".", ".\n", 1)
 		}},
-		{"no period returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"no period returns authentication failure", func(_ *testing.T, compact string) string {
 			return strings.ReplaceAll(compact, ".", "")
 		}},
-		{"two parts returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"two parts returns authentication failure", func(_ *testing.T, compact string) string {
 			return compact[:strings.LastIndex(compact, ".")]
 		}},
-		{"four parts returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"four parts returns authentication failure", func(_ *testing.T, compact string) string {
 			return compact + "." + compact[strings.LastIndex(compact, ".")+1:]
 		}},
-		{"five parts of JWE Compact Serialization returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"five parts of JWE Compact Serialization returns authentication failure", func(_ *testing.T, compact string) string {
 			return strings.Replace(compact, ".", "...", 1)
 		}},
-		{"padding returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"padding returns authentication failure", func(_ *testing.T, compact string) string {
 			return strings.Replace(compact, ".", "=.", 1)
 		}},
-		{"Base64 standard alphabet returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"Base64 standard alphabet returns authentication failure", func(_ *testing.T, compact string) string {
 			return compact[:strings.LastIndex(compact, ".")+1] + "+" + compact[strings.LastIndex(compact, ".")+2:]
 		}},
-		{"Base64 standard alphabet in Payload returns ErrAuthenticationFailure", func(_ *testing.T, compact string) string {
+		{"Base64 standard alphabet in Payload returns authentication failure", func(_ *testing.T, compact string) string {
 			return compact[:strings.Index(compact, ".")+1] + "+" + compact[strings.Index(compact, ".")+2:]
 		}},
 	}
@@ -1361,7 +1363,7 @@ func TestAuthenticate_NonCompactSerializationIsRejectedWithoutRetrieval(t *testi
 
 			got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, tt.serialize(t, compact)))
 
-			assertRejected(t, got, err, ErrAuthenticationFailure, compact)
+			assertRejected(t, got, err, failure.KindAuthenticationFailure, compact)
 			if requests := stub.documentRequests(); requests != 0 {
 				t.Errorf("retrieved documents %d times, want 0", requests)
 			}
@@ -1525,9 +1527,9 @@ func padded(body string, size int) string {
 }
 
 // assertRejected は失敗の種別と、どの拒否でも JWT の断片、応答本文、ライブラリの文言がエラー文言に入らないことを確かめる。
-func assertRejected(t *testing.T, got caller.Caller, err error, want error, token string) {
+func assertRejected(t *testing.T, got caller.Caller, err error, want failure.Kind, token string) {
 	t.Helper()
-	if !errors.Is(err, want) {
+	if !hasKind(err, want) {
 		t.Fatalf("Authenticate error = %v, want %v", err, want)
 	}
 	if got != (caller.Caller{}) {

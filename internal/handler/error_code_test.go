@@ -6,13 +6,11 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/errorcode"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/revocation"
-	"github.com/tmknom/gates/internal/signer"
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
@@ -80,13 +78,8 @@ func TestClassify_SentinelError(t *testing.T) {
 		failure error
 		want    errorcode.Code
 	}{
-		{name: "authentication failure maps to invalid_id_token", failure: authn.ErrAuthenticationFailure, want: errorcode.InvalidIDToken},
-		{name: "authn transient failure maps to identity_verification_unavailable", failure: authn.ErrTransientFailure, want: errorcode.IdentityVerificationUnavailable},
-		{name: "authn internal failure maps to internal_error", failure: authn.ErrInternalFailure, want: errorcode.InternalError},
 		{name: "authorization denied maps to authorization_denied", failure: authz.ErrAuthorizationDenied, want: errorcode.AuthorizationDenied},
 		{name: "installation unavailable maps to installation_unavailable", failure: authz.ErrInstallationUnavailable, want: errorcode.InstallationUnavailable},
-		{name: "signer transient failure maps to signing_unavailable", failure: signer.ErrTransientFailure, want: errorcode.SigningUnavailable},
-		{name: "signer internal failure maps to internal_error", failure: signer.ErrInternalFailure, want: errorcode.InternalError},
 		{name: "github transient failure maps to github_api_unavailable", failure: github.ErrTransientFailure, want: errorcode.GitHubAPIUnavailable},
 		{name: "github issuance rejected maps to github_issuance_rejected", failure: github.ErrIssuanceRejected, want: errorcode.GitHubIssuanceRejected},
 		{name: "github internal failure maps to internal_error", failure: github.ErrInternalFailure, want: errorcode.InternalError},

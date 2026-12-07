@@ -3,13 +3,11 @@ package handler
 import (
 	"errors"
 
-	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/errorcode"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
-	"github.com/tmknom/gates/internal/signer"
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
@@ -20,13 +18,8 @@ var errorCodesByFailureKind = []struct {
 	kind error
 	code errorcode.Code
 }{
-	{kind: authn.ErrAuthenticationFailure, code: errorcode.InvalidIDToken},
-	{kind: authn.ErrTransientFailure, code: errorcode.IdentityVerificationUnavailable},
-	{kind: authn.ErrInternalFailure, code: errorcode.InternalError},
 	{kind: authz.ErrAuthorizationDenied, code: errorcode.AuthorizationDenied},
 	{kind: authz.ErrInstallationUnavailable, code: errorcode.InstallationUnavailable},
-	{kind: signer.ErrTransientFailure, code: errorcode.SigningUnavailable},
-	{kind: signer.ErrInternalFailure, code: errorcode.InternalError},
 	{kind: github.ErrTransientFailure, code: errorcode.GitHubAPIUnavailable},
 	{kind: github.ErrIssuanceRejected, code: errorcode.GitHubIssuanceRejected},
 	{kind: github.ErrInternalFailure, code: errorcode.InternalError},
