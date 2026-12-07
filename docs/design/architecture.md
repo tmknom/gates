@@ -55,8 +55,9 @@ Docker Action は、AWS STS から AWS 一時認証情報を取得し、AWS Lamb
 |---|---|---|
 | 対象リポジトリと要求権限 | ワークフロー利用者 | Docker Action から Lambda へ渡す発行要求 |
 | 接続情報（IAM Role ARN、Lambda 関数名、AWS リージョン、GATES 用 Audience） | GATES 運用者が GitHub の Secrets / Variables に用意 | Docker Action が AWS STS、Lambda Invoke、GATES 用 OIDC JWT の取得に使う |
-| AWS 用 OIDC JWT | GitHub OIDC Provider | AWS STS での一時認証情報の取得。Audience は `sts.amazonaws.com` |
-| AWS 一時認証情報 | AWS STS | Docker Action から Lambda Invoke を認証付きで実行 |
+| 要求用トークン（OIDC Request Token） | Runner | Docker Action が GitHub OIDC Provider に OIDC JWT を要求する |
+| AWS 用 OIDC JWT（AWS OIDC JWT） | GitHub OIDC Provider | AWS STS での一時認証情報の取得（IAM Role の引き受け）。Audience は `sts.amazonaws.com` |
+| AWS 一時認証情報（AWS Credentials） | AWS STS | Docker Action から Lambda Invoke を認証付きで実行 |
 | GATES 用 OIDC JWT | GitHub OIDC Provider | Lambda 内で Caller を確定し、ワークフロー起動属性を監査のために読み取る。署名を検証した Claims Set を、保護対象の一覧とリポジトリポリシーの許可 Caller の Claim の条件と照合する。GATES 用 Audience を使用 |
 | GitHub App JWT | Lambda が作成し、KMS が署名 | GitHub API の Installation 取得と、Installation Access Token とポリシー読み取りトークンの発行 |
 | Installation 情報 | GitHub API | 発行対象となる GitHub App のインストール先の確認 |
@@ -66,6 +67,7 @@ Docker Action は、AWS STS から AWS 一時認証情報を取得し、AWS Lamb
 
 AWS 用と GATES 用の OIDC JWT は、同じ GitHub Actions ジョブから別々の Audience を指定して取得します。GitHub App JWT はこれらとは異なり、Lambda が GitHub App として GitHub API を呼び出すために生成します。
 ポリシー読み取りトークンは、Installation Access Token と同じ発行 API で得る別のトークンです（[Requirements](../spec/requirements.md) の FR-ISSUANCE-007）。
+要求用トークン、AWS 用 OIDC JWT、AWS 一時認証情報は Lambda に届かず、発行の判定には現れません。AWS 用 OIDC JWT は Docker Action が取得し、AWS STS が検証します。
 
 ## 5. End-to-End Data Flow
 
@@ -122,7 +124,63 @@ AWS 用 OIDC JWT から取得した AWS 一時認証情報で Lambda を呼び�
 Docker Action は応答を処理し、発行されたトークン、有効期限、対象、実効権限を同一ジョブ内の後続ステップへ渡します。
 ジョブの終了時には、Docker Action がそのトークン自身で GitHub API に失効を要求します。失効はベストエフォートで、失敗してもジョブの結果を変えません。
 
-## 6. Related Specifications
+## 6. Contexts and Terms
+
+同じ語が、それを扱う範囲によって別のものを指します。
+そのため、システムを、語の意味が一つに決まる範囲（Bounded Context）に分けます。
+Lambda のアプリケーションは、認証と発行の 2 つの Bounded Context に分かれます。
+その外には、次の 3 つの Bounded Context があります。
+
+| Bounded Context | 英語名 | 担うこと | 担い手 | 中心の語 |
+|---|---|---|---|---|
+| **入口制御** | Entry Control | 許可オーナーのワークフローだけに Lambda の Invoke を許す | AWS IAM | OIDC JWT の主体の文字列パターン、Audience、AWS 一時認証情報、`lambda:InvokeFunction` |
+| **利用者接点** | Workflow Integration | 利用者の入力を Invoke Payload に変換して Lambda を Invoke し、Lambda の応答を判定して発行結果を Output として後続ステップへ渡し、取り出したトークンの失効を試みる | Docker Action | 接続情報、要求用トークン、OIDC JWT、AWS 一時認証情報、Invoke の結果、成功応答と失敗応答、Output、通信の失敗、ジョブの終了時の失効、失敗時の失効 |
+| **鍵管理** | Key Custody | KMS Key の作成、鍵素材のインポート、鍵の更新 | AWS KMS と運用手順 | KMS Key、鍵素材、鍵の集合、使用中の鍵 |
+
+5 つの Bounded Context は次のようにつながります。
+GitHub は、オーナー、リポジトリ、GitHub App、Installation を所有する上流です。
+
+```mermaid
+flowchart LR
+  GH[GitHub<br/>オーナー、リポジトリ、App、Installation]
+  UI[利用者接点<br/>Docker Action]
+  EC[入口制御<br/>IAM / STS]
+  AN[認証<br/>Lambda]
+  IS[発行<br/>Lambda]
+  KC[鍵管理<br/>KMS]
+  UI -->|Invoke Payload の契約| IS
+  EC -->|Invoke を許す主体を限定| IS
+  IS -->|未検証の GATES 用 OIDC JWT| AN
+  AN -->|Caller| IS
+  KC -->|KMS Key ARN と Sign だけを公開| IS
+  GH -->|OIDC JWT| UI
+  GH -->|OIDC JWT| EC
+  UI -->|AWS 用 OIDC JWT| EC
+  EC -->|AWS 一時認証情報| UI
+  GH -->|Issuer の公開鍵| AN
+  GH -->|Installation と発行結果| IS
+  IS -->|発行結果| UI
+  UI -->|失敗時の失効、ジョブの終了時の失効| GH
+```
+
+Lambda の外の 3 つの Bounded Context では、次の語がそれぞれ次のものを指します。
+
+| 語 | 入口制御 | 利用者接点 | 鍵管理 |
+|---|---|---|---|
+| トークン | AWS 用 OIDC JWT、AWS 一時認証情報 | GATES 用 OIDC JWT、AWS 用 OIDC JWT、AWS 一時認証情報、Installation Access Token、要求用トークン、Output のトークン | 現れない |
+| オーナー | OIDC JWT の主体の先頭に現れる、オーナー名と Owner ID を並べた文字列パターン | 完全名の `owner` 部分 | 現れない |
+| 主体 | AWS 用 OIDC JWT の `sub` と、Invoke を許す IAM の主体 | 現れない | 現れない |
+| Issuer | IAM OIDC Provider が信頼する発行元 | 現れない | 現れない |
+| 検証と照合 | 現れない | 入力のリストの構造の検証。署名と Claim の検証も、照合もしない | 現れない |
+| 権限 / permissions | IAM の許可（`lambda:InvokeFunction`、`kms:Sign`） | 入力の `permissions`（カンマ区切り）とワークフローの `permissions: id-token: write` | KMS Key Policy の署名権限と管理権限 |
+| 応答 | 現れない | 成功応答と失敗応答を、Invoke の結果の Payload として読むもの | 現れない |
+| 発行要求 | 現れない | リストの構造と UTF-8 の正しさだけを確かめた、入力の表記と順序のままの対象と権限。文字種と対象の上限は確かめていない | 現れない |
+| repositories | 現れない | 入力と Output のカンマ区切り文字列 | 現れない |
+| リポジトリ名 | 現れない | 完全名の `repo` 部分 | 現れない |
+| 鍵 | 現れない | 現れない | 鍵素材、KMS Key、Private Key のコピー |
+| 失効 | 現れない | 取り出した Installation Access Token を GitHub API で無効にする操作（Revoke）。「ジョブの終了時の失効」と「失敗時の失効」がある。どちらもベストエフォートで、結果はワークフローのログにだけ残る | GitHub 側での旧 Private Key の失効。GATES は代行しない |
+
+## 7. Related Specifications
 
 | 文書 | 主題 |
 |---|---|
@@ -133,7 +191,7 @@ Docker Action は応答を処理し、発行されたトークン、有効期限
 | [GitHub Actions Integration Constraints](../external/github/actions.md) | GATES が依存する GitHub Actions の実行環境の仕様、出典、未確認事項 |
 | [External](../external/README.md) | JWT / JWS / JWK / JWA / OpenID Connect の標準仕様の規定と適用範囲を、RFC と仕様ごとに整理した文書の一覧 |
 
-## 7. References
+## 8. References
 
 - [GitHub Actions OIDC Constraints](../external/github/oidc.md)
 - [GitHub Owner and Repository Constraints](../external/github/account.md)

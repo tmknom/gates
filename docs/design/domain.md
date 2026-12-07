@@ -5,9 +5,11 @@ GATES は、許可された単一のオーナー配下の GitHub Actions ワー�
 
 ## Purpose and Scope
 
-本ドキュメントの目的は、Lambda 上の Go アプリケーション、Docker Action、Terraform の設計・実装・レビューが、概念の意味と判定のルールを一つのモデルから参照できるようにすることです。
+本ドキュメントの目的は、Lambda 上の Go アプリケーションの設計・実装・レビューが、概念の意味と判定のルールを一つのモデルから参照できるようにすることです。
+Docker Action と Terraform は、アプリケーションと受け渡す値の名前を本ドキュメントに従います。
 中心に置くのは発行の判定です。
-GATES 用 OIDC JWT の検証、Docker Action、AWS IAM、KMS の鍵管理は、発行の判定と語の意味が異なる範囲として境界を示すにとどめます。
+GATES 用 OIDC JWT の検証は、発行の判定と語の意味が異なる範囲として境界を示すにとどめます。
+アプリケーションの外の領域は、モデルに含めません（[Bounded Contexts and Ubiquitous Language](#bounded-contexts-and-ubiquitous-language)）。
 
 モデルが答える問いは次のとおりです。
 
@@ -47,7 +49,7 @@ GATES が所有する概念は、固定設定、発行要求、Caller、ポリ�
 リポジトリポリシーはどちらとも位置づけが異なり、GATES が書式と意味を定め、内容はアクセスされる側のリポジトリが決め、GitHub の上に置かれます（[Repository Policies](#repository-policies)）。
 
 GATES は、発行の判定を Invoke ごとの **発行処理**（Issuance Process）で行います。
-発行処理は、一回の Invoke について、GATES が相関 ID を確かめてから成功応答か失敗応答を書くまでの処理です（事実：Request and Response §3.2）。
+発行処理は、一回の Invoke について、GATES が相関 ID を確かめてから、発行処理が成功したときの **成功応答**（Success Response）か、失敗の種別を示す **失敗応答**（Failure Response）を書くまでの処理です（事実：Request and Response §3、§3.2）。
 監査記録、失敗の種別、[INV-014 発行処理](#inv-014-発行処理)は、どれも発行処理 1 回を単位に定めます。
 
 ## Concepts
@@ -297,8 +299,6 @@ GATES の処理には複数の **資格情報**（Credential）が現れ、ど�
 
 | 資格情報 | 英語名 | 発行元 | 用途 | 発行の判定に現れるか |
 |---|---|---|---|---|
-| **AWS 用 OIDC JWT** | AWS OIDC JWT | GitHub OIDC Provider（Audience は AWS STS） | IAM Role の引き受け | 現れない。利用者接点が取得し、入口制御が検証する |
-| **AWS 一時認証情報** | AWS Credentials | AWS STS | Lambda Invoke の署名 | 現れない |
 | **GATES 用 OIDC JWT** | GATES OIDC JWT | GitHub OIDC Provider（Audience は GATES 用 Audience） | Caller の確定 | 現れる。認証の入力 |
 | **GitHub App JWT** | App JWT | GATES が組み立て、KMS が署名 | GitHub API の呼び出し | 現れる。GATES の外に出さない |
 | **Installation Access Token** | Installation Access Token | GitHub API | 対象リポジトリの、実効権限が許す操作 | 現れる。発行結果の中心。返却可能な発行結果はこれに有効期限・対象・実効権限を添えたもの |
@@ -320,11 +320,9 @@ GitHub App JWT を外に出さないのは、GitHub App の権限全体を行使
 どの資格情報も、ログとエラー本文に記録しません（事実：Requirements QR-004）。
 資格情報のうち利用者に返すのは Installation Access Token だけで、ポリシー読み取りトークンは返しません（事実：Requirements FR-ISSUANCE-005）。
 
-利用者接点には、これらに加えて **要求用トークン**（OIDC Request Token）が現れます。
-Runner がジョブに渡す、GitHub OIDC Provider に OIDC JWT を要求するための資格情報です（事実：GitHub Actions Design §3）。
-発行の判定には現れないため上の表に含めませんが、ログに出さない点は同じです（事実：GitHub Actions Design §3.1、§3.4）。
-利用者接点は、AWS 用 OIDC JWT と GATES 用 OIDC JWT を同じ手順で取得し、どちらになるかは要求した Audience で決まります。
-そのため取得の手順では、両者をまとめて **OIDC JWT** と呼びます（事実：GitHub Actions Design §3）。
+GATES 用 OIDC JWT を取得するジョブは、Audience を AWS STS にした **AWS 用 OIDC JWT**（AWS OIDC JWT）も取得します。
+AWS 用 OIDC JWT は Lambda に届かず、発行の判定に現れないため、上の表に含めません（事実：System Architecture §4）。
+名前を置くのは、[INV-005 認証の固定設定](#inv-005-認証の固定設定)が GATES 用 Audience をその Audience と区別するためです。
 
 ### Audit Record
 
@@ -451,13 +449,10 @@ flowchart LR
 
 | 操作 | 主体 | 結果 | 根拠 |
 |---|---|---|---|
-| トークンを要求する | ワークフロー利用者 | 利用者接点が対象、権限、接続情報から発行処理を起動する | 事実：Requirements FR-OPS-006 |
-| ジョブの終了時の失効、失敗時の失効 | 利用者接点 | 取り出した Installation Access Token の失効を試みる（[Contexts](#contexts)） | 事実：Requirements FR-ISSUANCE-006 |
 | 発行上限を変える | GATES 運用者 | 設定の更新が完了した後の発行要求から、新しい発行上限で認可する。発行済みのトークンは失効させず、発行したときの権限のまま有効期限まで残る | 事実：Security Design §3.3 |
 | 保護対象の一覧を変える | GATES 運用者 | 設定の更新が完了した後の発行要求から、新しい一覧で認可し、照合する。発行済みのトークンは失効させず、発行したときの対象と権限のまま有効期限まで残る | 事実：Security Design §3.3、§3.6 |
 | リポジトリポリシーの適用を切り替える | GATES 運用者 | 設定の更新が完了した後の発行要求から、リポジトリポリシーを読むかが変わる。適用に切り替えると、リポジトリポリシーのない対象への要求は拒否される。発行済みのトークンは失効させない | 事実：Security Design §3.7（適用に切り替えた時点で、リポジトリポリシーのない対象への発行が止まる）。更新が完了した後の要求から効くことと、発行済みのトークンを失効させないことは推論：発行上限と保護対象の一覧の変更（Security Design §3.3、§3.6）と同じく、固定設定の変更であるため |
 | リポジトリポリシーを変える | アクセスされる側のリポジトリの既定ブランチに書き込める主体 | 変更の後にリポジトリポリシーを読んだ発行処理から、新しい内容で認可する。変更の前にリポジトリポリシーを読み終えた発行処理と、発行済みのトークンには及ばない。リポジトリポリシーで書き込みの権限を許された Caller も、発行されたトークンでこの操作を行える | 事実：Security Design §3.7 |
-| 署名鍵を更新する | GATES 運用者 | 新しい Private Key の鍵素材を持つ KMS Key を加え、署名に使う鍵を切り替える | 事実：Requirements FR-OPS-005、AWS Infrastructure Design §4.2 |
 | Installation の対象を変える | GitHub App / オーナーの管理者 | 操作できる範囲の上限が変わる | 事実：Security Design §3.2 |
 
 ### Failure Kinds
@@ -474,7 +469,7 @@ flowchart LR
 | **Installation 利用不可** | Installation Unavailable | 固定した GitHub App と許可オーナーから、発行に使える Installation を得られない。GitHub が Installation を返さない、応答から Installation を作れない、停止している、インストール先 Owner ID が一致しない、発行の間に Installation か App の状態が変わった場合 | GATES 運用者かオーナーの管理者が、GitHub 側か固定設定を直す。再試行では解消しない | 事実：Request and Response §3.2 |
 | **GitHub 発行拒否** | GitHub Issuance Rejected | GATES の認可が成立したが、GitHub 発行 API が `422` で要求を拒否した。原因は応答コードから確定できない。リポジトリポリシーを適用するデプロイで、ポリシー読み取りトークンの発行 API が `422` で拒否した場合（対象が Installation に含まれない、GitHub App に Single file の権限が付与されていないか承認されていないなど）を含む | 利用者の許可外要求とは断定せず、運用者が GitHub の発行条件・状態・応答を調べる。ポリシー読み取りトークンの拒否なら、GitHub App / オーナーの管理者が Installation の対象か GitHub App の権限を直す。トークン文字列は未取得 | 事実：Request and Response §3.2。ポリシー読み取りトークンは Security Design §3.7、承認の前の `422` は GitHub App Constraints の GH-APP-PERMISSIONS-PENDING-OBSERVED |
 | **照合失敗** | Verification Failure | GitHub 発行 API の応答を取得したが、発行結果が発行許可かポリシー読み取り許可と一致しないか、実効対象のリポジトリ名と Repository ID の対応が保護対象の一覧と食い違う。ポリシー読み取りトークンの読めるファイルのパスが、リポジトリポリシーのパスだけでない場合と、利用者に返すトークンの実効対象の Repository ID が、リポジトリポリシーを読んだ対象と一致しない場合を含む。発行結果に読み取れなかった項目がある場合を含む | 運用者が設定か GitHub 側の仕様変更を調べる。保護対象の一覧との食い違いなら、GATES 運用者が一覧を GitHub の現在の状態に合わせて直す。ポリシー読み取りトークンのパスの食い違いなら、GitHub App / オーナーの管理者が Single file のパスを直す。リポジトリポリシーを読んだ対象との不一致は、対象が作り直された直後なら再実行で解消し得るが、監視の対象とし、繰り返し起きるなら名前の競合を疑う。トークン文字列を取得できた場合は失効を試みる | 事実：Requirements FR-ISSUANCE-004、FR-AUTHZ-012、Request and Response §3.1、Security Design §3.4。リポジトリポリシーを読んだ対象との不一致が再実行で解消し得るのは推論：再実行すると、作り直した後のリポジトリのリポジトリポリシーを読み直すため |
-| **一時的な障害** | Transient Failure | Issuer の公開鍵の取得、KMS の署名、GitHub API の呼び出し（リポジトリポリシーの取得を含む）のいずれかが一時的に失敗した。通信の失敗、タイムアウト、サーバー側のエラー、レート制限を指す | 利用者の再実行で解消し得る。GATES も Docker Action も要求を自動で送り直さない（[Contexts](#contexts)） | 事実：Request and Response §3.2、Lambda Design §4.4、GitHub Actions Design §3.3。リポジトリポリシーの取得は Security Design §3.7 |
+| **一時的な障害** | Transient Failure | Issuer の公開鍵の取得、KMS の署名、GitHub API の呼び出し（リポジトリポリシーの取得を含む）のいずれかが一時的に失敗した。通信の失敗、タイムアウト、サーバー側のエラー、レート制限を指す | 利用者の再実行で解消し得る。GATES も Docker Action も要求を自動で送り直さない | 事実：Request and Response §3.2、Lambda Design §4.4、GitHub Actions Design §3.3。リポジトリポリシーの取得は Security Design §3.7 |
 | **内部障害** | Internal Failure | 想定外の失敗。どの段階にも属さない失敗と、再試行では解消しない外部依存の異常を含む。後者は、GitHub OIDC Provider の応答が想定と異なる場合（公開する Issuer が固定した Issuer と異なる、公開鍵集合に秘密鍵の値が含まれるなど）と、再試行では解消しない理由で KMS から署名を得られない場合（鍵の無効化、権限の不足、署名として解釈できない応答など）と、照合済みのポリシー読み取りトークンでリポジトリポリシーを取得したのに、ファイルの有無を示さない拒否（権限の拒否など）が返る場合である | 運用者が調べる。再試行では解消しない | 事実：Request and Response §3.2。リポジトリポリシーの取得の拒否は推論：照合を通ったトークンで固定のパスを読めないのは、GitHub の振る舞いが観測（GitHub App Constraints の GH-APP-SINGLE-FILE-READ-OBSERVED）と異なることを示し、利用者の要求にもリポジトリの内容にも起因しないため。GitHub App の Single file のパスの食い違いは、取得の前に [INV-019 照合済みのポリシー読み取りトークン](#inv-019-照合済みのポリシー読み取りトークン)の照合で照合失敗になるため、この拒否に当たらない（推論：Lambda Design §4.3 から） |
 
 Installation 利用不可を認可拒否と分けるのは、利用者の要求に起因しない失敗だからです。
@@ -596,7 +591,7 @@ stateDiagram-v2
 
 | 出来事 | 影響 | 根拠 |
 |---|---|---|
-| オーナーの名前変更 | IAM Role の引き受けとオーナー名の照合が失敗し、設定を更新するまで発行が止まる | 事実：AWS Infrastructure Design §3.1 |
+| オーナーの名前変更 | オーナー名の照合が失敗し、設定を更新するまで発行が止まる | 事実：AWS Infrastructure Design §3.1 |
 | リポジトリの名前変更 | 旧名で要求すると、GitHub が `422` で拒否し、GitHub 発行拒否になる。GitHub が新しい名前のリポジトリに読み替えて発行した場合も、実効対象の完全名が一致せず返却しない。同一の許可オーナー・Installation の対象に残り、ほかの条件も成立するなら、新しい完全名で要求できる。保護対象と許可 Caller のリポジトリの改名は、それぞれの行に示す | 事実：GitHub App Constraints の GH-APP-ISSUANCE-RENAMED-OBSERVED（旧名への `422`。GitHub は保証していない）。読み替えた場合は推論：Security Design §3.4 の照合条件から |
 | 保護対象の名前変更 | 新しい名前で要求すると、発行前は保護対象に当たらずに通り、GitHub 側でトークンが発行される。実効対象の Repository ID が保護対象の ID と一致し、リポジトリ名が一致しないため、照合失敗になり、失効を試みる。旧名で要求すると、発行前は保護対象として判定され、認可拒否か、認可が成立しても GitHub が `422` で拒否して GitHub 発行拒否になる。どちらも、運用者が一覧の名前を直すまで続く | 推論：INV-012 と RULE-015 から。旧名への `422` は事実：GitHub App Constraints の GH-APP-ISSUANCE-RENAMED-OBSERVED（GitHub は保証していない） |
 | 保護対象の削除と、同じ名前での作り直し | 作り直したリポジトリは別の Repository ID を持つ。その名前で要求すると、発行前は保護対象として判定され、Caller が許可 Caller に当たらなければ認可拒否、当たれば発行の後に、リポジトリ名が一致して Repository ID が一致しないため照合失敗になる。作り直したリポジトリに、前の保護対象の保護も許可も引き継がない | 推論：INV-012 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints の GH-ACCOUNT-RECREATE-OBSERVED |
@@ -614,8 +609,7 @@ stateDiagram-v2
 | GitHub App の権限の変更 | 広げても、許可権限に含まれないか、発行上限に水準の包含で含まれない権限を含む要求は、認可拒否のまま変わらない。保護対象への要求では、許可 Caller の権限の上限に水準の包含で含まれない権限も同じ。狭めると、付与されなくなった権限を含む要求は GitHub 発行拒否か照合失敗になる | 事実：Security Design §3.3、Requirements FR-AUTHZ-007 |
 | GitHub App の再インストール | Installation ID が変わるが、設定変更なしに新しい Installation を導出する | 事実：Security Design §3.2 |
 | Installation の停止 | 取得した Installation が停止状態のため、発行許可を作らず Installation 利用不可で閉じる。GitHub の発行 API を呼ばない | 事実：Security Design §3.1 |
-| GitHub 側での旧 Private Key の失効 | 新しい KMS Key に切り替え済みなら影響しない | 事実：Acceptance Criteria AC-ISSUANCE-005 |
-| OIDC JWT の主体のカスタマイズ | GATES が受け付ける主体の形式から外れると、入口制御の拒否か認証失敗で発行が止まる | 推論：OIDC JWT Claims の GOJ-SUB-FORMAT、AWS Infrastructure Design §3.1 の主体の条件から。実環境では未確認 |
+| OIDC JWT の主体のカスタマイズ | GATES が受け付ける主体の形式から外れると、発行処理に届いた要求は認証失敗になり、発行が止まる | 推論：OIDC JWT Claims の GOJ-SUB-FORMAT から。実環境では未確認 |
 | Issuer の公開鍵のローテーション | 新しい鍵で署名された JWT を受けて公開鍵を取り直せれば、新しい鍵に追従する。取り直せるまでの間は、正当な JWT でも一時的に拒否され得る | 推論：Lambda Design §4.1 の再取得の上限と検証条件から |
 
 ## Rules and Invariants
@@ -898,15 +892,15 @@ GitHub が発行した後に不整合を検出して失効に失敗した場合�
 
 ### Contexts
 
-同じ語が境界をまたぐと意味を変えるため、次の 5 つの範囲を別の Bounded Context として扱います。
+同じ語が境界をまたぐと意味を変えるため、Lambda のアプリケーションを次の 2 つの Bounded Context に分けます。
 
-| Bounded Context | 英語名 | 担うこと | 担い手 | 中心の語 |
-|---|---|---|---|---|
-| **認証** | Authentication | 未検証の GATES 用 OIDC JWT を、Issuer の公開鍵と固定設定の Issuer と Audience で検証し、Caller を確定する | Lambda | JWT、JOSE Header、Claim、主体（`sub`）、Issuer、Audience、Issuer の公開鍵 |
-| **発行** | Issuance | 発行要求と Caller から発行許可を確定し、発行結果を照合して返す | Lambda | 本ドキュメントの Concepts の概念のうち、Issuer と GATES 用 Audience を除くもの |
-| **入口制御** | Entry Control | 許可オーナーのワークフローだけに Lambda の Invoke を許す | AWS IAM | OIDC JWT の主体の文字列パターン、Audience、AWS 一時認証情報、`lambda:InvokeFunction` |
-| **利用者接点** | Workflow Integration | 利用者の入力を Invoke Payload に変換して Lambda を Invoke し、Lambda の応答を判定して発行結果を Output として後続ステップへ渡し、取り出したトークンの失効を試みる | Docker Action | 接続情報、要求用トークン、OIDC JWT、AWS 一時認証情報、Invoke の結果、成功応答と失敗応答、Output、通信の失敗、ジョブの終了時の失効、失敗時の失効 |
-| **鍵管理** | Key Custody | KMS Key の作成、鍵素材のインポート、鍵の更新 | AWS KMS と運用手順 | KMS Key、鍵素材、鍵の集合、使用中の鍵 |
+| Bounded Context | 英語名 | 担うこと | 中心の語 |
+|---|---|---|---|
+| **認証** | Authentication | 未検証の GATES 用 OIDC JWT を、Issuer の公開鍵と固定設定の Issuer と Audience で検証し、Caller を確定する | JWT、JOSE Header、Claim、主体（`sub`）、Issuer、Audience、Issuer の公開鍵 |
+| **発行** | Issuance | 発行要求と Caller から発行許可を確定し、発行結果を照合して返す | 本ドキュメントの Concepts の概念のうち、Issuer と GATES 用 Audience を除くもの |
+
+アプリケーションの外にある入口制御、利用者接点、鍵管理は、本ドキュメントのモデルに含めません。
+アプリケーションがそれらについて前提にすることと、境界で守る契約は、[Domain Strategy](domain-strategy.md#preconditions-and-contracts) の Preconditions and Contracts が定めます（鍵管理は、そこでは署名の提供に当たる）。
 
 GitHub は、オーナー、リポジトリ、GitHub App、Installation を所有する上流です。
 発行 Context は GitHub の API の語に従いつつ、完全名の列と GitHub API に渡すリポジトリ名の配列の間を翻訳します（事実：Lambda Design §4.3）。
@@ -919,78 +913,23 @@ GitHub は、オーナー、リポジトリ、GitHub App、Installation を所�
 固定設定のうち Issuer と Audience は認証 Context が、それ以外は発行 Context が読みます。
 失敗の種別は両 Context で共通です。
 
-利用者接点は、利用者の入力の表記と順序を変えずに Invoke Payload に入れ、完全名と権限の文字種、対象の上限、認可条件は持ちません（事実：GitHub Actions Design §2.2）。
-これらは発行 Context の規則であり、利用者接点にも写すと、発行 Context の規則だけを変えたときに、発行 Context が受け付ける要求を利用者接点が拒否し得るためです。
-
-利用者接点は、Lambda の Invoke API が返した **Invoke の結果**（Invoke Result）を判定（Judge）します（事実：GitHub Actions Design §3）。
-Invoke の結果に含まれる Lambda の応答は、発行処理が成功したときの **成功応答**（Success Response）か、失敗の種別を示す **失敗応答**（Failure Response）です（事実：Request and Response §3）。
-成功応答から取り出した Installation Access Token と、有効期限、対象、実効権限を後続ステップへ渡す値を **Output** と呼びます（事実：GitHub Actions Design §2.1）。
-失敗応答のエラーコードは発行 Context の失敗の種別を示すもので、利用者接点はそれを読み替えずに示します（事実：GitHub Actions Design §3.2）。
-利用者接点の呼び出しのうち、応答を得られなかった失敗を **通信の失敗**（Communication Failure）と呼びます（事実：GitHub Actions Design §3.2）。
-発行 Context では通信の失敗は一時的な障害に含まれますが、利用者接点は失敗の種別を持たず、通信の失敗をそのまま示します（推論：利用者接点は再試行せず、どの失敗もステップの失敗として利用者に伝え、再実行するかを利用者に委ねるため）。
-
-利用者接点は、発行要求を自動で送り直しません（事実：GitHub Actions Design §3.3）。
-応答を受け取れなかった発行処理でも、GitHub 側でトークンが発行されて残り得るため（[Lifecycle of an Issuance](#lifecycle-of-an-issuance)）、送り直すと誰も持たないトークンが増え得るからです（推論）。
-
-利用者接点は、取り出した Installation Access Token の失効を 2 つの時点で試みます（事実：Requirements FR-ISSUANCE-006、GitHub Actions Design §3.5）。
-
-- **ジョブの終了時の失効**：ジョブの終了時の処理へ引き継いだトークンを、ジョブの終了時に失効させる。後続ステップへ渡したトークンはすべてこの対象に含まれる
-- **失敗時の失効**：トークンを取り出した後に利用者接点が失敗で終える場合（キャンセルで終える場合を含む）に、そのトークンをその場で失効させる。ジョブの終了時の処理へ引き継ぐ前に終わると、誰も持たないトークンが有効期限まで残るためである
-
-どちらも GitHub API の操作は発行 Context の失効と同じで、英語名はどれも Revoke です。
-発行 Context の失効は、照合を通らなかった発行結果のトークンに対し、発行処理の不変条件が試行を求めるもので、失効の結果を監査記録に残します。
-利用者接点の 2 つの失効はベストエフォートです。成否はワークフローのログにだけ残り、ジョブの終了時の失効の成否はジョブの結果を変えず、失敗時の失効の成否にかかわらず利用者接点は失敗で終わります（事実：GitHub Actions Design §3.5。監査記録に残らないのは推論：監査記録の単位は発行処理 1 回であり、発行処理は返却可能な発行結果を返した時点で終わっているため）。
-利用者が失効を止める手段は設けません。利用者接点はジョブをまたぐトークンの受け渡しを提供せず、ジョブの終了後にトークンを使う正当な経路がないためです（事実：GitHub Actions Design §2.1）。
-
-```mermaid
-flowchart LR
-  GH[GitHub<br/>オーナー、リポジトリ、App、Installation]
-  UI[利用者接点<br/>Docker Action]
-  EC[入口制御<br/>IAM / STS]
-  AN[認証<br/>Lambda]
-  IS[発行<br/>Lambda]
-  KC[鍵管理<br/>KMS]
-  UI -->|Invoke Payload の契約| IS
-  EC -->|Invoke を許す主体を限定| IS
-  IS -->|未検証の GATES 用 OIDC JWT| AN
-  AN -->|Caller| IS
-  KC -->|KMS Key ARN と Sign だけを公開| IS
-  GH -->|OIDC JWT| UI
-  GH -->|OIDC JWT| EC
-  UI -->|AWS 用 OIDC JWT| EC
-  EC -->|AWS 一時認証情報| UI
-  GH -->|Issuer の公開鍵| AN
-  GH -->|Installation と発行結果| IS
-  IS -->|発行結果| UI
-  UI -->|失敗時の失効、ジョブの終了時の失効| GH
-```
-
-入口制御と認証は、同じ GitHub OIDC Provider を信頼しますが、互いの判定を前提にしません。
-AWS 一時認証情報と GATES 用 OIDC JWT が同じジョブで取得されたことは検証されず、発行の可否は GATES 用 OIDC JWT と固定設定から判断します（事実：Security Design §2.2）。
-この独立があるため、入口制御の資格情報が盗まれても、それだけでは Caller を確定できません。
-
-入口制御が拒否した呼び出しは、発行処理を始めません。
-Invoke を許可されない主体からの Invoke、AWS の認証情報のない呼び出し、OIDC JWT の主体が Trust Policy の条件に合わず IAM Role を引き受けられないワークフロー（主体が名前だけの旧形式である場合を含む）がこれに当たります。
-Lambda の Invoke API が JSON として読めずに拒否した Payload も、関数に届かないため同じです（事実：Request and Response §2.2）。
-これらは失敗の種別に属さず、監査記録も残りません（推論：失敗の種別と監査記録は、発行処理 1 回の単位で定めるため）。
-
 ### Terms Whose Meaning Changes Across Contexts
 
-| 語 | 認証 | 発行 | 入口制御 | 利用者接点 | 鍵管理 |
-|---|---|---|---|---|---|
-| トークン | GATES 用 OIDC JWT | GitHub App JWT、Installation Access Token、ポリシー読み取りトークン。GATES 用 OIDC JWT は認証へ渡すだけで読まない | AWS 用 OIDC JWT、AWS 一時認証情報 | GATES 用 OIDC JWT、AWS 用 OIDC JWT、AWS 一時認証情報、Installation Access Token、要求用トークン、Output のトークン | 現れない |
-| オーナー | GATES 用 OIDC JWT の主体と Claim に現れる不変 Owner ID | 不変 Owner ID で同定する実体。名前と種別は設定値 | OIDC JWT の主体の先頭に現れる、オーナー名と Owner ID を並べた文字列パターン | 完全名の `owner` 部分 | 現れない |
-| 主体 | GATES 用 OIDC JWT の `sub`。オーナー名と Owner ID、リポジトリ名と Repository ID を含む文字列 | 現れない。認証が確定した呼び出し元は Caller と呼ぶ | AWS 用 OIDC JWT の `sub` と、Invoke を許す IAM の主体 | 現れない | 現れない |
-| Issuer | GitHub Actions の OIDC Provider。固定設定の値で、公開鍵の取得元 | 現れない。Lambda のコンポーネント名の Token Issuer は Installation Access Token の発行を担うもので、Issuer とは別の概念 | IAM OIDC Provider が信頼する発行元 | 現れない | 現れない |
-| 検証と照合 | 署名と Claim の検証（Verify） | 発行結果と発行許可の照合（Verify）。英語名が同じため、日本語では「検証」と「照合」で区別する | 現れない | 入力のリストの構造の検証。署名と Claim の検証も、照合もしない | 現れない |
-| 権限 / permissions | 現れない | GitHub App の Permissions（`contents:read` など） | IAM の許可（`lambda:InvokeFunction`、`kms:Sign`） | 入力の `permissions`（カンマ区切り）とワークフローの `permissions: id-token: write` | KMS Key Policy の署名権限と管理権限 |
-| 応答 | 現れない | GitHub API の応答（発行応答など）と、GATES が書く成功応答と失敗応答 | 現れない | 成功応答と失敗応答を、Invoke の結果の Payload として読むもの | 現れない |
-| 発行要求 | 現れない | 形式検証を通った対象と Permissions（[INV-001 発行要求](#inv-001-発行要求)）。GATES 用 OIDC JWT を含まない | 現れない | リストの構造と UTF-8 の正しさだけを確かめた、入力の表記と順序のままの対象と権限。文字種と対象の上限は確かめていない | 現れない |
-| repositories | 現れない | 発行要求の完全名の列。GitHub API へはリポジトリ名の配列に変換する | 現れない | 入力と Output のカンマ区切り文字列 | 現れない |
-| リポジトリ名 | 主体のリポジトリ部分の、Repository ID と組になった名前。形式を確かめるだけで、どの名前とも照合しない | 完全名のリポジトリ部分と保護対象のリポジトリ名。保護対象を発行前に見分ける。許可 Caller の Claim の条件の `repository` はオーナー名を含む完全名の文字列で、リポジトリ名としては扱わない | 現れない | 完全名の `repo` 部分 | 現れない |
-| Claim | GATES 用 OIDC JWT の Claims Set の名前と値。Claim ごとの受理条件で検証する | 署名検証済みの Claims Set の名前と値。許可 Caller の Claim の条件と、名前から引いた文字列の値の完全一致で照合し、値を検証しない | 現れない | 現れない | 現れない |
-| 鍵 | Issuer の公開鍵（検証だけに使う） | 署名鍵の KMS Key ARN（署名だけを依頼する） | 現れない | 現れない | 鍵素材、KMS Key、Private Key のコピー |
-| 失効 | GATES 用 OIDC JWT の失効時刻（`exp`）。時刻の経過で効力を失うこと | 照合を通らなかった発行結果のトークンと、取得したポリシー読み取りトークンを GitHub API で無効にする操作（Revoke）。発行処理の不変条件が試行を求め、それぞれの失効の結果を監査記録に残す | 現れない | 取り出した Installation Access Token を GitHub API で無効にする操作（Revoke）。「ジョブの終了時の失効」と「失敗時の失効」がある。どちらもベストエフォートで、結果はワークフローのログにだけ残る | GitHub 側での旧 Private Key の失効。GATES は代行しない |
+| 語 | 認証 | 発行 |
+|---|---|---|
+| トークン | GATES 用 OIDC JWT | GitHub App JWT、Installation Access Token、ポリシー読み取りトークン。GATES 用 OIDC JWT は認証へ渡すだけで読まない |
+| オーナー | GATES 用 OIDC JWT の主体と Claim に現れる不変 Owner ID | 不変 Owner ID で同定する実体。名前と種別は設定値 |
+| 主体 | GATES 用 OIDC JWT の `sub`。オーナー名と Owner ID、リポジトリ名と Repository ID を含む文字列 | 現れない。認証が確定した呼び出し元は Caller と呼ぶ |
+| Issuer | GitHub Actions の OIDC Provider。固定設定の値で、公開鍵の取得元 | 現れない。Lambda のコンポーネント名の Token Issuer は Installation Access Token の発行を担うもので、Issuer とは別の概念 |
+| 検証と照合 | 署名と Claim の検証（Verify） | 発行結果と発行許可の照合（Verify）。英語名が同じため、日本語では「検証」と「照合」で区別する |
+| 権限 / permissions | 現れない | GitHub App の Permissions（`contents:read` など） |
+| 応答 | 現れない | GitHub API の応答（発行応答など）と、GATES が書く成功応答と失敗応答 |
+| 発行要求 | 現れない | 形式検証を通った対象と Permissions（[INV-001 発行要求](#inv-001-発行要求)）。GATES 用 OIDC JWT を含まない |
+| repositories | 現れない | 発行要求の完全名の列。GitHub API へはリポジトリ名の配列に変換する |
+| リポジトリ名 | 主体のリポジトリ部分の、Repository ID と組になった名前。形式を確かめるだけで、どの名前とも照合しない | 完全名のリポジトリ部分と保護対象のリポジトリ名。保護対象を発行前に見分ける。許可 Caller の Claim の条件の `repository` はオーナー名を含む完全名の文字列で、リポジトリ名としては扱わない |
+| Claim | GATES 用 OIDC JWT の Claims Set の名前と値。Claim ごとの受理条件で検証する | 署名検証済みの Claims Set の名前と値。許可 Caller の Claim の条件と、名前から引いた文字列の値の完全一致で照合し、値を検証しない |
+| 鍵 | Issuer の公開鍵（検証だけに使う） | 署名鍵の KMS Key ARN（署名だけを依頼する） |
+| 失効 | GATES 用 OIDC JWT の失効時刻（`exp`）。時刻の経過で効力を失うこと | 照合を通らなかった発行結果のトークンと、取得したポリシー読み取りトークンを GitHub API で無効にする操作（Revoke）。発行処理の不変条件が試行を求め、それぞれの失効の結果を監査記録に残す |
 
 ## Unverified GitHub Behavior
 
@@ -1034,6 +973,7 @@ GitHub がどう振る舞っても、範囲外の対象や権限にトークン�
 - [Lambda Design](lambda.md)
 - [YAML Formats](yaml-formats.md)
 - [System Architecture](architecture.md)
+- [Domain Strategy](domain-strategy.md)
 - [GitHub Actions Design](github-actions.md)
 - [AWS Infrastructure Design](aws-infrastructure.md)
 - [GitHub Actions OIDC Constraints](../external/github/oidc.md)

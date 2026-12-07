@@ -50,6 +50,8 @@ Audience は Lambda が GATES 用の値との完全一致を検証します（[O
 入力は、Runner が `INPUT_<大文字の入力名>` の環境変数としてコンテナに渡すものを読み、`action.yml` に `args` を書きません。
 Runner はコンテナを起動する `docker run` の行に環境変数の名前だけを載せ、値を載せないためです（[GitHub Docker Action Runtime](../research/github/docker-action-runtime.md#inputs)）。
 
+成功応答から取り出した Installation Access Token と、有効期限、対象、実効権限を後続ステップへ渡す値を **Output** と呼びます。
+
 | Output | 意味 |
 |---|---|
 | `token` | 発行された Installation Access Token |
@@ -108,6 +110,11 @@ Docker Action に写すと規則の定義が 2 か所になり、Lambda の規�
 
 ## 3. Processing Flow
 
+Docker Action は、Runner がジョブに渡す **要求用トークン**（OIDC Request Token）で、GitHub OIDC Provider に OIDC JWT を要求します。
+AWS 用 OIDC JWT と GATES 用 OIDC JWT は同じ手順で取得し、どちらになるかは要求した Audience で決まります。
+そのため取得の手順では、両者をまとめて **OIDC JWT** と呼びます。
+要求用トークンは Lambda の発行の判定には現れませんが、ほかの資格情報と同じくログに出しません（[Masking](#34-masking)）。
+
 Docker Action のメインの処理は、次の段階を 1 つの子のプロセスで順に行います。
 
 1. 前提を確かめる。OIDC JWT の要求先と要求用トークン（`ACTIONS_ID_TOKEN_REQUEST_URL` と `ACTIONS_ID_TOKEN_REQUEST_TOKEN`）、`GITHUB_OUTPUT` と `GITHUB_STATE` があり、入力が空でないことである。要求用トークンがなければ、`permissions: id-token: write` の宣言を促して失敗する。要求先がホストを持つ `https` の URL であることも通信の前に確かめ、要求用トークンを平文で送らない
@@ -118,6 +125,9 @@ Docker Action のメインの処理は、次の段階を 1 つの子のプロセ
 6. [Invoke Payload](request-response.md#21-invoke-payload) の Payload を組み立て、Invoke の時刻をログに出してから、一時認証情報で Lambda を同期 Invoke する。`InvocationType` は `RequestResponse` を明示し、呼び方を Lambda の既定に任せない。`LogType` を指定せず、関数のログを応答に含めない
 7. 結果を、SDK のエラー、`StatusCode`、`FunctionError`、応答の `ok` の順に判定し、成功ならトークンを取り出す。取り出すのは、空でなく ASCII の制御文字を含まない文字列だけである。改行は 1 行の形式で書く `GITHUB_STATE` と `GITHUB_OUTPUT` に別の行を書き足せ、ほかの制御文字は失効の要求のヘッダーに載らないためで、トークンの文字種に制御文字はない
 8. トークンをマスクし、キャンセルの要求を確かめ（[Cancellation](#36-cancellation)）、成功応答の残りの項目を判定する。すべて満たせば、`GITHUB_STATE` と `GITHUB_OUTPUT` に書き（[Inputs and Outputs](#21-inputs-and-outputs)）、`request_id`、`expires_at`、対象、実効権限をログに出す。この段階で失敗すれば、失敗時の失効を試みてから終える
+
+段階 7 では、Lambda の Invoke API が返した **Invoke の結果**（Invoke Result）を判定（Judge）します。
+Invoke の結果に含まれる Lambda の応答は、発行処理が成功したときの成功応答か、失敗の種別を示す失敗応答です（[Request and Response](request-response.md#3-responses)）。
 
 前提を最初に確かめるのは、OIDC JWT の取得と AWS STS が `id-token: write` を要し、欠けたまま進むと原因の分かりにくい失敗になるためです。
 入力の検証を AWS STS より前に置くのは、通信の要らない失敗を先に返し、検証に失敗する入力で IAM Role を引き受けないためです。
@@ -176,6 +186,11 @@ Docker Action のメインの処理は、どの段階で失敗しても終了コ
 - **GATES が内容を定めていない応答の本文**：`FunctionError` の応答の `errorMessage`、JSON として読めない応答本文、OIDC JWT の取得の `200` 以外の `2xx` と `3xx` の応答本文。資格情報を含まないと保証できず、OIDC JWT の取得の応答本文はマスクする前の JWT を含み得る。`ok` が `false` の `message` はエラーコードごとに固定の文言で、資格情報を含まない
 - **文字列でない値と、`##[` を含む値**：Runner が旧形式のワークフローコマンドを行の途中からも読むため
 - **書こうとした値と panic の値**：値に資格情報が入っていない保証がない
+
+失敗応答のエラーコードは、Lambda の発行処理の失敗の種別を示すもので、Docker Action はそれを読み替えずに示します。
+Docker Action の呼び出しのうち、応答を得られなかった失敗を **通信の失敗**（Communication Failure）と呼びます。
+Lambda の発行処理では通信の失敗は一時的な障害に含まれますが、Docker Action は失敗の種別を持たず、通信の失敗をそのまま示します。
+Docker Action は再試行せず（[Retry and Timeout](#33-retry-and-timeout)）、どの失敗もステップの失敗として利用者に伝え、再実行するかを利用者に委ねるためです。
 
 `FunctionError` のときは応答に `request_id` がないため、運用者は段階 6 で出した Invoke の時刻と `run_id` で CloudWatch Logs の記録を探します。
 トークンを取り出した後の失敗では、失敗の注釈に加えて、失敗時の失効の結果をログに出します。
@@ -237,7 +252,7 @@ post-entrypoint でももう一度マスクするのは、マスクがメイン�
 
 ### 3.5 Revocation
 
-Docker Action は、取り出したトークンの失効を次の時点に分けて試みます（[Domain Model](domain.md#contexts)）。
+Docker Action は、取り出したトークンの失効を次の時点に分けて試みます（[Requirements](../spec/requirements.md) FR-ISSUANCE-006）。
 
 - **ジョブの終了時の失効**：`GITHUB_STATE` に書いて引き継いだトークンを、ジョブの終了時に post-entrypoint で失効させる。`GITHUB_STATE` を `GITHUB_OUTPUT` より先に書くため、後続ステップへ渡したトークンはすべて含む
 - **失敗時の失効**：メインの処理がトークンを取り出した後に失敗で終える場合（キャンセルの要求で終える場合を含む）に、そのトークンをメインの処理がその場で失効させる
@@ -252,6 +267,11 @@ post-entrypoint は、`runs.post-if` を書かず、既定の `always()` のま�
 メインの処理が `GITHUB_STATE` に書く前に失敗かキャンセルで終えたジョブに当たります。
 失効の成否によらず終了コード 0 で終えます。
 失効はベストエフォートであり、トークンは GitHub が定めた有効期限を過ぎれば使えなくなるため、失効の失敗でジョブを失敗させるより、利用者の処理の結果をそのまま残すことを選びます。
+
+どちらの失効も、GitHub API の操作は Lambda の発行処理の失効と同じで、英語名はどれも Revoke です。
+発行処理の失効は、照合を通らなかった発行結果のトークンに対し、発行処理の不変条件が試行を求めるもので、失効の結果を監査記録に残します。
+Docker Action の 2 つの失効の成否は、ワークフローのログにだけ残り、監査記録には残りません。
+監査記録の単位は発行処理 1 回であり、発行処理は返却可能な発行結果を返した時点で終わっているためです。
 
 失効の要求は、どちらの失効でも共通です。
 
