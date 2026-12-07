@@ -8,8 +8,8 @@
 
 | ファイル | 内容 |
 |---|---|
-| [System Architecture](architecture.md) | コンポーネントの全体構成と処理の流れ |
-| [Domain Model](domain.md) | GATES が扱う概念の名前、意味、ルール、不変条件 |
+| [System Architecture](architecture.md) | コンポーネントの全体構成と処理の流れ、Lambda のアプリケーションの外の Bounded Context と語の意味 |
+| [Domain Model](domain.md) | Lambda のアプリケーションが扱う概念の名前、意味、ルール、不変条件 |
 | [Domain Strategy](domain-strategy.md) | 問題領域の Subdomain、アプリケーションの前提条件と境界の契約、戦略的な分類、中核的な知識 |
 | [Security Design](security.md) | 信頼境界、認証・認可、資格情報の保護、失敗時の扱い |
 | [OIDC JWT Profile](oidc-jwt-profile.md) | GATES 用 OIDC JWT の受理条件に共通する方針と、標準仕様の条項で GATES が当たる役割 |

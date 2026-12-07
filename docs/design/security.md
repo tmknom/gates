@@ -28,6 +28,11 @@ AWS 用 OIDC JWT を検証するのは AWS STS だけで、Lambda はこの JWT 
 
 IAM は認証情報の由来となるオーナーに対する入口制限であるため、IAM 認証情報の窃取・再利用により、元のジョブ以外から Lambda Invoke が行われる可能性は残ります。
 
+入口制御が拒否した呼び出しは、発行処理を始めません。
+Invoke を許可されない主体からの Invoke、AWS の認証情報のない呼び出し、OIDC JWT の主体が Trust Policy の条件に合わず IAM Role を引き受けられないワークフロー（主体が名前だけの旧形式である場合を含む）がこれに当たります。
+Lambda の Invoke API が JSON として読めずに拒否した Payload も、関数に届かないため同じです（[Request and Response](request-response.md#22-validation)）。
+これらは失敗の種別に属さず、GATES の監査記録も残りません。失敗の種別と監査記録は、発行処理 1 回の単位で定めるためです（AWS 側の記録は §5）。
+
 ### 2.2 GATES 用 OIDC JWT
 
 AWS 用 OIDC JWT とは別に、GATES 用 Audience の OIDC JWT を取得します。
@@ -40,6 +45,8 @@ JWT が受理条件を満たしても、発行要求を認可したことには�
 発行の可否は、認可条件で別に判定します。
 
 AWS 一時認証情報と GATES 用 OIDC JWT が同じジョブで取得されたことを、暗号学的に検証しません。AWS IAM による Invoke の許可と、GATES 用 OIDC JWT に基づく発行認可は独立した境界です。トークンの発行可否は GATES 用 OIDC JWT と固定された許可条件から判断し、Docker Action 側の自己申告による照合を認可根拠としません。
+入口制御と認証は、同じ GitHub OIDC Provider を信頼しますが、互いの判定を前提にしません。
+この独立があるため、入口制御の資格情報が盗まれても、それだけでは Caller を確定できません。
 
 ### 2.3 Repository Policy
 

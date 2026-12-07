@@ -90,8 +90,8 @@ flowchart TD
 
 | ドキュメント | 責務 |
 |---|---|
-| `architecture.md` | コンポーネントの全体構成と処理の流れ |
-| `domain.md` | 概念の名前、意味、ルール、不変条件 |
+| `architecture.md` | コンポーネントの全体構成と処理の流れ、Lambda のアプリケーションの外の Bounded Context と、そこでの語の意味 |
+| `domain.md` | Lambda のアプリケーションの概念の名前、意味、ルール、不変条件 |
 | `domain-strategy.md` | 問題領域の Subdomain、アプリケーションの前提条件と境界の契約、戦略的な分類、中核的な知識 |
 | `security.md` | 信頼境界、認証・認可、資格情報の保護、失敗時の扱い |
 | `oidc-jwt-profile.md` | GATES 用 OIDC JWT の受理条件に共通する、対象のトークン、規則の ID と書き方、外部仕様の条項との関係の読み方、標準仕様に従う範囲、標準仕様の条項で GATES が当たる役割 |
@@ -297,6 +297,7 @@ flowchart TD
     strategy --> rr
     strategy --> infra
     strategy --> actions
+    domain -->|アプリケーションの外の案内に限る| strategy
 ```
 
 依存するときは、次の規則を守ります。
@@ -314,8 +315,9 @@ flowchart TD
 `domain.md` の依存は、次のように扱います。
 
 - `docs/spec/`、`docs/external/`、`docs/research/` には `docs/design/` の他のドキュメントと同じ範囲で依存してよい
-- `docs/design/` の他のドキュメントへの依存は、抽出元を示す根拠の表記と References に限る
+- `docs/design/` の他のドキュメントへの依存は、抽出元を示す根拠の表記と References に限る。例外として、Bounded Context の節から、アプリケーションの外の領域の前提と契約を定める `domain-strategy.md` の Preconditions and Contracts を案内する
 - 本文の定義やルールは `docs/design/` の他のドキュメントを読まずに理解できるようにする。概念と実装の対応のような、他のドキュメントの責務に当たる記述は、そのドキュメントに書き、そのドキュメントが `domain.md` に依存する
+- `domain.md` は Lambda のアプリケーションのモデルだけを持つ。入口制御、利用者接点、鍵管理のようなアプリケーションの外の領域の構成と語は `architecture.md` に、Docker Action の振る舞いは `github-actions.md` に、信頼境界は `security.md` に、鍵の管理は `aws-infrastructure.md` に書く
 
 概念名の適用範囲はドキュメントによって異なります。
 
@@ -329,6 +331,7 @@ flowchart TD
 コードでは、概念の英語名から空白を除いた形（Token Request を TokenRequest に）を型名と関数名にし、`domain.md` との整合はこの対応で確かめます。
 package 名が概念名の一部を表すときは、型名からその部分を除きます（Revocation Outcome を revocation package の Outcome に、Signature-Verified Claims Set を claimsset package の SignatureVerified に、Success Response を response package の Success にするなど）。
 Lambda のコードに現れる OIDC JWT は GATES 用 OIDC JWT だけのため、型名から GATES を除きます（Unverified GATES OIDC JWT を UnverifiedOIDCJWT にするなど）。
+Docker Action のコードは、Lambda と受け渡す値（成功応答など）に `domain.md` の概念名を使い、Docker Action の中だけで扱う語（Invoke の結果、通信の失敗、要求用トークン、AWS 一時認証情報など）に `github-actions.md` と `architecture.md` の英語名を使います。
 
 外部仕様の用語と概念名の対応は、`docs/design/` の側に書きます。
 
@@ -347,8 +350,8 @@ Lambda のコードに現れる OIDC JWT は GATES 用 OIDC JWT だけのため�
 | GATES が満たす要求 | `requirements.md` | `acceptance-criteria.md`、`scope.md`、`docs/design/`、`docs/user-guide/` |
 | 現在のスコープ、将来取り込む想定の機能、対象外とする範囲 | `scope.md` | `docs/design/`、`docs/user-guide/` |
 | 受け入れ条件 | `acceptance-criteria.md` | `docs/design/`、テスト、`formal/` |
-| コンポーネントの全体構成と処理の流れ | `architecture.md` | `docs/design/` の他のドキュメント、`docs/user-guide/` |
-| 概念の名前と意味 | `domain.md` | `requirements.md`、`acceptance-criteria.md`、`scope.md`、`docs/design/` の他のドキュメント、`docs/user-guide/`、コード、`formal/` |
+| コンポーネントの全体構成と処理の流れ、Lambda のアプリケーションの外の Bounded Context と、そこでの語の意味 | `architecture.md` | `docs/design/` の他のドキュメント、`docs/user-guide/` |
+| Lambda のアプリケーションの概念の名前と意味 | `domain.md` | `requirements.md`、`acceptance-criteria.md`、`scope.md`、`docs/design/` の他のドキュメント、`docs/user-guide/`、コード、`formal/` |
 | Subdomain、戦略的な分類、中核的な知識の位置づけ | `domain-strategy.md` | `docs/design/` の他のドキュメント |
 | GATES 用 OIDC JWT の Claim・JOSE・JWK の受理条件 | `oidc-jwt-profile.md`、`oidc-jwt-claims.md`、`oidc-jwt-signature.md` | `docs/design/` の他のドキュメント、`docs/user-guide/`、コード |
 | Docker Action の入出力と処理手順 | `github-actions.md` | `docs/user-guide/`、コード |

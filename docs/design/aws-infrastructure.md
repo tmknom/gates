@@ -36,6 +36,7 @@ Trust Policy は、Security Design の入口制御を、`aud` と `sub` の条�
 これらの Claim は、名前だけの旧形式の `sub` を持つ OIDC JWT にも含まれるためです。
 そこで `sub` のパターンの先頭を、オーナー名と不変 Owner ID の組 `repo:<OWNER-NAME>@<OWNER-ID>/` に固定します。
 GitHub のユーザー名とリポジトリ名には `@` を使えないため、旧形式の `repo:<OWNER-NAME>/<REPO>:...` がこの先頭に一致することはありません。
+オーナーやリポジトリが OIDC JWT の主体をカスタマイズし、主体がこの先頭の形から外れると、引き受けが拒否されて発行が止まる見込みです（実環境では未確認）。
 
 Owner ID の前を `*` にした `repo:*@<OWNER-ID>/*` では、他のオーナーを拒否できません。
 `StringLike` の `*` は `/` や `:` を含む任意の文字列に一致するため、他のオーナーのワークフローがブランチ名に `@<OWNER-ID>/` を含めるだけで一致するからです。
@@ -121,6 +122,9 @@ KMS の鍵の状態の有効（`Enabled`）と無効とは別の概念で、使�
 - 鍵の集合に置ける鍵は 1 つか 2 つに限る。どの鍵の Key Policy も実行 Role に `kms:Sign` を許可するため、実行 Role が署名できる鍵を、切り替えの前後の 2 つまでにする
 - Lambda の環境変数 `GATES_KMS_KEY_ARN` と、実行 Role の IAM ポリシーは、使用中の鍵だけを参照する。切り替えは、この 2 つの更新になる
 - どの鍵にも同じ Key Policy を付け、使用中かどうかで Key Policy を変えない。その理由と、実行 Role が 2 つの鍵で署名できる期間のリスクは [Security Design](security.md#51-kms-signing-key-risks) に定める
+
+GitHub 側で旧 Private Key を失効させても、使用中の鍵を新しい KMS Key に切り替え済みなら、発行に影響しません（[Acceptance Criteria](../spec/acceptance-criteria.md) AC-ISSUANCE-005）。
+GATES は GitHub 側での旧 Private Key の失効を代行しません。
 
 ### 4.3 Key Deletion and Retirement
 
