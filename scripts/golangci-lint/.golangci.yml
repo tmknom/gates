@@ -256,12 +256,14 @@ linters:
               desc: internal/handler must leave communication to internal/authn, internal/signer, and internal/github
             - pkg: crypto/tls
               desc: internal/handler must leave communication to internal/authn, internal/signer, and internal/github
-        # AWS SDK は KMS Signer と、AWS SDK の設定を読む Runtime Entry だけが使う。ほかのコンポーネントのテストが AWS SDK に依存せず、KMS のテストダブルが一つの package に閉じるようにするため
+        # AWS SDK は KMS Signer と、AWS SDK の設定を読む Runtime Entry と、そのテストだけが使う。ほかのコンポーネントのテストが AWS SDK に依存しないようにするため。
+        # Runtime Entry のテストは、Runtime Entry と同じく実際の部品を組み立て、KMS のクライアントを AWS SDK の設定から作る
         aws-sdk:
           list-mode: lax
           files:
             - "!**/internal/signer/**"
             - "!**/main.go"
+            - "!**/main_test.go"
             - "!**/actions/issue-token/**"
           deny:
             - pkg: github.com/aws/aws-sdk-go-v2
