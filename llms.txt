@@ -8,6 +8,7 @@ Find the sections that match the task below, then pick documents within them by 
 
 - Proposing a capability, judging whether a request belongs to GATES, or settling a design tradeoff → **Constitution**, then **Specification**
 - Deciding what GATES must do, or whether a behavior is in scope → **Specification**
+- Asking why an analysis reached a conclusion, or what the Strategic DDD migration targets and how the code differs from it → **Studies**
 - Changing or reviewing Go code, deciding how a component behaves or where a responsibility belongs, or touching authentication, authorization, credentials, or tokens → **Design**
 - Changing the Docker Action → **Docker Action**, then **Design**
 - Changing AWS resources → **Design**, then **Infrastructure**
@@ -43,6 +44,7 @@ Find the sections that match the task below, then pick documents within them by 
 ## Design
 
 - [Domain Model](docs/design/domain.md): Terms, operations, failure kinds, lifecycle, RULE- and INV- definitions, and bounded contexts - Use when naming a type or term in code, documents, or `formal/`, classifying a failure, deciding which rule must always hold, using a word such as token or owner whose meaning changes across contexts, or judging how an event outside GATES such as a rename changes the outcome
+- [Domain Strategy](docs/design/domain-strategy.md): Subdomains of the problem space, the Lambda application as the modeling scope, preconditions and contracts toward entry control, signing, the Docker Action, and release assets, strategic classification, and the core domain knowledge with examples - Use when deciding where a piece of knowledge belongs, whether to build a model of our own or rely on a standard or an AWS mechanism, which rules a change must protect, or what the application may assume about what lies outside it
 - [System Architecture](docs/design/architecture.md): System context, components, credentials, and end-to-end data flow - Use when starting work without knowing the overall structure, or when a change moves a responsibility between components or changes the order of processing
 - [Request and Response](docs/design/request-response.md): Invoke contract, Payload fields, validation including the boundary between invalid requests and authorization denials, the 10-repository limit under enforcement, name and permission character rules, success and failure responses, error codes and their fixed messages, and how GitHub API, Discovery, JWKS, and KMS failures map to error codes - Use when changing what the Lambda accepts or returns, adding or reclassifying an error code, or writing a caller such as the Docker Action
 - [Lambda Design](docs/design/lambda.md): Components and which may read credentials, initialization and the issuable permissions variable, processing flow, Discovery and JWKS retrieval, GitHub App JWT, GitHub API usage including the policy read token and repository policy retrieval, time budget, panic handling and error wording, and audit record keys - Use when implementing or reviewing Lambda code, integrating with OIDC, KMS, or the GitHub API, or deciding what an error message or audit record may contain
@@ -129,6 +131,14 @@ Find the sections that match the task below, then pick documents within them by 
 - [AWS Fault Injection](docs/research/aws/fault-injection.md): Results after disabling the KMS key, removing an environment variable, zero reserved concurrency, and a short timeout - Use when judging how GATES and the Docker Action fail on a broken deployment or throttling, or whether `terraform plan` detects a change made outside Terraform
 - [AWS Lambda Environment Size](docs/research/aws/lambda-environment-size.md): How the 4 KB limit is counted, and the bytes per protected repository entry - Use when sizing a value placed in a Lambda environment variable, or when an update fails for size
 
+## Studies
+
+Records of analysis at a past revision, not current definitions. Do not use them as rules.
+
+- [Domain Discovery](docs/studies/strategic-ddd/domain-discovery.md): Problem Space Analysis record with the surveyed scope, discrepancies between documents and code, candidates compared for subdomains and classification, decisions, and open questions - Use when asking why a subdomain or classification was chosen, or picking up an open question or a recorded discrepancy
+- [As-Is Analysis](docs/studies/strategic-ddd/as-is-analysis.md): As-Is Analysis record of the Lambda application with how each concept is represented in code, model areas and their boundaries, the context map, where each RULE- and INV- is implemented, structural problems with evidence and impact, and properties to preserve - Use when locating where a rule is judged in code as of that revision, or asking what a redesign must not lose
+- [To-Be Design](docs/studies/strategic-ddd/to-be-design.md): To-Be Design record with the compared boundary candidates, the two bounded contexts and the process layer, added and redefined concepts, authorization conditions by stage, the context map and contracts, logical modules and dependency constraints, where each part of the Domain Model moves, and conditional adoptions - Use when asking why a boundary or concept was chosen, or what the target structure assumes; the adopted migration target, which the code does not yet match
+- [Gap Analysis](docs/studies/strategic-ddd/gap-analysis.md): Gap catalog between the current Lambda application and the To-Be Design, with the kind of each change, the decision, and open matters - Use when asking what differs from the target and whether a difference is a structural change or a correction of behavior
 ## Environment Setup
 
 - [Testing Environment Setup](docs/contributing/setup-environment.md): Testing GitHub App, its installation targets, the issuable permissions, protected repositories, repository policy enforcement, and repository policies with claim conditions the E2E tests expect, and the reusable workflow placed in a target, as differences from Deployment - Use when a human or agent needs a real GitHub App to verify GATES, or checking the settings the testing environment is expected to have

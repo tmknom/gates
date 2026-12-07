@@ -21,7 +21,9 @@ GitHub App を利用すればリポジトリを横断したアクセスが可能
 
 GATES は、ワークフロー利用者が GitHub App Private Key の管理や Installation Access Token を発行する内部処理を意識せず、必要なアクセス権限をセルフサービスで取得できる環境を提供します。
 
-GATES 運用者は、GitHub App Private Key の保護と Installation Access Token の発行の制御を集約し、個々のワークフローへ GitHub App Private Key を配布する必要をなくせます。
+アクセスされる側のリポジトリの管理者は、自分のリポジトリへのアクセスを許す呼び出し元と権限を、自分で決められます。
+
+GATES 運用者は、GitHub App Private Key の保護と、Installation Access Token を発行できる範囲の上限の管理を集約し、個々のワークフローへ GitHub App Private Key を配布する必要をなくせます。
 
 ## Design Principles
 
