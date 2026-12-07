@@ -1,9 +1,8 @@
 package authz
 
 import (
-	"fmt"
-
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repositorypolicy"
@@ -19,7 +18,7 @@ func Grant(c caller.Caller, claims stringclaims.StringClaims, req request.TokenR
 		return TokenGrant{}, err
 	}
 	if enforcement != RepositoryPolicyNotEnforced {
-		return TokenGrant{}, fmt.Errorf("%w: token grant requires repository policies under repository policy enforcement", ErrAuthorizationDenied)
+		return TokenGrant{}, denied(conditionGrantEnforcement)
 	}
 	if err := inst.verifyUsableBy(allowedOwner); err != nil {
 		return TokenGrant{}, err
@@ -35,17 +34,17 @@ func GrantWithRepositoryPolicies(c caller.Caller, claims stringclaims.StringClai
 		return TokenGrant{}, err
 	}
 	if enforcement != RepositoryPolicyEnforced {
-		return TokenGrant{}, fmt.Errorf("%w: repository policies are not used without repository policy enforcement", ErrAuthorizationDenied)
+		return TokenGrant{}, denied(conditionPoliciesNotEnforced)
 	}
 	if err := inst.verifyUsableBy(allowedOwner); err != nil {
 		return TokenGrant{}, err
 	}
 	if len(fetchResults) != len(req.Repositories()) {
-		return TokenGrant{}, fmt.Errorf("%w: repository policy fetch results count does not match repositories", ErrAuthorizationDenied)
+		return TokenGrant{}, denied(conditionFetchResultsCount)
 	}
 	for i, fetchResult := range fetchResults {
-		if err := fetchResult.Authorize(claims, req.Permissions()); err != nil {
-			return TokenGrant{}, fmt.Errorf("%w: repositories[%d]: %w", ErrAuthorizationDenied, i, err)
+		if reason, isDenied := fetchResult.Authorize(claims, req.Permissions()); isDenied {
+			return TokenGrant{}, failure.AuthorizationDenied(reason.Prefixed(conditionRepositoryAt, failure.Position(i)))
 		}
 	}
 	return newTokenGrant(inst, req), nil

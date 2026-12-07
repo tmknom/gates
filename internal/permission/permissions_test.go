@@ -67,6 +67,26 @@ func TestNewPermissions_Invalid(t *testing.T) {
 	}
 }
 
+func TestNewPermissions_MalformedTermIdentifiesNameOrLevel(t *testing.T) {
+	tests := []struct {
+		name    string
+		levels  map[string]string
+		want    error
+		notWant error
+	}{
+		{name: "malformed permission name returns ErrMalformedPermissionName", levels: map[string]string{"Contents": "read"}, want: permission.ErrMalformedPermissionName, notWant: permission.ErrMalformedPermissionLevel},
+		{name: "malformed permission level returns ErrMalformedPermissionLevel", levels: map[string]string{"contents": "read-only"}, want: permission.ErrMalformedPermissionLevel, notWant: permission.ErrMalformedPermissionName},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := permission.NewPermissions(tt.levels)
+			if !errors.Is(err, tt.want) || errors.Is(err, tt.notWant) {
+				t.Errorf("NewPermissions(%v) error = %v, want %v and not %v", tt.levels, err, tt.want, tt.notWant)
+			}
+		})
+	}
+}
+
 func TestNewPermissions_ErrorDoesNotContainInput(t *testing.T) {
 	tests := []struct {
 		name   string

@@ -14,6 +14,8 @@ import (
 	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/claimsset"
+	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
@@ -229,7 +231,7 @@ func TestHandle_GrantRejectionKeepsResolvedInstallation(t *testing.T) {
 	}
 }
 
-// 失敗の種別とエラーコードの対応は errorCodeOf が決めるため、ここでは写したエラーコードが応答と監査記録の両方に出て、拒否の理由が部品の文言であることだけを確かめる。
+// 失敗の種別とエラーコードの対応は classify が決めるため、ここでは写したエラーコードが応答と監査記録の両方に出て、拒否の理由が部品の文言であることだけを確かめる。
 //
 //trace:checks AC-QUALITY-001
 func TestHandle_TokenIssuerFailureWritesErrorCodeAndReason(t *testing.T) {
@@ -241,6 +243,40 @@ func TestHandle_TokenIssuerFailureWritesErrorCodeAndReason(t *testing.T) {
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller")...)
 	if record["reason"] != err.Error() {
 		t.Errorf("reason = %v, want %q", record["reason"], err.Error())
+	}
+}
+
+// 失敗の値の拒否の理由は、包んだ部品が足した文言ではなく、失敗の値の表記を書く。
+func TestHandle_FailureWritesItsOwnNotationAsReason(t *testing.T) {
+	f := failure.InstallationUnavailable(failure.NewReason(failure.NewCondition("installation is suspended")))
+
+	inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, &tokenIssuerStub{err: fmt.Errorf("outer text: %w", f)}, validPayload(t))
+
+	record := inv.assertFailed(t, "installation_unavailable")
+	if want := "installation unavailable: installation is suspended"; record["reason"] != want {
+		t.Errorf("reason = %v, want %q", record["reason"], want)
+	}
+}
+
+// 複数の種別に当たる失敗は、失敗の値の表記に絞らずエラーの文言を書く。
+func TestHandle_FailureOfMultipleKindsWritesErrorText(t *testing.T) {
+	f := failure.InstallationUnavailable(failure.NewReason(failure.NewCondition("installation is suspended")))
+	tests := []struct {
+		name string
+		err  error
+	}{
+		{name: "failure with a sentinel error", err: fmt.Errorf("%w: %w", github.ErrTransientFailure, f)},
+		{name: "two failures", err: errors.Join(f, failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("request failed"))))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, &tokenIssuerStub{err: tt.err}, validPayload(t))
+
+			record := inv.assertFailed(t, "internal_error")
+			if record["reason"] != tt.err.Error() {
+				t.Errorf("reason = %v, want %q", record["reason"], tt.err.Error())
+			}
+		})
 	}
 }
 

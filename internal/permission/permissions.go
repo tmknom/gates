@@ -28,12 +28,12 @@ func NewPermissions(levels map[string]string) (Permissions, error) {
 	// map の反復順は一定でないため、権限名をすべて調べてから水準を調べ、両方が不正なときの文言を一つに定める
 	for name := range levels {
 		if !wellFormedTerm(name) {
-			return Permissions{}, fmt.Errorf("%w: permission name %w", ErrMalformedPermissions, errMalformedTerm)
+			return Permissions{}, fmt.Errorf("%w: %w", ErrMalformedPermissions, ErrMalformedPermissionName)
 		}
 	}
 	for _, level := range levels {
 		if !wellFormedTerm(level) {
-			return Permissions{}, fmt.Errorf("%w: permission level %w", ErrMalformedPermissions, errMalformedTerm)
+			return Permissions{}, fmt.Errorf("%w: %w", ErrMalformedPermissions, ErrMalformedPermissionLevel)
 		}
 	}
 	// 呼び出し元が後から map を書き換えても、検証済みの値が変わらないように写す

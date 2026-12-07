@@ -18,11 +18,11 @@ type doNotCompare [0]func()
 // ParseOwnerName は、GitHub のオーナー名の文字種に従って検証する。
 func ParseOwnerName(s string) (OwnerName, error) {
 	if s == "" {
-		return OwnerName{}, fmt.Errorf("%w: must not be empty", ErrInvalidOwnerName)
+		return OwnerName{}, fmt.Errorf("%w: %w", ErrInvalidOwnerName, ErrEmptyOwnerName)
 	}
 	for i := range len(s) {
 		if !isASCIIAlphanumeric(s[i]) && s[i] != '-' {
-			return OwnerName{}, fmt.Errorf("%w: must consist of ASCII letters, digits, or '-'", ErrInvalidOwnerName)
+			return OwnerName{}, fmt.Errorf("%w: %w", ErrInvalidOwnerName, ErrOwnerNameCharacter)
 		}
 	}
 	return OwnerName{value: s}, nil

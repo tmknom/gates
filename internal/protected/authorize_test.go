@@ -1,7 +1,6 @@
 package protected
 
 import (
-	"errors"
 	"maps"
 	"strings"
 	"testing"
@@ -83,7 +82,6 @@ func TestRepositories_Authorize(t *testing.T) {
 		overrides    map[string]string
 		repositories []string
 		levels       map[string]string
-		wantErr      error
 		wantMessage  string
 	}{
 		{name: "list without protected repositories accepts any request", document: "repositories: []\n", claims: otherCaller, repositories: []string{platform}, levels: map[string]string{"contents": "write"}},
@@ -93,39 +91,39 @@ func TestRepositories_Authorize(t *testing.T) {
 		{name: "two protected repositories allowing the caller are accepted", claims: releaseTools, repositories: []string{platform, shared}, levels: map[string]string{"contents": "read"}},
 		{
 			name: "higher level than the permission limits is denied", claims: deployTools, repositories: []string{platform}, levels: map[string]string{"pull_requests": "write"},
-			wantErr: errExceedsPermissionLimit, wantMessage: "repositories[0] matches protected repositories[0]: allowed callers match all claim conditions, but permissions are not within the union of their permission limits",
+			wantMessage: "repositories[0] matches protected repositories[0]: allowed callers match all claim conditions, but permissions are not within the union of their permission limits",
 		},
 		{
 			name: "caller meeting only the required claims is denied", claims: deployTools, repositories: []string{release}, levels: map[string]string{"contents": "read"},
-			wantErr: errOtherConditionsUnmet, wantMessage: "repositories[0] matches protected repositories[3]: an allowed caller matches the repository id and full name, but none matches all claim conditions",
+			wantMessage: "repositories[0] matches protected repositories[3]: an allowed caller matches the repository id and full name, but none matches all claim conditions",
 		},
 		{
 			name: "repository_id only match shows the position of the allowed caller", claims: releaseTools, overrides: map[string]string{"repository": "tmknom/renamed-tools"}, repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errRepositoryIDOnly, wantMessage: "repositories[0] matches protected repositories[0]: policy[2] matches the repository id but not the repository full name",
+			wantMessage: "repositories[0] matches protected repositories[0]: policy[2] matches the repository id but not the repository full name",
 		},
 		{
 			name: "repository only match shows the position of the allowed caller", claims: releaseTools, overrides: map[string]string{"repository_id": "999"}, repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errRepositoryOnly, wantMessage: "repositories[0] matches protected repositories[0]: policy[2] matches the repository full name but not the repository id",
+			wantMessage: "repositories[0] matches protected repositories[0]: policy[2] matches the repository full name but not the repository id",
 		},
 		{
 			name: "caller matching no allowed caller is denied", claims: otherCaller, repositories: []string{platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errNeitherMatches, wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
+			wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
 		},
 		{
 			name: "protected repository without allowed callers is denied", claims: deployTools, repositories: []string{audit}, levels: map[string]string{"contents": "read"},
-			wantErr: errNoAllowedCallers, wantMessage: "repositories[0] matches protected repositories[1]: no allowed callers are listed",
+			wantMessage: "repositories[0] matches protected repositories[1]: no allowed callers are listed",
 		},
 		{
 			name: "protected target mixed with unprotected targets is denied as a whole", claims: otherCaller, repositories: []string{app, platform}, levels: map[string]string{"contents": "read"},
-			wantErr: errNeitherMatches, wantMessage: "repositories[1] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
+			wantMessage: "repositories[1] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
 		},
 		{
 			name: "only one of two protected repositories allowing the caller is denied", claims: deployTools, repositories: []string{platform, shared}, levels: map[string]string{"contents": "read"},
-			wantErr: errNeitherMatches, wantMessage: "repositories[1] matches protected repositories[2]: no allowed caller matches the repository id or the repository full name",
+			wantMessage: "repositories[1] matches protected repositories[2]: no allowed caller matches the repository id or the repository full name",
 		},
 		{
 			name: "target name differing only in case matches the protected repository", claims: otherCaller, repositories: []string{"example-org/PLATFORM-INFRA"}, levels: map[string]string{"contents": "read"},
-			wantErr: errNeitherMatches, wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
+			wantMessage: "repositories[0] matches protected repositories[0]: no allowed caller matches the repository id or the repository full name",
 		},
 	}
 	for _, tt := range tests {
@@ -140,15 +138,12 @@ func TestRepositories_Authorize(t *testing.T) {
 			for _, s := range tt.repositories {
 				requested = append(requested, mustParseFullName(t, s))
 			}
-			err := mustParse(t, document).Authorize(stringclaims.New(claims), requested, mustNewPermissions(t, tt.levels))
-			if tt.wantErr == nil {
-				if err != nil {
-					t.Errorf("Authorize returned error: %v", err)
-				}
-				return
+			reason, denied := mustParse(t, document).Authorize(stringclaims.New(claims), requested, mustNewPermissions(t, tt.levels))
+			if wantDenied := tt.wantMessage != ""; denied != wantDenied {
+				t.Fatalf("Authorize denied = %v, want %v (reason %q)", denied, wantDenied, reason)
 			}
-			if !errors.Is(err, tt.wantErr) || err.Error() != tt.wantMessage {
-				t.Errorf("Authorize error = %v, want %q wrapping %v", err, tt.wantMessage, tt.wantErr)
+			if got := reason.String(); got != tt.wantMessage {
+				t.Errorf("Authorize reason = %q, want %q", got, tt.wantMessage)
 			}
 		})
 	}
@@ -187,13 +182,13 @@ func TestRepositories_Authorize_ReasonDoesNotContainClaims(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			requested := []repository.FullName{mustParseFullName(t, "example-org/platform-infra")}
-			err := mustParse(t, document).Authorize(stringclaims.New(tt.claims), requested, mustNewPermissions(t, map[string]string{"contents": "read"}))
-			if err == nil {
-				t.Fatal("Authorize returned no error")
+			reason, denied := mustParse(t, document).Authorize(stringclaims.New(tt.claims), requested, mustNewPermissions(t, map[string]string{"contents": "read"}))
+			if !denied {
+				t.Fatal("Authorize did not deny")
 			}
 			for _, s := range []string{"secret", "repository_id", "100", "999"} {
-				if strings.Contains(err.Error(), s) {
-					t.Errorf("Authorize error %q contains %q", err, s)
+				if strings.Contains(reason.String(), s) {
+					t.Errorf("Authorize reason %q contains %q", reason, s)
 				}
 			}
 		})
@@ -201,8 +196,8 @@ func TestRepositories_Authorize_ReasonDoesNotContainClaims(t *testing.T) {
 }
 
 func TestRepositories_AuthorizeZeroValue(t *testing.T) {
-	err := Repositories{}.Authorize(stringclaims.New(otherCaller), []repository.FullName{mustParseFullName(t, "example-org/app")}, mustNewPermissions(t, map[string]string{"contents": "read"}))
-	if !errors.Is(err, errUninitialized) {
-		t.Errorf("Authorize error = %v, want %v", err, errUninitialized)
+	reason, denied := Repositories{}.Authorize(stringclaims.New(otherCaller), []repository.FullName{mustParseFullName(t, "example-org/app")}, mustNewPermissions(t, map[string]string{"contents": "read"}))
+	if want := "protected repositories are not initialized"; !denied || reason.String() != want {
+		t.Errorf("Authorize = (%q, %v), want (%q, true)", reason, denied, want)
 	}
 }

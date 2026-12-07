@@ -2,7 +2,6 @@ package permission
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 )
 
@@ -22,10 +21,10 @@ func parseEntry(s string) (entry, error) {
 		return entry{}, errors.New("must be a permission name and a level joined by ':'")
 	}
 	if !wellFormedTerm(name) {
-		return entry{}, fmt.Errorf("permission name %w", errMalformedTerm)
+		return entry{}, ErrMalformedPermissionName
 	}
 	if !wellFormedTerm(level) {
-		return entry{}, fmt.Errorf("permission level %w", errMalformedTerm)
+		return entry{}, ErrMalformedPermissionLevel
 	}
 	return entry{name: name, level: level}, nil
 }

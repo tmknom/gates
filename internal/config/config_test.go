@@ -123,9 +123,9 @@ func TestLoad_ProtectedRepositories(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseFullName returned error: %v", err)
 			}
-			err = got.ProtectedRepositories().Authorize(stringclaims.New(map[string]string{"repository_id": "100", "repository": "Example-Org/deploy-tools"}), []repository.FullName{target}, permissions)
-			if (err == nil) != tt.allowed {
-				t.Errorf("ProtectedRepositories().Authorize() error = %v, want allowed %v", err, tt.allowed)
+			reason, denied := got.ProtectedRepositories().Authorize(stringclaims.New(map[string]string{"repository_id": "100", "repository": "Example-Org/deploy-tools"}), []repository.FullName{target}, permissions)
+			if denied == tt.allowed {
+				t.Errorf("ProtectedRepositories().Authorize() = (%q, %v), want allowed %v", reason, denied, tt.allowed)
 			}
 		})
 	}

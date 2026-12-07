@@ -369,6 +369,16 @@ Lambda Handler は、その種別をエラーコードに写します。
 [Domain Model](domain.md#failure-kinds) では操作が返して発行処理を終わらせる失敗は一つの種別に属するため、複数に当たるのは操作が種別を定め損ねた場合です。
 優先順位を置くと、操作が定めていない種別が、写像の順序によって応答と監査記録に残ります。
 
+Payload の形式検証と Authorization（保護対象の一覧とリポジトリポリシーの判定を含む）は、失敗を [Domain Model](domain.md#failure-kinds) の失敗の値で返します。
+OIDC Verifier、KMS Signer、GitHub Client は、失敗の種別を種別ごとの sentinel error で返します。
+Token Issuer は、Authorization が返した失敗の値を包まずに返し、自身の照合失敗と、KMS Signer と GitHub Client の失敗は種別ごとの sentinel error で返します。
+Lambda Handler は、失敗の値なら種別と依存先から、sentinel error ならその値から、エラーコードを決めます。
+失敗の値と sentinel error の両方に当たる失敗と、複数の失敗の値を持つ失敗も、複数の種別に当たる失敗として `internal_error` に写します。
+監査記録の拒否の理由には、失敗の値ならその表記を、sentinel error ならエラーの文言を書きます。
+失敗の値を包んだ部品の文言を書かないのは、拒否の理由に入れてよい値を型で限っているのが失敗の値だけで、包んだ文言にはその限定が及ばないためです。
+複数の種別に当たる失敗は、失敗の値の表記に絞らず、エラーの文言を書きます。
+`internal_error` に写すのと同じく、衝突した種別を監査記録から調べられるようにするためです。
+
 ### 5.1 応答とエラー文言に出す情報
 
 外部エラーをそのまま応答へ転記しません。認証情報を含む詳細を公開せず、相関 ID によってログと突き合わせます。Lambda の処理結果は `ok` で示し、Invoke 自体の結果と区別します。
@@ -432,7 +442,7 @@ KMS の署名、ポリシー読み取り許可の確定、Grant の失敗には�
 |---|---|---|
 | 相関 ID | `request_id` | 文字列。成功応答と失敗応答の `request_id` と同じ値 |
 | 結果 | `result` | 成功なら `success`、失敗ならエラーコード |
-| 拒否の理由 | `reason` | 失敗した部品のエラー文言。panic を回復した場合は固定の文言で、panic の値を含めない |
+| 拒否の理由 | `reason` | [§5](#5-failure-handling) が定める文言。panic を回復した場合は固定の文言で、panic の値を含めない |
 | Caller の Owner ID と Repository ID、ワークフロー実行 ID と試行番号 | `caller.owner_id`、`caller.repository_id`、`caller.run_id`、`caller.run_attempt` | 整数 |
 | ワークフロー起動属性 | `caller.actor`、`caller.actor_id`、`caller.event_name`、`caller.ref`、`caller.sha`、`caller.workflow_ref`、`caller.job_workflow_ref`、`caller.environment` | 文字列。GATES 用 OIDC JWT の同名の Claim の値をそのまま写す |
 | 要求対象 | `request.repositories` | 完全名の文字列の配列。要求の表記と並びのまま |

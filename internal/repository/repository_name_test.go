@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -32,19 +33,20 @@ func TestValidateRepositoryName_Invalid(t *testing.T) {
 		wantLength     = "must be 1 to 100 characters"
 	)
 	tests := []struct {
-		name  string
-		input string
-		want  string
+		name    string
+		input   string
+		wantErr error
+		want    string
 	}{
-		{name: "empty name returns the length condition", input: "", want: wantLength},
-		{name: "name of 101 characters returns the length condition", input: strings.Repeat("r", 101), want: wantLength},
-		{name: "name with slash returns the character condition", input: "owner/repo", want: wantCharacters},
-		{name: "name with Kelvin sign returns the character condition", input: "\u212Aepo", want: wantCharacters},
+		{name: "empty name returns the length condition", input: "", wantErr: repository.ErrRepositoryNameLength, want: wantLength},
+		{name: "name of 101 characters returns the length condition", input: strings.Repeat("r", 101), wantErr: repository.ErrRepositoryNameLength, want: wantLength},
+		{name: "name with slash returns the character condition", input: "owner/repo", wantErr: repository.ErrRepositoryNameCharacter, want: wantCharacters},
+		{name: "name with Kelvin sign returns the character condition", input: "\u212Aepo", wantErr: repository.ErrRepositoryNameCharacter, want: wantCharacters},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			err := repository.ValidateRepositoryName(tt.input)
-			if err == nil || err.Error() != tt.want {
+			if !errors.Is(err, tt.wantErr) || err.Error() != tt.want {
 				t.Errorf("ValidateRepositoryName(%q) error = %v, want %q", tt.input, err, tt.want)
 			}
 		})

@@ -1,7 +1,6 @@
 package repositorypolicy
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -23,9 +22,9 @@ func TestParse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			set, err := parse(tt.document)
-			if err != nil {
-				t.Fatalf("parse returned error: %v", err)
+			set, reason, rejected := parse(tt.document)
+			if rejected {
+				t.Fatalf("parse rejected the document: %v", reason)
 			}
 			if verdict, _ := set.Authorize(matchingClaims(nil), contentsRead); verdict != tt.wantVerdict {
 				t.Errorf("verdict = %v, want %v", verdict, tt.wantVerdict)
@@ -78,9 +77,9 @@ func TestParse_Invalid(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := parse(tt.document)
-			if !errors.Is(err, errInvalid) || err.Error() != "repository policy is invalid" {
-				t.Errorf("parse error = %v, want %q", err, "repository policy is invalid")
+			_, reason, rejected := parse(tt.document)
+			if want := "repository policy is invalid"; !rejected || reason.String() != want {
+				t.Errorf("parse = (%q, %v), want (%q, true)", reason, rejected, want)
 			}
 		})
 	}
@@ -97,9 +96,9 @@ func TestParse_TooLarge(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := parse(tt.document)
-			if !errors.Is(err, errTooLarge) || err.Error() != "repository policy is too large" {
-				t.Errorf("parse error = %v, want %q", err, "repository policy is too large")
+			_, reason, rejected := parse(tt.document)
+			if want := "repository policy is too large"; !rejected || reason.String() != want {
+				t.Errorf("parse = (%q, %v), want (%q, true)", reason, rejected, want)
 			}
 		})
 	}

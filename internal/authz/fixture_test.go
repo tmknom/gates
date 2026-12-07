@@ -2,6 +2,7 @@ package authz_test
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
@@ -156,4 +158,10 @@ func assertRepositories(t *testing.T, got []repository.FullName, want []string) 
 	if !slices.Equal(names, want) {
 		t.Errorf("Repositories() = %v, want %v", names, want)
 	}
+}
+
+// hasKind は、err が kind の種別の失敗の値かを返す。
+func hasKind(err error, kind failure.Kind) bool {
+	f, ok := errors.AsType[failure.Failure](err)
+	return ok && f.Kind() == kind
 }

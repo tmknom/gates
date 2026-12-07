@@ -35,19 +35,20 @@ func TestParseOwnerName(t *testing.T) {
 
 func TestParseOwnerName_Invalid(t *testing.T) {
 	tests := []struct {
-		name  string
-		input string
+		name      string
+		input     string
+		condition error
 	}{
-		{name: "empty name returns ErrInvalidOwnerName", input: ""},
-		{name: "underscore returns ErrInvalidOwnerName", input: "ex_ample"},
-		{name: "slash returns ErrInvalidOwnerName", input: "example/org"},
-		{name: "Kelvin sign returns ErrInvalidOwnerName", input: "\u212Aowner"},
+		{name: "empty name returns ErrInvalidOwnerName and ErrEmptyOwnerName", input: "", condition: repository.ErrEmptyOwnerName},
+		{name: "underscore returns ErrInvalidOwnerName and ErrOwnerNameCharacter", input: "ex_ample", condition: repository.ErrOwnerNameCharacter},
+		{name: "slash returns ErrInvalidOwnerName and ErrOwnerNameCharacter", input: "example/org", condition: repository.ErrOwnerNameCharacter},
+		{name: "Kelvin sign returns ErrInvalidOwnerName and ErrOwnerNameCharacter", input: "\u212Aowner", condition: repository.ErrOwnerNameCharacter},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := repository.ParseOwnerName(tt.input)
-			if !errors.Is(err, repository.ErrInvalidOwnerName) {
-				t.Errorf("ParseOwnerName(%q) error = %v, want %v", tt.input, err, repository.ErrInvalidOwnerName)
+			if !errors.Is(err, repository.ErrInvalidOwnerName) || !errors.Is(err, tt.condition) {
+				t.Errorf("ParseOwnerName(%q) error = %v, want %v and %v", tt.input, err, repository.ErrInvalidOwnerName, tt.condition)
 			}
 		})
 	}
