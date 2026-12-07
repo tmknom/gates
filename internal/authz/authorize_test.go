@@ -1,13 +1,13 @@
 package authz_test
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/stringclaims"
@@ -63,8 +63,8 @@ func TestAuthorize_Denied(t *testing.T) {
 			caller := mustNewCaller(t, tt.callerOwnerID)
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
 			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
-			if !errors.Is(err, authz.ErrAuthorizationDenied) {
-				t.Fatalf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
+			if !hasKind(err, failure.KindAuthorizationDenied) {
+				t.Fatalf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 			}
 			if !strings.Contains(err.Error(), tt.wantReason) {
 				t.Errorf("Authorize() error = %q, want it to contain %q", err, tt.wantReason)
@@ -77,8 +77,8 @@ func TestAuthorize_Denied(t *testing.T) {
 func TestAuthorize_ZeroValueOwnerAndCallerAreDenied(t *testing.T) {
 	req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
 	err := authz.Authorize(caller.Caller{}, callerClaims, req, authz.AllowedOwner{}, mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
-	if !errors.Is(err, authz.ErrAuthorizationDenied) {
-		t.Errorf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
+	if !hasKind(err, failure.KindAuthorizationDenied) {
+		t.Errorf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 	}
 }
 
@@ -160,8 +160,8 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
 			err := authz.Authorize(caller, callerClaimsWith(tt.claims), req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced)
-			if !errors.Is(err, authz.ErrAuthorizationDenied) {
-				t.Fatalf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
+			if !hasKind(err, failure.KindAuthorizationDenied) {
+				t.Fatalf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 			}
 			if !strings.Contains(err.Error(), tt.wantReason) {
 				t.Errorf("Authorize() error = %q, want it to contain %q", err, tt.wantReason)
@@ -174,8 +174,8 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 func TestAuthorize_ZeroProtectedRepositoriesAreDenied(t *testing.T) {
 	req := mustTokenRequest(t, []string{"Example-Org/lib"}, contentsRead)
 	err := authz.Authorize(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), protected.Repositories{}, authz.RepositoryPolicyNotEnforced)
-	if !errors.Is(err, authz.ErrAuthorizationDenied) {
-		t.Errorf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
+	if !hasKind(err, failure.KindAuthorizationDenied) {
+		t.Errorf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 	}
 }
 
@@ -242,8 +242,8 @@ func TestAuthorize_RepositoryCountLimitDenied(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, contentsRead)
 			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement)
-			if !errors.Is(err, authz.ErrAuthorizationDenied) {
-				t.Fatalf("Authorize() error = %v, want %v", err, authz.ErrAuthorizationDenied)
+			if !hasKind(err, failure.KindAuthorizationDenied) {
+				t.Fatalf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 			}
 			if !strings.Contains(err.Error(), tt.wantReason) {
 				t.Errorf("Authorize() error = %q, want it to contain %q", err, tt.wantReason)
@@ -320,7 +320,7 @@ func TestAuthorizations_JudgeProtectedRepositoriesWithTheGivenClaims(t *testing.
 		})
 		t.Run(a.name+" denies claims matching only the repository_id of the allowed caller", func(t *testing.T) {
 			err := a.authorize(c, callerClaimsWith(map[string]string{"repository": allowedOwnerName + "/renamed-tools"}))
-			if !errors.Is(err, authz.ErrAuthorizationDenied) || !strings.Contains(err.Error(), "matches protected repositories[") {
+			if !hasKind(err, failure.KindAuthorizationDenied) || !strings.Contains(err.Error(), "matches protected repositories[") {
 				t.Errorf("%s error = %v, want a protected repository denial", a.name, err)
 			}
 		})

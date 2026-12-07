@@ -82,8 +82,8 @@ func (h *Handler) process(ctx context.Context, requestID RequestID, payload []by
 	}()
 	returnable, policyReadRevocation, err := h.runProcessingFlow(ctx, payload, record)
 	if err != nil {
-		code := errorCodeOf(err)
-		result, resp = failedResult(code, err), encodeFailure(requestID.String(), code)
+		c := classify(err)
+		result, resp = failedResult(c, err), encodeFailure(requestID.String(), c.code)
 	} else {
 		result, resp = audit.Succeeded(), encodeSuccess(requestID.String(), returnable)
 	}

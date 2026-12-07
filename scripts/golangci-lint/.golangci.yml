@@ -79,6 +79,15 @@ linters:
         linters:
           - forbidigo
         text: "use of `stringclaims\\.New`"
+      # 拒否の理由に入る文字列の値は、その値を応答から取得する package だけが作る。テストは任意の値で作る
+      - path: ^internal/github/|_test\.go$
+        linters:
+          - forbidigo
+        text: "only internal/github may create a GitHub request ID or a revocation request failure"
+      - path: ^internal/signer/|_test\.go$
+        linters:
+          - forbidigo
+        text: "only internal/signer may create a KMS request ID or a KMS error code"
       # GitHub Client 自身は非公開の expose で値を読むため、除外はテストだけに置く
       - path: ^internal/github/.*_test\.go$
         linters:
@@ -184,6 +193,7 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/allowedcaller$
+            - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/githubid$
             - github.com/tmknom/gates/internal/permission$
             - github.com/tmknom/gates/internal/repository$
@@ -204,6 +214,7 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/allowedcaller$
+            - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/permission$
             - github.com/tmknom/gates/internal/stringclaims$
             - github.com/tmknom/gates/internal/strictyaml$
@@ -345,6 +356,15 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/actions/issue-token/internal/credential
+        # 失敗と拒否の理由は、どの領域も使う共有する基礎のため、標準ライブラリだけに依存する。資格情報の型を参照させず、拒否の理由に入る値を型で限るため
+        failure-standard-library-only:
+          list-mode: strict
+          files:
+            - "**/internal/failure/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/failure$
         # 署名検証済みの Claims Set は、監査記録に書くことと許可 Caller の Claim の条件との照合にだけ使い、認証とワークフロー起動属性の判断に使わない（FR-OPS-003）。
         # 作る OIDC Verifier、運ぶ Lambda Handler、書く監査記録のほかは import できなくする。
         # Authorization は import せず、照合に使う値を文字列の Claim の集合（internal/stringclaims）だけで受け取り、Claims Set の全体を受け取れないようにする
@@ -431,6 +451,13 @@ linters:
         - pattern: ^github\.NewAppJWT$
           pkg: ^github\.com/tmknom/gates/internal/github$
           msg: only internal/signer may create an AppJWT
+        # 拒否の理由に入る文字列の値は、Caller、要求、資格情報の値を入れないよう、その値を応答から取得する package だけが作る（Domain Model の Failure Kinds）。構築関数は公開関数で、呼び出せる package を型で限定できないため
+        - pattern: ^failure\.(NewGitHubRequestID|NewRevocationRequestFailure)$
+          pkg: ^github\.com/tmknom/gates/internal/failure$
+          msg: only internal/github may create a GitHub request ID or a revocation request failure
+        - pattern: ^failure\.(NewKMSRequestID|NewKMSErrorCode)$
+          pkg: ^github\.com/tmknom/gates/internal/failure$
+          msg: only internal/signer may create a KMS request ID or a KMS error code
         # 未検証の GATES 用 OIDC JWT の値を取り出せるのは OIDC Verifier だけ（Lambda Design の資格情報の表）。Expose は公開メソッドで、呼び出せる package を型で限定できないため
         - pattern: ^request\.UnverifiedOIDCJWT\.Expose$
           pkg: ^github\.com/tmknom/gates/internal/request$

@@ -1,11 +1,11 @@
 package authz_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/permission"
 )
 
@@ -35,44 +35,44 @@ func TestGrantPolicyRead_Denied(t *testing.T) {
 		permissions   map[string]string
 		protected     string
 		inst          func(t *testing.T) authz.Installation
-		want          error
+		want          failure.Kind
 		wantReason    string
 	}{
 		{
-			name:          "installation owner id different from allowed owner id returns ErrInstallationUnavailable",
+			name:          "installation owner id different from allowed owner id is denied as installation unavailable",
 			callerOwnerID: allowedOwnerID,
 			repository:    "Example-Org/app",
 			permissions:   contentsRead,
 			inst:          func(t *testing.T) authz.Installation { return mustNewInstallation(t, 2002, false) },
-			want:          authz.ErrInstallationUnavailable,
+			want:          failure.KindInstallationUnavailable,
 			wantReason:    "installation owner id",
 		},
 		{
-			name:          "suspended installation returns ErrInstallationUnavailable",
+			name:          "suspended installation is denied as installation unavailable",
 			callerOwnerID: allowedOwnerID,
 			repository:    "Example-Org/app",
 			permissions:   contentsRead,
 			inst:          func(t *testing.T) authz.Installation { return mustNewInstallation(t, allowedOwnerID, true) },
-			want:          authz.ErrInstallationUnavailable,
+			want:          failure.KindInstallationUnavailable,
 			wantReason:    "suspended",
 		},
 		{
-			name:          "permission outside issuable permissions returns ErrAuthorizationDenied",
+			name:          "permission outside issuable permissions is denied as authorization denied",
 			callerOwnerID: allowedOwnerID,
 			repository:    "Example-Org/app",
 			permissions:   map[string]string{"deployments": "read"},
 			inst:          func(t *testing.T) authz.Installation { return mustNewInstallation(t, allowedOwnerID, false) },
-			want:          authz.ErrAuthorizationDenied,
+			want:          failure.KindAuthorizationDenied,
 			wantReason:    "issuable permissions",
 		},
 		{
-			name:          "protected repository without allowed caller returns ErrAuthorizationDenied",
+			name:          "protected repository without allowed caller is denied as authorization denied",
 			callerOwnerID: allowedOwnerID,
 			repository:    "Example-Org/vault",
 			permissions:   contentsRead,
 			protected:     protectedRepositoriesDocument,
 			inst:          func(t *testing.T) authz.Installation { return mustNewInstallation(t, allowedOwnerID, false) },
-			want:          authz.ErrAuthorizationDenied,
+			want:          failure.KindAuthorizationDenied,
 			wantReason:    "protected repositories",
 		},
 	}
@@ -86,7 +86,7 @@ func TestGrantPolicyRead_Denied(t *testing.T) {
 			}
 			req := mustTokenRequest(t, []string{tt.repository}, tt.permissions)
 			grant, err := authz.GrantPolicyRead(mustNewCaller(t, tt.callerOwnerID), callerClaims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced, tt.inst(t))
-			if !errors.Is(err, tt.want) {
+			if !hasKind(err, tt.want) {
 				t.Fatalf("GrantPolicyRead() error = %v, want %v", err, tt.want)
 			}
 			if !strings.Contains(err.Error(), tt.wantReason) {
@@ -136,11 +136,11 @@ func TestGrantPolicyRead_DeniedByRepositoryPolicyEnforcement(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, contentsRead)
 			grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement, mustNewInstallation(t, allowedOwnerID, tt.suspended))
-			if !errors.Is(err, authz.ErrAuthorizationDenied) {
-				t.Fatalf("GrantPolicyRead() error = %v, want %v", err, authz.ErrAuthorizationDenied)
+			if !hasKind(err, failure.KindAuthorizationDenied) {
+				t.Fatalf("GrantPolicyRead() error = %v, want %v", err, failure.KindAuthorizationDenied)
 			}
-			if errors.Is(err, authz.ErrInstallationUnavailable) {
-				t.Errorf("GrantPolicyRead() error = %v, must not be %v", err, authz.ErrInstallationUnavailable)
+			if hasKind(err, failure.KindInstallationUnavailable) {
+				t.Errorf("GrantPolicyRead() error = %v, must not be %v", err, failure.KindInstallationUnavailable)
 			}
 			if err.Error() != tt.wantReason {
 				t.Errorf("GrantPolicyRead() error = %q, want %q", err, tt.wantReason)

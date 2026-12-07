@@ -1,7 +1,6 @@
 package authz
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/tmknom/gates/internal/caller"
@@ -28,7 +27,7 @@ func GrantPolicyRead(c caller.Caller, claims stringclaims.StringClaims, req requ
 		return PolicyReadGrant{}, err
 	}
 	if enforcement != RepositoryPolicyEnforced {
-		return PolicyReadGrant{}, fmt.Errorf("%w: policy read grant requires repository policy enforcement", ErrAuthorizationDenied)
+		return PolicyReadGrant{}, denied(conditionPolicyReadEnforcement)
 	}
 	if err := inst.verifyUsableBy(allowedOwner); err != nil {
 		return PolicyReadGrant{}, err

@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/tmknom/gates/internal/allowedcaller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/githubid"
 )
 
@@ -24,8 +25,14 @@ type protectedRepository struct {
 	allowedCallers allowedcaller.Set
 }
 
-// errUninitialized は、Parse を経ていないゼロ値の一覧で判定したことを表す。保護対象なしと読まずに拒否する。
-var errUninitialized = errors.New("protected repositories are not initialized")
+// uninitialized は、Parse を経ていないゼロ値の一覧で判定したことを表す。保護対象なしと読まずに拒否する。
+// 発行前の判定は拒否の理由の条件として、発行後の判定は error として返す。
+const uninitialized = "protected repositories are not initialized"
+
+var (
+	conditionUninitialized = failure.NewCondition(uninitialized)
+	errUninitialized       = errors.New(uninitialized)
+)
 
 // IsZero は、Parse で作られていないゼロ値かを返す。
 func (r Repositories) IsZero() bool {

@@ -2,6 +2,7 @@ package repositorypolicy
 
 import (
 	"github.com/tmknom/gates/internal/allowedcaller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/strictyaml"
 )
 
@@ -13,11 +14,11 @@ const formatVersion = "v1alpha1"
 
 var documentKeys = []string{"version", "policy"}
 
-// parse は、文書から INV-017 を満たす許可 Caller の集合を作る。
-// 満たさなかった条件は位置と値を含み得るため捨て、一つの誤りだけを返す。理由は Lambda Design の「応答とエラー文言に出す情報」に記述する。
-func parse(document string) (allowedcaller.Set, error) {
+// parse は、文書から INV-017 を満たす許可 Caller の集合を作り、作れなければ拒否の理由を、rejected を true にして返す。
+// 満たさなかった条件は位置と値を含み得るため捨て、一つの理由だけを返す。理由は Lambda Design の「応答とエラー文言に出す情報」に記述する。
+func parse(document string) (set allowedcaller.Set, reason failure.Reason, rejected bool) {
 	if len(document) > MaxDocumentBytes {
-		return allowedcaller.Set{}, errTooLarge
+		return allowedcaller.Set{}, failure.NewReason(conditionTooLarge), true
 	}
 	var c strictyaml.Conditions
 	// 読めない文書は Decode が条件を加えるため、下の条件の確認で拒否する
@@ -26,9 +27,9 @@ func parse(document string) (allowedcaller.Set, error) {
 	if version, ok := strictyaml.ReadString(fields["version"], "version", &c); ok && version != formatVersion {
 		c.Add("version is not supported")
 	}
-	set := allowedcaller.Read(fields["policy"], "policy", &c)
+	set = allowedcaller.Read(fields["policy"], "policy", &c)
 	if len(c.List()) > 0 {
-		return allowedcaller.Set{}, errInvalid
+		return allowedcaller.Set{}, failure.NewReason(conditionInvalid), true
 	}
-	return set, nil
+	return set, failure.Reason{}, false
 }
