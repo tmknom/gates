@@ -1,6 +1,7 @@
 package tokenissuer
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"strconv"
@@ -36,7 +37,7 @@ const (
 	// tokenMarker は、トークンが出力に漏れていないことを確かめる目印である。
 	tokenMarker = "ghs_token-marker" //nolint:gosec // 資格情報ではなく、漏れを探すための目印である
 
-	// policyReadTokenMarker は、Token Issuer の公開操作のテストで、ポリシー読み取りトークンを利用者に返すトークンと見分ける目印である。
+	// policyReadTokenMarker は、ポリシー読み取りトークンと利用者に返すトークンの両方を発行するテストで、二つを見分ける目印である。
 	policyReadTokenMarker = "ghs_policy-read-token-marker" //nolint:gosec // 資格情報ではなく、漏れを探すための目印である
 )
 
@@ -102,6 +103,16 @@ func grant(t *testing.T, installation authz.Installation, permissions map[string
 	return authz.Grant(inputs.request, authz.NewConfig(allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced), installation)
 }
 
+// resolvedInstallation は、記録した Installation の応答から解決される Installation である。
+func resolvedInstallation(t *testing.T) authz.Installation {
+	t.Helper()
+	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
+	}
+	return installation
+}
+
 // policyReadGrant は、requestedRepositories を対象とするポリシー読み取り許可を作る。
 func policyReadGrant(t *testing.T) authz.PolicyReadGrant {
 	t.Helper()
@@ -111,12 +122,8 @@ func policyReadGrant(t *testing.T) authz.PolicyReadGrant {
 // policyReadGrantOf は、PolicyReadGrant を GrantPolicyRead でしか作れないため、記録した Installation で GrantPolicyRead を通す。
 func policyReadGrantOf(t *testing.T, repositories []string) authz.PolicyReadGrant {
 	t.Helper()
-	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
-	if !ok {
-		t.Fatalf("NewInstallation returned %v", unmet)
-	}
 	inputs := newGrantInputsOf(t, repositories, contentsRead)
-	grant, err := authz.GrantPolicyRead(inputs.request, authz.NewConfig(allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), installation)
+	grant, err := authz.GrantPolicyRead(inputs.request, authz.NewConfig(allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), resolvedInstallation(t))
 	if err != nil {
 		t.Fatalf("GrantPolicyRead returned error: %v", err)
 	}
@@ -207,6 +214,23 @@ func newTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *Tok
 func newEnforcedTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *TokenIssuer {
 	t.Helper()
 	return NewTokenIssuer(signer, stub.client(t), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), func() time.Time { return now })
+}
+
+// startTestAppSession は、stub に向けた、リポジトリポリシーを適用しないデプロイの Token Issuer で App セッションを作る。
+// App セッションの操作は、リポジトリポリシーの適用を読まない。
+func startTestAppSession(t *testing.T, stub *gitHubStub) *appSession {
+	t.Helper()
+	return startAppSessionOf(t.Context(), t, newTestTokenIssuer(t, &signerStub{}, stub))
+}
+
+// startAppSessionOf は、tokenIssuer で App セッションを作る。
+func startAppSessionOf(ctx context.Context, t *testing.T, tokenIssuer *TokenIssuer) *appSession {
+	t.Helper()
+	session, err := tokenIssuer.startAppSession(ctx)
+	if err != nil {
+		t.Fatalf("startAppSession returned error: %v", err)
+	}
+	return session
 }
 
 // authorizationConfig は、Token Issuer に渡す認可の固定設定を作る。

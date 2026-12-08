@@ -26,7 +26,7 @@ import (
 // 各段階の要求の資格情報と、取得の結果と Repository ID の対応を確かめる。
 //
 //trace:checks AC-ISSUANCE-011
-func TestReadRepositoryPolicies_ReadsAllTargets(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_ReadsAllTargets(t *testing.T) {
 	stub := newGitHubStub(t, policyReadIssuance(t))
 
 	got, outcome, err := readPoliciesFrom(t.Context(), t, stub)
@@ -58,7 +58,7 @@ func TestReadRepositoryPolicies_ReadsAllTargets(t *testing.T) {
 }
 
 // リポジトリポリシーがないことは取得の失敗ではなく、残りの対象の取得を続ける。
-func TestReadRepositoryPolicies_ContinuesAfterNotFound(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_ContinuesAfterNotFound(t *testing.T) {
 	handlers := policyReadIssuance(t)
 	handlers[repositoryPolicyPath] = func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("repo") == "repo-b" {
@@ -85,7 +85,7 @@ func TestReadRepositoryPolicies_ContinuesAfterNotFound(t *testing.T) {
 // 発行 API の失敗はトークン文字列を持たないため、失効を試みず、取得もしない。
 //
 //trace:checks AC-QUALITY-001
-func TestReadRepositoryPolicies_IssuanceFailureDoesNotRevoke(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_IssuanceFailureDoesNotRevoke(t *testing.T) {
 	tests := []struct {
 		status int
 		want   failure.Kind
@@ -120,10 +120,10 @@ func TestReadRepositoryPolicies_IssuanceFailureDoesNotRevoke(t *testing.T) {
 }
 
 // 照合を通らないポリシー読み取りトークンでは取得せず、失効を試みる。
-// 照合失敗は利用者に返すトークンの照合失敗と同じ種別だが、その失効の結果（*VerificationFailure）は持たない。
+// 照合失敗は利用者に返すトークンの照合失敗と同じ種別で、発行と照合の操作と同じく *VerificationFailure で返す。
 //
 //trace:checks AC-ISSUANCE-011
-func TestReadRepositoryPolicies_VerificationFailureRevokesWithoutFetching(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_VerificationFailureRevokesWithoutFetching(t *testing.T) {
 	response := recordedPolicyReadIssuance()
 	response["single_file_paths"] = []any{"README.md"}
 	stub := newGitHubStub(t, map[string]http.HandlerFunc{issuancePath: respond(http.StatusCreated, requestID, marshal(t, response))})
@@ -133,8 +133,13 @@ func TestReadRepositoryPolicies_VerificationFailureRevokesWithoutFetching(t *tes
 	if !hasKind(err, failure.KindVerificationFailure) {
 		t.Fatalf("readRepositoryPolicies error = %v, want %v", err, "verification failure")
 	}
-	if _, ok := errors.AsType[*VerificationFailure](err); ok {
-		t.Errorf("readRepositoryPolicies error = %v, want no *VerificationFailure", err)
+	// 利用者に返すトークンを発行していないため、その失効を試みなかったことを持つ
+	verification, ok := errors.AsType[*VerificationFailure](err)
+	if !ok {
+		t.Fatalf("readRepositoryPolicies error = %v, want *VerificationFailure", err)
+	}
+	if verification.RevocationOutcome() != revocation.NotAttempted {
+		t.Errorf("RevocationOutcome() = %v, want %v", verification.RevocationOutcome(), revocation.NotAttempted)
 	}
 	if want := "issue policy read token: verification failure: single_file_paths are not only the repository policy path, " + labeledRequestID; err.Error() != want {
 		t.Errorf("error message = %q, want %q", err.Error(), want)
@@ -152,7 +157,7 @@ func TestReadRepositoryPolicies_VerificationFailureRevokesWithoutFetching(t *tes
 	assertHidesValues(t, err)
 }
 
-func TestReadRepositoryPolicies_UnreadableTokenIsNotRevoked(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_UnreadableTokenIsNotRevoked(t *testing.T) {
 	stub := newGitHubStub(t, map[string]http.HandlerFunc{issuancePath: respond(http.StatusCreated, requestID, "not json "+responseMarker)})
 
 	_, outcome, err := readPoliciesFrom(t.Context(), t, stub)
@@ -169,7 +174,7 @@ func TestReadRepositoryPolicies_UnreadableTokenIsNotRevoked(t *testing.T) {
 // 取得の失敗は、残りの対象を取得せずに失効を試みてから、取得の失敗の種別で返す。
 //
 //trace:checks AC-QUALITY-001 AC-ISSUANCE-011
-func TestReadRepositoryPolicies_FetchFailureStopsAndRevokes(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_FetchFailureStopsAndRevokes(t *testing.T) {
 	tests := []struct {
 		name     string
 		response http.HandlerFunc
@@ -211,7 +216,7 @@ func TestReadRepositoryPolicies_FetchFailureStopsAndRevokes(t *testing.T) {
 }
 
 // 失効の失敗は取得の結果を変えず、失効の結果だけが失敗になる。段階が失敗で終わるときは、失効の失敗の理由を文言に添える。
-func TestReadRepositoryPolicies_RevocationFailure(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_RevocationFailure(t *testing.T) {
 	t.Run("after all targets are read the readings are returned with failed", func(t *testing.T) {
 		handlers := policyReadIssuance(t)
 		handlers[revocationPath] = respond(http.StatusInternalServerError, revocationRequestID, responseMarker)
@@ -249,7 +254,7 @@ func TestReadRepositoryPolicies_RevocationFailure(t *testing.T) {
 }
 
 // 要求の ctx が取得の途中で中断されても、失効は要求の ctx の中断を引き継がずに試みる。
-func TestReadRepositoryPolicies_RevokesAfterRequestCancellation(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_RevokesAfterRequestCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	handlers := policyReadIssuance(t)
@@ -273,7 +278,7 @@ func TestReadRepositoryPolicies_RevokesAfterRequestCancellation(t *testing.T) {
 }
 
 // 失効は、要求の ctx の期限から応答を書くための 1 秒を除いた時刻で打ち切る。
-func TestReadRepositoryPolicies_RevocationEndsOneSecondBeforeRequestDeadline(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_RevocationEndsOneSecondBeforeRequestDeadline(t *testing.T) {
 	stub := newGitHubStub(t, policyReadIssuance(t))
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -292,7 +297,7 @@ func TestReadRepositoryPolicies_RevocationEndsOneSecondBeforeRequestDeadline(t *
 // panic で段階を抜ける場合も、抜ける前に失効を試みる。
 //
 //trace:checks AC-ISSUANCE-011
-func TestReadRepositoryPolicies_RevokesWhenFetchPanics(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_RevokesWhenFetchPanics(t *testing.T) {
 	stub := newGitHubStub(t, policyReadIssuance(t))
 	apiHost, err := url.Parse(stub.server.URL)
 	if err != nil {
@@ -316,12 +321,12 @@ func TestReadRepositoryPolicies_RevokesWhenFetchPanics(t *testing.T) {
 		}
 	}()
 
-	_, _, _ = tokenIssuer.readRepositoryPolicies(t.Context(), github.NewAppJWT(appJWTMarker), policyReadGrant(t))
+	_, _, _ = startAppSessionOf(t.Context(), t, tokenIssuer).readRepositoryPolicies(t.Context(), policyReadGrant(t))
 }
 
 // 取得の合計の予算は最初の取得から 15 秒で、使い切ったら残りの対象を取得せずに一時的な障害にする。
 // 各取得は 4 秒かかるため、4 件目は 3 秒で打ち切られ、5 件目は送らない。
-func TestReadRepositoryPolicies_StopsWhenFetchBudgetIsExhausted(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_StopsWhenFetchBudgetIsExhausted(t *testing.T) {
 	names := []string{"repo-0", "repo-1", "repo-2", "repo-3", "repo-4"}
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
@@ -350,7 +355,7 @@ func TestReadRepositoryPolicies_StopsWhenFetchBudgetIsExhausted(t *testing.T) {
 		}
 		tokenIssuer := NewTokenIssuer(&signerStub{}, github.NewClient(github.WithTransport(transport)), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), func() time.Time { return now })
 
-		_, _, err := tokenIssuer.readRepositoryPolicies(t.Context(), github.NewAppJWT(appJWTMarker), policyReadGrantOf(t, repositories))
+		_, _, err := startAppSessionOf(t.Context(), t, tokenIssuer).readRepositoryPolicies(t.Context(), policyReadGrantOf(t, repositories))
 
 		if !hasKind(err, failure.KindTransientFailure) {
 			t.Fatalf("readRepositoryPolicies error = %v, want %v", err, "transient failure")
@@ -371,7 +376,7 @@ func TestReadRepositoryPolicies_StopsWhenFetchBudgetIsExhausted(t *testing.T) {
 // 段階の戻り値は資格情報を持たず、エラー文言は文書の内容を含まない。
 //
 //trace:checks AC-QUALITY-002 AC-ISSUANCE-011
-func TestReadRepositoryPolicies_DoesNotExposeTokenOrDocument(t *testing.T) {
+func TestAppSession_ReadRepositoryPolicies_DoesNotExposeTokenOrDocument(t *testing.T) {
 	got, _, _ := readPoliciesFrom(t.Context(), t, newGitHubStub(t, policyReadIssuance(t)))
 	if output := fmt.Sprintf("%+v %#v", got, got); strings.Contains(output, tokenMarker) {
 		t.Errorf("readings output %q contains the policy read token", output)
@@ -396,10 +401,10 @@ func TestReadRepositoryPolicies_DoesNotExposeTokenOrDocument(t *testing.T) {
 	}
 }
 
-// readPoliciesFrom は、stub に向けた Token Issuer で、requestedRepositories を対象とする取得の段階を呼ぶ。
+// readPoliciesFrom は、stub に向けた App セッションで、requestedRepositories を対象とするリポジトリポリシーの読み取りを呼ぶ。
 func readPoliciesFrom(ctx context.Context, t *testing.T, stub *gitHubStub) ([]authz.RepositoryPolicyReading, revocation.Outcome, error) {
 	t.Helper()
-	return newEnforcedTestTokenIssuer(t, &signerStub{}, stub).readRepositoryPolicies(ctx, github.NewAppJWT(appJWTMarker), policyReadGrant(t))
+	return startAppSessionOf(ctx, t, newTestTokenIssuer(t, &signerStub{}, stub)).readRepositoryPolicies(ctx, policyReadGrant(t))
 }
 
 // policyReadIssuance は、発行の経路がポリシー読み取りトークンの発行応答を返すハンドラである。

@@ -5,17 +5,10 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
-	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/revocation"
-)
-
-// GitHub API の呼び出しの段階の名前である。段階の名前を前置する理由は Lambda Design の「応答とエラー文言に出す情報」に記述する。
-var (
-	conditionResolveInstallation = failure.NewCondition("resolve installation")
-	conditionIssue               = failure.NewCondition("issue")
 )
 
 // TokenIssuer は、KMS Signer と GitHub Client を使って Installation Access Token を発行する Token Issuer である。
@@ -52,69 +45,50 @@ func NewTokenIssuer(signer kmsSigner, client *github.Client, authorizationConfig
 	return &TokenIssuer{signer: signer, client: client, authorizationConfig: authorizationConfig, now: now}
 }
 
-// IssueInstallationAccessToken は、署名、Installation の解決、許可の確定、発行、発行結果の照合を一つの操作として行い、返却可能な発行結果だけを返す。
+// IssueInstallationAccessToken は、App セッションを作り、Installation の解決、許可の確定、発行、発行結果の照合を一つの操作として行い、返却可能な発行結果だけを返す。
 // リポジトリポリシーを適用するデプロイでは、発行許可の確定の前に、ポリシー読み取りトークンでリポジトリポリシーを読む。
-// GitHub App JWT は 1 回だけ作り、Installation の解決と発行の両方に使い、戻り値にもエラーにも出さない。
 // 失敗はどの段階でも失敗の値で返し、KMS Signer と Authorization の失敗の値は包まない。照合失敗は *VerificationFailure で、利用者に返すトークンの失効の結果を持つ。
 // 2 つ目の戻り値はポリシー読み取りトークンの失効の結果で、error を返すときも返す。ポリシー読み取りトークンの発行 API を呼ばなかった場合はゼロ値である。
 func (i *TokenIssuer) IssueInstallationAccessToken(ctx context.Context, authorization Authorization) (issuance.ReturnableResult, revocation.Outcome, error) {
-	appJWT, err := i.signer.Sign(ctx)
+	session, err := i.startAppSession(ctx)
 	if err != nil {
 		return issuance.ReturnableResult{}, revocation.Outcome{}, err
 	}
-	installation, err := i.client.ResolveInstallation(ctx, appJWT, i.authorizationConfig.AllowedOwner())
+	installation, err := session.resolveInstallation(ctx)
 	if err != nil {
-		return issuance.ReturnableResult{}, revocation.Outcome{}, stageFailure(err).Prefixed(conditionResolveInstallation)
+		return issuance.ReturnableResult{}, revocation.Outcome{}, err
 	}
 	if i.authorizationConfig.RepositoryPolicyEnforcement() == authz.RepositoryPolicyEnforced {
-		return i.issueWithRepositoryPolicies(ctx, appJWT, installation, authorization)
+		return issueWithRepositoryPolicies(ctx, session, installation, authorization)
 	}
-	returnable, err := i.issueWithoutRepositoryPolicies(ctx, appJWT, installation, authorization)
+	returnable, err := issueWithoutRepositoryPolicies(ctx, session, installation, authorization)
 	return returnable, revocation.Outcome{}, err
 }
 
 // issueWithRepositoryPolicies は、ポリシー読み取り許可を確定し、リポジトリポリシーを読み、その読み取り結果で発行許可を確定して発行し、
 // 発行結果を発行許可に照合する（Lambda Design の「Processing Flow」の手順 5 から 8）。
-func (i *TokenIssuer) issueWithRepositoryPolicies(ctx context.Context, appJWT issuance.AppJWT, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, revocation.Outcome, error) {
+func issueWithRepositoryPolicies(ctx context.Context, session *appSession, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, revocation.Outcome, error) {
 	policyReadGrant, err := authorization.GrantPolicyRead(installation)
 	if err != nil {
 		return issuance.ReturnableResult{}, revocation.Outcome{}, err
 	}
-	readings, outcome, err := i.readRepositoryPolicies(ctx, appJWT, policyReadGrant)
+	readings, outcome, err := session.readRepositoryPolicies(ctx, policyReadGrant)
 	if err != nil {
-		if f := stageFailure(err); f.Kind() == failure.KindVerificationFailure {
-			// ポリシー読み取りトークンの照合失敗では利用者に返すトークンを発行しておらず、その失効を試みていない
-			return issuance.ReturnableResult{}, outcome, &VerificationFailure{verification: f, outcome: revocation.NotAttempted}
-		}
 		return issuance.ReturnableResult{}, outcome, err
 	}
 	tokenGrant, err := authorization.GrantWithRepositoryPolicies(installation, readings)
 	if err != nil {
 		return issuance.ReturnableResult{}, outcome, err
 	}
-	returnable, err := i.issueAndVerify(ctx, appJWT, tokenGrant)
+	returnable, err := session.issueAndVerify(ctx, tokenGrant)
 	return returnable, outcome, err
 }
 
 // issueWithoutRepositoryPolicies は、発行許可を確定して発行し、発行結果を発行許可に照合する（Lambda Design の「Processing Flow」の手順 7 と 8）。
-func (i *TokenIssuer) issueWithoutRepositoryPolicies(ctx context.Context, appJWT issuance.AppJWT, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, error) {
+func issueWithoutRepositoryPolicies(ctx context.Context, session *appSession, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, error) {
 	tokenGrant, err := authorization.Grant(installation)
 	if err != nil {
 		return issuance.ReturnableResult{}, err
 	}
-	return i.issueAndVerify(ctx, appJWT, tokenGrant)
-}
-
-// issueAndVerify は、発行許可で利用者に返すトークンを発行させ、発行結果を発行許可に照合し、照合を通らなければ失効を試みる。
-// 発行 API の失敗は発行結果を持たず、トークン文字列がないため失効を試みない。
-func (i *TokenIssuer) issueAndVerify(ctx context.Context, appJWT issuance.AppJWT, tokenGrant authz.TokenGrant) (issuance.ReturnableResult, error) {
-	result, err := i.client.Issue(ctx, appJWT, tokenGrant)
-	if err != nil {
-		return issuance.ReturnableResult{}, stageFailure(err).Prefixed(conditionIssue)
-	}
-	returnable, reason, denied := issuance.Verify(result, tokenGrant, i.authorizationConfig.AllowedOwner(), i.authorizationConfig.ProtectedRepositories(), i.now())
-	if denied {
-		return issuance.ReturnableResult{}, i.revokeAfterVerificationFailure(ctx, result, reason)
-	}
-	return returnable, nil
+	return session.issueAndVerify(ctx, tokenGrant)
 }
