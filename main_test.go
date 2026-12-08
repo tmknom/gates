@@ -16,9 +16,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 
-	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/config"
 	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/signedtoken"
 )
 
 const (
@@ -220,7 +220,7 @@ func newTestRuntimeEntry(t *testing.T, env map[string]string, issuer *issuerStub
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	entry, err := assembleRuntimeEntry(cfg, issuer.url(), kmsConfig, githubClient, func() time.Time { return now }, log, authn.WithRootCAs(issuer.rootCAs()))
+	entry, err := assembleRuntimeEntry(cfg, issuer.url(), kmsConfig, githubClient, func() time.Time { return now }, log, signedtoken.WithRootCAs(issuer.rootCAs()))
 	if err != nil {
 		t.Fatalf("assembleRuntimeEntry returned error: %v", err)
 	}

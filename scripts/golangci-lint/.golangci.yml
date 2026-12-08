@@ -339,9 +339,9 @@ linters:
             - "!$test"
           deny:
             - pkg: net
-              desc: internal/handler must leave communication to internal/authn, internal/signer, and internal/github
+              desc: internal/handler must leave communication to internal/signedtoken, internal/signer, and internal/github
             - pkg: crypto/tls
-              desc: internal/handler must leave communication to internal/authn, internal/signer, and internal/github
+              desc: internal/handler must leave communication to internal/signedtoken, internal/signer, and internal/github
         # AWS SDK は KMS Signer と、AWS SDK の設定を読む Runtime Entry と、そのテストだけが使う。ほかのコンポーネントのテストが AWS SDK に依存しないようにするため。
         # Runtime Entry のテストは、Runtime Entry と同じく実際の部品を組み立て、KMS のクライアントを AWS SDK の設定から作る
         aws-sdk:
@@ -454,6 +454,40 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/failure$
+        # JOSE と OpenID Connect のライブラリは、認証の標準仕様に沿う検証（internal/signedtoken）だけが使う。標準仕様とライブラリの更新による変更が、GitHub の Claim の解釈に入らないようにするため。
+        # テストは、JWT の署名と署名の確認に使ってよい。否定だけの files は全ファイルに効くため、Docker Action のモジュールでも拒否する
+        jose-oidc-libraries:
+          list-mode: lax
+          files:
+            - "!**/internal/signedtoken/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/coreos/go-oidc
+              desc: only internal/signedtoken may use the OpenID Connect library
+            - pkg: github.com/go-jose/go-jose
+              desc: only internal/signedtoken may use the JOSE library
+        # 標準仕様に沿う検証は、署名を検証した後の登録済みの Claim の拒否を、Verify の error ではなく Payload で返す。
+        # error だけを見て受理する呼び出し側を作らないよう、呼び出せるのは GitHub の Claim の解釈（internal/authn）と、組み立てる main だけにする
+        signedtoken-consumers:
+          list-mode: lax
+          files:
+            - "**/internal/**"
+            - "!**/internal/authn/**"
+            - "!**/internal/signedtoken/**"
+            - "!**/actions/issue-token/**"
+          deny:
+            - pkg: github.com/tmknom/gates/internal/signedtoken$
+              desc: only internal/authn and main may use internal/signedtoken, which reports registered claim rejections in the payload instead of the error
+        # 認証の GitHub の Claim の解釈（internal/authn）は、外部のライブラリを使わず、標準仕様に沿う検証に任せる。
+        # テストも対象にし、署名した JWT を標準ライブラリで作って、標準仕様に沿う検証の部品を差し替えずに確かめる
+        authn-no-external-library:
+          list-mode: strict
+          files:
+            - "**/internal/authn/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal
         # 署名検証済みの Claims Set は、監査記録に書くことと許可 Caller の Claim の条件との照合にだけ使い、認証とワークフロー起動属性の判断に使わない（FR-OPS-003）。
         # 作る OIDC Verifier、運ぶ Lambda Handler、書く監査記録のほかは import できなくする。
         # 認可は import せず、照合に使う値を文字列の Claim の集合（internal/stringclaims）だけで受け取り、Claims Set の全体を受け取れないようにする

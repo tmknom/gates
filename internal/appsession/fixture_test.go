@@ -149,9 +149,9 @@ func newGrantInputs(t *testing.T, permissions map[string]string) grantInputs {
 // 発行上限は、認可を判定し直しても通るよう、要求の Permissions と同じ組にする。
 func newGrantInputsOf(t *testing.T, repositories []string, permissions map[string]string) grantInputs {
 	t.Helper()
-	c, err := caller.NewCaller(allowedOwnerID, repositoryIDA, 4004, 1, caller.WorkflowTriggerAttributes{})
-	if err != nil {
-		t.Fatalf("NewCaller returned error: %v", err)
+	c, _, ok := caller.NewCaller(allowedOwnerID, repositoryIDA, 4004, 1, caller.WorkflowTriggerAttributes{})
+	if !ok {
+		t.Fatal("NewCaller returned not ok")
 	}
 	payload := marshal(t, map[string]any{
 		"version":      1,

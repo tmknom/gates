@@ -1,4 +1,4 @@
-package authn
+package signedtoken
 
 import (
 	jsonv1 "encoding/json"

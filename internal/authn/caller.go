@@ -1,8 +1,6 @@
 package authn
 
 import (
-	"errors"
-
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/failure"
 )
@@ -43,24 +41,9 @@ func callerFromClaims(rawClaims []byte) (caller.Caller, error) {
 		return caller.Caller{}, authenticationFailure(failure.NewCondition("sub repository id does not match repository_id"))
 	}
 
-	verified, err := caller.NewCaller(ownerID, repositoryID, runID, runAttempt, c.triggerAttributes())
-	if err != nil {
-		return caller.Caller{}, authenticationFailure(invalidCallerCondition(err))
+	verified, unmet, ok := caller.NewCaller(ownerID, repositoryID, runID, runAttempt, c.triggerAttributes())
+	if !ok {
+		return caller.Caller{}, authenticationFailure(unmet)
 	}
 	return verified, nil
-}
-
-// invalidCallerCondition は、caller.NewCaller が返した Caller の不変条件の違反を、拒否の理由の条件に写す。
-// 条件の文言は、caller.NewCaller の誤りの文言を写している。
-func invalidCallerCondition(err error) failure.Condition {
-	switch {
-	case errors.Is(err, caller.ErrInvalidOwnerID):
-		return failure.NewCondition("invalid caller: owner id must be a positive integer")
-	case errors.Is(err, caller.ErrInvalidRepositoryID):
-		return failure.NewCondition("invalid caller: repository id must be a positive integer")
-	case errors.Is(err, caller.ErrInvalidRunID):
-		return failure.NewCondition("invalid caller: run_id must be a positive integer")
-	}
-	// caller.NewCaller が区別する ID のほかの一つは、試行番号だけである
-	return failure.NewCondition("invalid caller: run_attempt must be a positive integer")
 }

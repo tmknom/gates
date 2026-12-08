@@ -1,10 +1,10 @@
 package caller_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 )
 
 func TestNewCaller(t *testing.T) {
@@ -18,9 +18,9 @@ func TestNewCaller(t *testing.T) {
 		JobWorkflowRef: "example-org/app/.github/workflows/ci.yml@refs/heads/main",
 		Environment:    "production",
 	}
-	got, err := caller.NewCaller(11, 22, 33, 2, attributes)
-	if err != nil {
-		t.Fatalf("NewCaller returned error: %v", err)
+	got, unmet, ok := caller.NewCaller(11, 22, 33, 2, attributes)
+	if !ok {
+		t.Fatalf("NewCaller returned unmet condition: %s", failure.NewReason(unmet))
 	}
 	if got.OwnerID().Int64() != 11 {
 		t.Errorf("OwnerID() = %d, want 11", got.OwnerID().Int64())
@@ -40,8 +40,8 @@ func TestNewCaller(t *testing.T) {
 }
 
 func TestNewCaller_AllowsMissingWorkflowTriggerAttributes(t *testing.T) {
-	if _, err := caller.NewCaller(11, 22, 33, 1, caller.WorkflowTriggerAttributes{}); err != nil {
-		t.Errorf("NewCaller returned error: %v", err)
+	if _, unmet, ok := caller.NewCaller(11, 22, 33, 1, caller.WorkflowTriggerAttributes{}); !ok {
+		t.Errorf("NewCaller returned unmet condition: %s", failure.NewReason(unmet))
 	}
 }
 
@@ -53,21 +53,21 @@ func TestNewCaller_Invalid(t *testing.T) {
 		repositoryID int64
 		runID        int64
 		runAttempt   int64
-		id           error
+		want         string
 	}{
-		{name: "zero owner id returns ErrInvalidCaller and ErrInvalidOwnerID", ownerID: 0, repositoryID: 22, runID: 33, runAttempt: 1, id: caller.ErrInvalidOwnerID},
-		{name: "zero repository id returns ErrInvalidCaller and ErrInvalidRepositoryID", ownerID: 11, repositoryID: 0, runID: 33, runAttempt: 1, id: caller.ErrInvalidRepositoryID},
-		{name: "zero run id returns ErrInvalidCaller and ErrInvalidRunID", ownerID: 11, repositoryID: 22, runID: 0, runAttempt: 1, id: caller.ErrInvalidRunID},
-		{name: "zero run attempt returns ErrInvalidCaller and ErrInvalidRunAttempt", ownerID: 11, repositoryID: 22, runID: 33, runAttempt: 0, id: caller.ErrInvalidRunAttempt},
+		{name: "zero owner id returns the owner id condition", ownerID: 0, repositoryID: 22, runID: 33, runAttempt: 1, want: "invalid caller: owner id must be a positive integer"},
+		{name: "zero repository id returns the repository id condition", ownerID: 11, repositoryID: 0, runID: 33, runAttempt: 1, want: "invalid caller: repository id must be a positive integer"},
+		{name: "zero run id returns the run_id condition", ownerID: 11, repositoryID: 22, runID: 0, runAttempt: 1, want: "invalid caller: run_id must be a positive integer"},
+		{name: "zero run attempt returns the run_attempt condition", ownerID: 11, repositoryID: 22, runID: 33, runAttempt: 0, want: "invalid caller: run_attempt must be a positive integer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := caller.NewCaller(tt.ownerID, tt.repositoryID, tt.runID, tt.runAttempt, caller.WorkflowTriggerAttributes{})
-			if !errors.Is(err, caller.ErrInvalidCaller) {
-				t.Errorf("NewCaller() error = %v, want %v", err, caller.ErrInvalidCaller)
+			got, unmet, ok := caller.NewCaller(tt.ownerID, tt.repositoryID, tt.runID, tt.runAttempt, caller.WorkflowTriggerAttributes{})
+			if ok {
+				t.Fatalf("NewCaller returned ok for %+v", got)
 			}
-			if !errors.Is(err, tt.id) {
-				t.Errorf("NewCaller() error = %v, want %v", err, tt.id)
+			if reason := failure.NewReason(unmet).String(); reason != tt.want {
+				t.Errorf("NewCaller unmet = %q, want %q", reason, tt.want)
 			}
 		})
 	}

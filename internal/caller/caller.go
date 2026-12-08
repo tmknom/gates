@@ -3,21 +3,8 @@
 package caller
 
 import (
-	"errors"
-	"fmt"
-
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/githubid"
-)
-
-// ErrInvalidCaller は、Caller の不変条件を満たさない値から Caller を作ろうとしたことを表す。
-var ErrInvalidCaller = errors.New("invalid caller")
-
-// 不変条件を満たさなかった ID を区別する。文言は、ErrInvalidCaller の後に続け、githubid の誤りの文言を後ろに足して読む形にする。
-var (
-	ErrInvalidOwnerID      = errors.New("owner id")
-	ErrInvalidRepositoryID = errors.New("repository id")
-	ErrInvalidRunID        = errors.New("run_id")
-	ErrInvalidRunAttempt   = errors.New("run_attempt")
 )
 
 // WorkflowTriggerAttributes は、ワークフロー実行の起動と、GATES 用 OIDC JWT を取得したジョブを示す Claim の組である。
@@ -43,24 +30,32 @@ type Caller struct {
 	triggerAttributes WorkflowTriggerAttributes
 }
 
-// NewCaller は、INV-009 が定める Caller の条件のうち、値だけで判定できるものを検証する。
+// Caller の不変条件を満たさなかった ID ごとの、拒否の理由の条件である。
+var (
+	conditionInvalidOwnerID      = failure.NewCondition("invalid caller: owner id must be a positive integer")
+	conditionInvalidRepositoryID = failure.NewCondition("invalid caller: repository id must be a positive integer")
+	conditionInvalidRunID        = failure.NewCondition("invalid caller: run_id must be a positive integer")
+	conditionInvalidRunAttempt   = failure.NewCondition("invalid caller: run_attempt must be a positive integer")
+)
+
+// NewCaller は、INV-009 が定める Caller の条件のうち、値だけで判定できるものを検証し、満たさなければ満たさなかった条件を返す。
 // 欠落した Claim を 0 として受け取っても Caller にしないため。ワークフロー起動属性はベストエフォートのため検証しない。
-func NewCaller(ownerID, repositoryID, runID, runAttempt int64, triggerAttributes WorkflowTriggerAttributes) (Caller, error) {
+func NewCaller(ownerID, repositoryID, runID, runAttempt int64, triggerAttributes WorkflowTriggerAttributes) (c Caller, unmet failure.Condition, ok bool) {
 	validOwnerID, err := githubid.NewOwnerID(ownerID)
 	if err != nil {
-		return Caller{}, fmt.Errorf("%w: %w %w", ErrInvalidCaller, ErrInvalidOwnerID, err)
+		return Caller{}, conditionInvalidOwnerID, false
 	}
 	validRepositoryID, err := githubid.NewRepositoryID(repositoryID)
 	if err != nil {
-		return Caller{}, fmt.Errorf("%w: %w %w", ErrInvalidCaller, ErrInvalidRepositoryID, err)
+		return Caller{}, conditionInvalidRepositoryID, false
 	}
 	validRunID, err := githubid.NewRunID(runID)
 	if err != nil {
-		return Caller{}, fmt.Errorf("%w: %w %w", ErrInvalidCaller, ErrInvalidRunID, err)
+		return Caller{}, conditionInvalidRunID, false
 	}
 	validRunAttempt, err := githubid.NewRunAttempt(runAttempt)
 	if err != nil {
-		return Caller{}, fmt.Errorf("%w: %w %w", ErrInvalidCaller, ErrInvalidRunAttempt, err)
+		return Caller{}, conditionInvalidRunAttempt, false
 	}
 	return Caller{
 		ownerID:           validOwnerID,
@@ -68,7 +63,7 @@ func NewCaller(ownerID, repositoryID, runID, runAttempt int64, triggerAttributes
 		runID:             validRunID,
 		runAttempt:        validRunAttempt,
 		triggerAttributes: triggerAttributes,
-	}, nil
+	}, failure.Condition{}, true
 }
 
 // OwnerID は、不変 Owner ID を返す。
