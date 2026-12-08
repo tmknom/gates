@@ -71,6 +71,18 @@ func mustNewCaller(t *testing.T, ownerID int64) caller.Caller {
 	return c
 }
 
+// authenticatedTokenRequest は、Caller、文字列の Claim の集合、発行要求から認証済みの発行要求を作る。
+// 認証済みの Caller は OIDC Verifier だけが作るが、テストは Claim の集合だけを変えて許可 Caller との一致を変えるため、組を直接作る。
+func authenticatedTokenRequest(c caller.Caller, claims stringclaims.StringClaims, req request.TokenRequest) authz.AuthenticatedTokenRequest {
+	return authz.NewAuthenticatedTokenRequest(caller.NewAuthenticated(c, claims), req)
+}
+
+// testConfig は、許可オーナー、テストの発行上限、保護対象のない一覧と、enforcement からなる認可の固定設定を作る。
+func testConfig(t *testing.T, enforcement authz.RepositoryPolicyEnforcement) authz.Config {
+	t.Helper()
+	return authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), enforcement)
+}
+
 // callerClaimsWith は、callerClaims の Claim を overrides で上書きした文字列の Claim の集合を作る。許可 Caller との一致を変えるため。
 func callerClaimsWith(overrides map[string]string) stringclaims.StringClaims {
 	claims := map[string]string{"repository_id": strconv.Itoa(callerRepositoryID), "repository": callerRepository, "ref": "refs/heads/main"}
@@ -156,9 +168,9 @@ func mustTokenRequest(t *testing.T, repositories []string, permissions map[strin
 
 func mustNewInstallation(t *testing.T, installationOwnerID int64, suspended bool) authz.Installation {
 	t.Helper()
-	inst, err := authz.NewInstallation(installationID, installationOwnerID, suspended)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	inst, unmet, ok := authz.NewInstallation(installationID, installationOwnerID, suspended)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	return inst
 }

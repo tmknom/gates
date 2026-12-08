@@ -17,10 +17,14 @@ type verifierStub struct {
 	calls     int
 }
 
-func (v *verifierStub) Authenticate(context.Context, request.UnverifiedOIDCJWT) (caller.Caller, claimsset.SignatureVerified, error) {
+// Authenticate は、OIDC Verifier と同じく、認証に失敗したときはゼロ値の認証済みの Caller を返し、成功したときは caller と claimsSet の文字列の Claim の集合を組にする。
+func (v *verifierStub) Authenticate(context.Context, request.UnverifiedOIDCJWT) (caller.Authenticated, claimsset.SignatureVerified, error) {
 	v.calls++
 	if v.panics {
 		panicWithSecret()
 	}
-	return v.caller, v.claimsSet, v.err
+	if v.err != nil {
+		return caller.Authenticated{}, v.claimsSet, v.err
+	}
+	return caller.NewAuthenticated(v.caller, v.claimsSet.StringClaims()), v.claimsSet, nil
 }

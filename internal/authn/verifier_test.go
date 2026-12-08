@@ -94,8 +94,8 @@ func TestVerifierAuthenticate(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Authenticate returned error: %v", err)
 			}
-			if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got != want {
-				t.Errorf("Authenticate = %+v, want %+v", got, want)
+			if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got.Caller() != want {
+				t.Errorf("Authenticate = %+v, want %+v", got.Caller(), want)
 			}
 		})
 	}
@@ -117,8 +117,8 @@ func TestVerifierAuthenticate_EscapedClaimName(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Authenticate returned error: %v", err)
 			}
-			if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got != want {
-				t.Errorf("Authenticate = %+v, want %+v", got, want)
+			if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got.Caller() != want {
+				t.Errorf("Authenticate = %+v, want %+v", got.Caller(), want)
 			}
 		})
 	}
@@ -323,8 +323,8 @@ func TestVerifierAuthenticate_ObservedClaims(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Authenticate returned error: %v", err)
 			}
-			if got != want {
-				t.Errorf("Authenticate = %+v, want %+v", got, want)
+			if got.Caller() != want {
+				t.Errorf("Authenticate = %+v, want %+v", got.Caller(), want)
 			}
 		})
 	}
@@ -350,8 +350,8 @@ func TestVerifierAuthenticate_NonAliasClaimName(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Authenticate returned error: %v", err)
 			}
-			if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got != want {
-				t.Errorf("Authenticate = %+v, want %+v", got, want)
+			if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got.Caller() != want {
+				t.Errorf("Authenticate = %+v, want %+v", got.Caller(), want)
 			}
 		})
 	}
@@ -390,6 +390,24 @@ func TestVerifierAuthenticate_ClaimsSet(t *testing.T) {
 	}
 	if decoded := decodedClaimsSet(t, got); !reflect.DeepEqual(decoded, want) {
 		t.Errorf("claims set = %v, want %v", decoded, want)
+	}
+}
+
+// TestVerifierAuthenticate_AuthenticatedCallerPairsTheClaimsOfTheSameJWT は、認証済みの Caller が、Caller と、その Caller を確定した JWT の文字列の Claim の集合を組にすることを確かめる。
+// Caller に読まない Claim（head_ref）で確かめ、照合に Caller の外の Claim を使えることも確かめる。
+func TestVerifierAuthenticate_AuthenticatedCallerPairsTheClaimsOfTheSameJWT(t *testing.T) {
+	token := signClaims(t, claimsWith(map[string]any{"head_ref": "feature"}))
+
+	got, _, err := newTestVerifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+	if err != nil {
+		t.Fatalf("Authenticate returned error: %v", err)
+	}
+
+	if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got.Caller() != want {
+		t.Errorf("Caller() = %+v, want %+v", got.Caller(), want)
+	}
+	if value, ok := got.StringClaims().StringClaim("head_ref"); value != "feature" || !ok {
+		t.Errorf("StringClaims().StringClaim(head_ref) = (%q, %v), want (%q, true)", value, ok, "feature")
 	}
 }
 
@@ -532,8 +550,8 @@ func assertAuthenticationFailure(t *testing.T, token string, values ...string) {
 	if !hasKind(err, failure.KindAuthenticationFailure) {
 		t.Fatalf("Authenticate error = %v, want authentication failure", err)
 	}
-	if got != (caller.Caller{}) {
-		t.Errorf("Authenticate = %+v, want zero Caller", got)
+	if got.Caller() != (caller.Caller{}) {
+		t.Errorf("Authenticate = %+v, want zero Caller", got.Caller())
 	}
 
 	// oidc: は検証ライブラリの文言の接頭辞で、値を含まない文言が混ざったときにも検出するために入れる

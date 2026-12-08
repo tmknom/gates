@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -22,12 +21,10 @@ const (
 
 // Installation の応答から Installation を作れない条件である。上限の値は installationSizeLimit を写している。
 var (
-	conditionInstallationTooLarge       = failure.NewCondition("response exceeds 65536 bytes")
-	conditionNotInstallation            = failure.NewCondition("response is not an installation")
-	conditionSuspendedAtMissing         = failure.NewCondition("suspended_at is missing")
-	conditionSuspendedAtInvalid         = failure.NewCondition("suspended_at is neither null nor a time")
-	conditionInvalidInstallationID      = failure.NewCondition("invalid installation: installation id must be a positive integer")
-	conditionInvalidInstallationOwnerID = failure.NewCondition("invalid installation: installation owner id must be a positive integer")
+	conditionInstallationTooLarge = failure.NewCondition("response exceeds 65536 bytes")
+	conditionNotInstallation      = failure.NewCondition("response is not an installation")
+	conditionSuspendedAtMissing   = failure.NewCondition("suspended_at is missing")
+	conditionSuspendedAtInvalid   = failure.NewCondition("suspended_at is neither null nor a time")
 )
 
 // ResolveInstallation は、許可オーナーの種別に応じたエンドポイントから、許可オーナーの Installation を取得する。
@@ -109,11 +106,7 @@ func decodeInstallation(body []byte) (installation authz.Installation, unmet fai
 	if !ok {
 		return authz.Installation{}, conditionSuspendedAtInvalid, false
 	}
-	installation, err := authz.NewInstallation(response.ID, response.Account.ID, suspended)
-	if err != nil {
-		return authz.Installation{}, invalidInstallationCondition(err), false
-	}
-	return installation, failure.Condition{}, true
+	return authz.NewInstallation(response.ID, response.Account.ID, suspended)
 }
 
 // readSuspended は、Lambda Design の「GitHub Client」の停止状態の読み取りに従い、
@@ -127,14 +120,4 @@ func readSuspended(value jsontext.Value) (suspended, ok bool) {
 		return false, false
 	}
 	return true, true
-}
-
-// invalidInstallationCondition は、authz.NewInstallation が返した Installation の不変条件の違反を、条件に写す。
-// 条件の文言は、authz.NewInstallation の誤りの文言を写している。
-func invalidInstallationCondition(err error) failure.Condition {
-	if errors.Is(err, authz.ErrInvalidInstallationID) {
-		return conditionInvalidInstallationID
-	}
-	// authz.NewInstallation が区別する ID のほかの一つは、インストール先 Owner ID だけである
-	return conditionInvalidInstallationOwnerID
 }

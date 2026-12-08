@@ -92,7 +92,7 @@ func (a notEnforcedAuthorization) GrantWithRepositoryPolicies(authz.Installation
 }
 
 func (a notEnforcedAuthorization) Grant(installation authz.Installation) (authz.TokenGrant, error) {
-	return authz.Grant(verifiedCaller(a.t), callerClaimsSet(a.t).StringClaims(), tokenRequest(a.t), allowedOwner(a.t), mustNewIssuablePermissions(a.t, "contents:read"), noProtectedRepositories(a.t), authz.RepositoryPolicyNotEnforced, installation)
+	return authz.Grant(authz.NewAuthenticatedTokenRequest(caller.NewAuthenticated(verifiedCaller(a.t), callerClaimsSet(a.t).StringClaims()), tokenRequest(a.t)), authz.NewConfig(allowedOwner(a.t), mustNewIssuablePermissions(a.t, "contents:read"), noProtectedRepositories(a.t), authz.RepositoryPolicyNotEnforced), installation)
 }
 
 // signerStub は KMS Signer のテストダブルである。
@@ -128,7 +128,7 @@ func newTokenIssuerRecordingIssuance(t *testing.T, protectedRepositories protect
 	})
 	mux.HandleFunc("DELETE /installation/token", respond(t, revocationStatus, nil))
 	client := newGitHubClient(t, mux)
-	return tokenissuer.NewTokenIssuer(signerStub{}, client, allowedOwner(t), protectedRepositories, authz.RepositoryPolicyNotEnforced, func() time.Time { return now }), &issuanceBody
+	return tokenissuer.NewTokenIssuer(signerStub{}, client, authz.NewConfig(allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, authz.RepositoryPolicyNotEnforced), func() time.Time { return now }), &issuanceBody
 }
 
 // callerClaimsSet は、verifiedCaller を確定した JWT の署名検証済みの Claims Set である。値が数値の exp を持つ。
@@ -267,9 +267,9 @@ func assertKeys(t *testing.T, name string, object map[string]any, want ...string
 
 func installation(t *testing.T, installationOwnerID int64, suspended bool) *authz.Installation {
 	t.Helper()
-	inst, err := authz.NewInstallation(installationID, installationOwnerID, suspended)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	inst, unmet, ok := authz.NewInstallation(installationID, installationOwnerID, suspended)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	return &inst
 }

@@ -15,8 +15,6 @@ import (
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/nonzero"
-	"github.com/tmknom/gates/internal/permission"
-	"github.com/tmknom/gates/internal/protected"
 )
 
 //trace:checks AC-ISSUANCE-001 AC-OPS-004 AC-OPS-009
@@ -316,7 +314,7 @@ func TestHandle_PassesRequestContextToTokenIssuer(t *testing.T) {
 		t.Fatalf("NewRequestID returned error: %v", err)
 	}
 
-	NewHandler(&verifierStub{caller: verifiedCaller(t)}, tokenIssuer, allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, slog.New(slog.DiscardHandler)).Handle(ctx, requestID, validPayload(t))
+	NewHandler(&verifierStub{caller: verifiedCaller(t)}, tokenIssuer, authz.NewConfig(allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced), slog.New(slog.DiscardHandler)).Handle(ctx, requestID, validPayload(t))
 
 	if tokenIssuer.ctx != ctx {
 		t.Errorf("Token Issuer received ctx %v, want the request ctx %v", tokenIssuer.ctx, ctx)
@@ -377,46 +375,15 @@ func TestPanicWithSecret_ValueContainsMarker(t *testing.T) {
 	panicWithSecret()
 }
 
-func TestNewHandler_ZeroAllowedOwnerPanics(t *testing.T) {
+//trace:checks AC-AUTHZ-013 AC-AUTHZ-017
+func TestNewHandler_ZeroAuthorizationConfigPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {
-			t.Error("NewHandler did not panic for the zero AllowedOwner")
+			t.Error("NewHandler did not panic for the zero authorization config")
 		}
 	}()
 
-	_ = NewHandler(&verifierStub{}, &tokenIssuerStub{}, authz.AllowedOwner{}, mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, slog.New(slog.DiscardHandler))
-}
-
-func TestNewHandler_ZeroIssuablePermissionsPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("NewHandler did not panic for the zero IssuablePermissions")
-		}
-	}()
-
-	_ = NewHandler(&verifierStub{}, &tokenIssuerStub{}, allowedOwner(t), permission.IssuablePermissions{}, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, slog.New(slog.DiscardHandler))
-}
-
-//trace:checks AC-AUTHZ-013
-func TestNewHandler_ZeroProtectedRepositoriesPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("NewHandler did not panic for the zero protected repositories")
-		}
-	}()
-
-	_ = NewHandler(&verifierStub{}, &tokenIssuerStub{}, allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), protected.Repositories{}, authz.RepositoryPolicyNotEnforced, slog.New(slog.DiscardHandler))
-}
-
-//trace:checks AC-AUTHZ-017
-func TestNewHandler_ZeroRepositoryPolicyEnforcementPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("NewHandler did not panic for the zero repository policy enforcement")
-		}
-	}()
-
-	_ = NewHandler(&verifierStub{}, &tokenIssuerStub{}, allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), authz.RepositoryPolicyEnforcement{}, slog.New(slog.DiscardHandler))
+	_ = NewHandler(&verifierStub{}, &tokenIssuerStub{}, authz.Config{}, slog.New(slog.DiscardHandler))
 }
 
 // secretMarker は、nonzero.Require の panic の値に型名として入る目印である。

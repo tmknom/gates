@@ -216,8 +216,9 @@ func newTestRuntimeEntry(t *testing.T, env map[string]string, issuer *issuerStub
 	if err != nil {
 		t.Fatalf("NewSigner returned error: %v", err)
 	}
-	tokenIssuer := tokenissuer.NewTokenIssuer(kmsSigner, githubClient, cfg.AllowedOwner(), cfg.ProtectedRepositories(), cfg.RepositoryPolicyEnforcement(), clock)
-	return runtimeEntry{handler: handler.NewHandler(verifier, tokenIssuer, cfg.AllowedOwner(), cfg.IssuablePermissions(), cfg.ProtectedRepositories(), cfg.RepositoryPolicyEnforcement(), log)}
+	authorizationConfig := cfg.AuthorizationConfig()
+	tokenIssuer := tokenissuer.NewTokenIssuer(kmsSigner, githubClient, authorizationConfig, clock)
+	return runtimeEntry{handler: handler.NewHandler(verifier, tokenIssuer, authorizationConfig, log)}
 }
 
 // newKMSConfig は、respond で応答する KMS の代わりの TLS のテスト用サーバーに接続する AWS SDK の設定を作る。

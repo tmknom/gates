@@ -61,7 +61,7 @@ linters:
       - path: _test\.go
         linters:
           - forbidigo
-        text: "use of `((caller\\.)?NewCaller|(github\\.)?NewAppJWT|(claimsset\\.)?NewSignatureVerified|(stringclaims\\.)?New)`"
+        text: "use of `((caller\\.)?NewCaller|(caller\\.)?NewAuthenticated|(authz\\.)?NewAuthenticatedTokenRequest|(github\\.)?NewAppJWT|(claimsset\\.)?NewSignatureVerified|(stringclaims\\.)?New)`"
       # メソッドの違反は、変数の名前で表記が変わるため、メッセージで照合する
       - path: ^internal/request/.*_test\.go$
         linters:
@@ -70,7 +70,11 @@ linters:
       - path: ^internal/authn/
         linters:
           - forbidigo
-        text: "use of `(caller\\.NewCaller|claimsset\\.NewSignatureVerified)`|only internal/authn may expose the unverified GATES OIDC JWT"
+        text: "use of `(caller\\.NewCaller|caller\\.NewAuthenticated|claimsset\\.NewSignatureVerified)`|only internal/authn may expose the unverified GATES OIDC JWT"
+      - path: ^internal/handler/
+        linters:
+          - forbidigo
+        text: "use of `authz\\.NewAuthenticatedTokenRequest`"
       - path: ^internal/signer/
         linters:
           - forbidigo
@@ -474,6 +478,14 @@ linters:
         - pattern: ^caller\.NewCaller$
           pkg: ^github\.com/tmknom/gates/internal/caller$
           msg: only internal/authn may create a Caller
+        # 認証済みの Caller は、OIDC Verifier が同じ Payload から作った Caller と文字列の Claim の集合だけを組にする。NewAuthenticated は公開関数で、呼び出せる package を型で限定できないため
+        - pattern: ^caller\.NewAuthenticated$
+          pkg: ^github\.com/tmknom/gates/internal/caller$
+          msg: only internal/authn may create an authenticated Caller
+        # 認証済みの発行要求は、一回の発行処理で Lambda Handler が認証の直後に一つだけ作る。NewAuthenticatedTokenRequest は公開関数で、呼び出せる package を型で限定できないため
+        - pattern: ^authz\.NewAuthenticatedTokenRequest$
+          pkg: ^github\.com/tmknom/gates/internal/authz$
+          msg: only internal/handler may create an authenticated token request
         # 署名検証済みの Claims Set は、OIDC Verifier が署名を検証した Payload だけから作る。NewSignatureVerified は公開関数で、呼び出せる package を型で限定できないため
         - pattern: ^claimsset\.NewSignatureVerified$
           pkg: ^github\.com/tmknom/gates/internal/claimsset$

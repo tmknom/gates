@@ -3,13 +3,9 @@ package authz
 import (
 	"slices"
 
-	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
-	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
-	"github.com/tmknom/gates/internal/request"
-	"github.com/tmknom/gates/internal/stringclaims"
 )
 
 // PolicyReadGrant は、ポリシー読み取りトークンの発行 API の呼び出しの内容を定めるポリシー読み取り許可である。
@@ -22,17 +18,17 @@ type PolicyReadGrant struct {
 
 // GrantPolicyRead は、リポジトリポリシーを適用するデプロイで、発行上限と保護対象の条件を含む認可条件と Installation の有効性（RULE-010、RULE-011）を満たすときだけ PolicyReadGrant を確定する（INV-020）。
 // 要求の Permissions は認可の判定にだけ使い、ポリシー読み取り許可には写さない。
-func GrantPolicyRead(c caller.Caller, claims stringclaims.StringClaims, req request.TokenRequest, allowedOwner AllowedOwner, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, enforcement RepositoryPolicyEnforcement, inst Installation) (PolicyReadGrant, error) {
-	if err := Authorize(c, claims, req, allowedOwner, issuablePermissions, protectedRepositories, enforcement); err != nil {
+func GrantPolicyRead(req AuthenticatedTokenRequest, cfg Config, inst Installation) (PolicyReadGrant, error) {
+	if err := Authorize(req, cfg); err != nil {
 		return PolicyReadGrant{}, err
 	}
-	if enforcement != RepositoryPolicyEnforced {
+	if cfg.RepositoryPolicyEnforcement() != RepositoryPolicyEnforced {
 		return PolicyReadGrant{}, misused(conditionPolicyReadEnforcement)
 	}
-	if err := inst.verifyUsableBy(allowedOwner); err != nil {
+	if err := inst.verifyUsableBy(cfg.AllowedOwner()); err != nil {
 		return PolicyReadGrant{}, err
 	}
-	return PolicyReadGrant{installationID: inst.id, repositories: req.Repositories()}, nil
+	return PolicyReadGrant{installationID: inst.id, repositories: req.tokenRequest.Repositories()}, nil
 }
 
 // IsZero は、GrantPolicyRead を経ていないゼロ値かを返す。

@@ -8,7 +8,6 @@ import (
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
-	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
 )
@@ -20,14 +19,12 @@ var (
 )
 
 // TokenIssuer は、KMS Signer と GitHub Client を使って Installation Access Token を発行する Token Issuer である。
-// 入口を struct のメソッドにするのは、KMS Signer、GitHub Client、許可オーナー、保護対象の一覧、リポジトリポリシーの適用を要求をまたいで保持するためである。
+// 入口を struct のメソッドにするのは、KMS Signer、GitHub Client、認可の固定設定を要求をまたいで保持するためである。
 type TokenIssuer struct {
-	signer                kmsSigner
-	client                *github.Client
-	allowedOwner          authz.AllowedOwner
-	protectedRepositories protected.Repositories
-	enforcement           authz.RepositoryPolicyEnforcement
-	now                   func() time.Time
+	signer              kmsSigner
+	client              *github.Client
+	authorizationConfig authz.Config
+	now                 func() time.Time
 }
 
 // kmsSigner は、KMS Signer のうち Token Issuer が使う操作である。
@@ -49,14 +46,10 @@ type Authorization interface {
 }
 
 // NewTokenIssuer は Token Issuer を作る。
-func NewTokenIssuer(signer kmsSigner, client *github.Client, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, enforcement authz.RepositoryPolicyEnforcement, now func() time.Time) *TokenIssuer {
-	// ゼロ値は Installation の取得先を決められず、照合でも Owner ID 0 の実効対象と一致し得るため作らない
-	nonzero.Require(allowedOwner)
-	// ゼロ値の一覧は照合で拒否されるが、どの発行結果も返せない Token Issuer を作らない
-	nonzero.Require(protectedRepositories)
-	// ゼロ値はどちらの手順にも当てられないため作らない（INV-018）
-	nonzero.Require(enforcement)
-	return &TokenIssuer{signer: signer, client: client, allowedOwner: allowedOwner, protectedRepositories: protectedRepositories, enforcement: enforcement, now: now}
+func NewTokenIssuer(signer kmsSigner, client *github.Client, authorizationConfig authz.Config, now func() time.Time) *TokenIssuer {
+	// ゼロ値の認可の固定設定は、Installation の取得先と照合先にならない
+	nonzero.Require(authorizationConfig)
+	return &TokenIssuer{signer: signer, client: client, authorizationConfig: authorizationConfig, now: now}
 }
 
 // IssueInstallationAccessToken は、署名、Installation の解決、許可の確定、発行、発行結果の照合を一つの操作として行い、返却可能な発行結果だけを返す。
@@ -69,11 +62,11 @@ func (i *TokenIssuer) IssueInstallationAccessToken(ctx context.Context, authoriz
 	if err != nil {
 		return ReturnableIssuanceResult{}, revocation.Outcome{}, err
 	}
-	installation, err := i.client.ResolveInstallation(ctx, appJWT, i.allowedOwner)
+	installation, err := i.client.ResolveInstallation(ctx, appJWT, i.authorizationConfig.AllowedOwner())
 	if err != nil {
 		return ReturnableIssuanceResult{}, revocation.Outcome{}, stageFailure(err).Prefixed(conditionResolveInstallation)
 	}
-	if i.enforcement == authz.RepositoryPolicyEnforced {
+	if i.authorizationConfig.RepositoryPolicyEnforcement() == authz.RepositoryPolicyEnforced {
 		return i.issueWithRepositoryPolicies(ctx, appJWT, installation, authorization)
 	}
 	returnable, err := i.issueWithoutRepositoryPolicies(ctx, appJWT, installation, authorization)
@@ -109,7 +102,7 @@ func (i *TokenIssuer) issueWithRepositoryPolicies(ctx context.Context, appJWT gi
 	if err != nil {
 		return ReturnableIssuanceResult{}, outcome, err
 	}
-	returnable, reason, denied := verifyWithPolicyReadTargets(result, tokenGrant, i.allowedOwner, i.protectedRepositories, targets, i.now())
+	returnable, reason, denied := verifyWithPolicyReadTargets(result, tokenGrant, i.authorizationConfig.AllowedOwner(), i.authorizationConfig.ProtectedRepositories(), targets, i.now())
 	if denied {
 		return ReturnableIssuanceResult{}, outcome, i.revokeAfterVerificationFailure(ctx, result, reason)
 	}
@@ -126,7 +119,7 @@ func (i *TokenIssuer) issueWithoutRepositoryPolicies(ctx context.Context, appJWT
 	if err != nil {
 		return ReturnableIssuanceResult{}, err
 	}
-	returnable, reason, denied := verify(result, tokenGrant, i.allowedOwner, i.protectedRepositories, i.now())
+	returnable, reason, denied := verify(result, tokenGrant, i.authorizationConfig.AllowedOwner(), i.authorizationConfig.ProtectedRepositories(), i.now())
 	if denied {
 		return ReturnableIssuanceResult{}, i.revokeAfterVerificationFailure(ctx, result, reason)
 	}

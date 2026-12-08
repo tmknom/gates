@@ -13,7 +13,7 @@ func TestGrantPolicyRead(t *testing.T) {
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
 	req := mustTokenRequest(t, []string{"Example-Org/App", "example-org/lib"}, map[string]string{"contents": "write", "issues": "write"})
 
-	grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, req, owner, mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false))
+	grant, err := authz.GrantPolicyRead(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(owner, mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false))
 	if err != nil {
 		t.Fatalf("GrantPolicyRead() returned error: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestGrantPolicyRead_Denied(t *testing.T) {
 				protectedRepositories = testProtectedRepositories(t)
 			}
 			req := mustTokenRequest(t, []string{tt.repository}, tt.permissions)
-			grant, err := authz.GrantPolicyRead(mustNewCaller(t, tt.callerOwnerID), callerClaims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced, tt.inst(t))
+			grant, err := authz.GrantPolicyRead(authenticatedTokenRequest(mustNewCaller(t, tt.callerOwnerID), callerClaims, req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced), tt.inst(t))
 			if !hasKind(err, tt.want) {
 				t.Fatalf("GrantPolicyRead() error = %v, want %v", err, tt.want)
 			}
@@ -115,7 +115,7 @@ func TestGrantPolicyRead_WithoutRepositoryPolicyEnforcementIsInternalFailure(t *
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, repositoriesOf(1), contentsRead)
-			grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, mustNewInstallation(t, allowedOwnerID, tt.suspended))
+			grant, err := authz.GrantPolicyRead(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced), mustNewInstallation(t, allowedOwnerID, tt.suspended))
 			if !hasKind(err, failure.KindInternalFailure) {
 				t.Fatalf("GrantPolicyRead() error = %v, want %v", err, failure.KindInternalFailure)
 			}
@@ -132,7 +132,7 @@ func TestGrantPolicyRead_WithoutRepositoryPolicyEnforcementIsInternalFailure(t *
 //trace:checks AC-AUTHZ-017
 func TestGrantPolicyRead_DeniedByRepositoryCountLimit(t *testing.T) {
 	req := mustTokenRequest(t, repositoriesOf(11), contentsRead)
-	grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false))
+	grant, err := authz.GrantPolicyRead(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false))
 	if !hasKind(err, failure.KindAuthorizationDenied) {
 		t.Fatalf("GrantPolicyRead() error = %v, want %v", err, failure.KindAuthorizationDenied)
 	}
@@ -145,7 +145,7 @@ func TestGrantPolicyRead_DeniedByRepositoryCountLimit(t *testing.T) {
 }
 
 func TestPolicyReadGrant_IsZero(t *testing.T) {
-	grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead), mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false))
+	grant, err := authz.GrantPolicyRead(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false))
 	if err != nil {
 		t.Fatalf("GrantPolicyRead() returned error: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestPolicyReadGrant_IsZero(t *testing.T) {
 }
 
 func TestPolicyReadGrant_RepositoriesCannotBeModifiedByCaller(t *testing.T) {
-	grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, mustTokenRequest(t, []string{"Example-Org/app", "Example-Org/lib"}, contentsRead), mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false))
+	grant, err := authz.GrantPolicyRead(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, mustTokenRequest(t, []string{"Example-Org/app", "Example-Org/lib"}, contentsRead)), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false))
 	if err != nil {
 		t.Fatalf("GrantPolicyRead() returned error: %v", err)
 	}

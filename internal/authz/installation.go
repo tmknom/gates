@@ -1,8 +1,6 @@
 package authz
 
 import (
-	"fmt"
-
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/githubid"
 )
@@ -17,16 +15,17 @@ type Installation struct {
 
 // NewInstallation は、INV-010 が定める Installation の条件を検証する。
 // 応答から欠落した ID を 0 として受け取っても Installation にしないため。
-func NewInstallation(id, installationOwnerID int64, suspended bool) (Installation, error) {
+// 作れなければ、満たさなかった条件を ok を false にして返す。
+func NewInstallation(id, installationOwnerID int64, suspended bool) (installation Installation, unmet failure.Condition, ok bool) {
 	installationID, err := githubid.NewInstallationID(id)
 	if err != nil {
-		return Installation{}, fmt.Errorf("%w: %w %w", ErrInvalidInstallation, ErrInvalidInstallationID, err)
+		return Installation{}, conditionInvalidInstallationID, false
 	}
 	ownerID, err := githubid.NewOwnerID(installationOwnerID)
 	if err != nil {
-		return Installation{}, fmt.Errorf("%w: %w %w", ErrInvalidInstallation, ErrInvalidInstallationOwnerID, err)
+		return Installation{}, conditionInvalidInstallationOwnerID, false
 	}
-	return Installation{id: installationID, installationOwnerID: ownerID, suspended: suspended}, nil
+	return Installation{id: installationID, installationOwnerID: ownerID, suspended: suspended}, failure.Condition{}, true
 }
 
 // ID は、Installation ID を返す。

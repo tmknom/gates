@@ -13,7 +13,6 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
-	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
 )
@@ -68,9 +67,9 @@ func TestTokenIssuer_IssueInstallationAccessToken_PassesResolvedInstallationToGr
 		t.Fatalf("IssueInstallationAccessToken returned error: %v", err)
 	}
 
-	want, err := authz.NewInstallation(installationID, allowedOwnerID, false)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	want, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	if !reflect.DeepEqual(recorder.granted, []authz.Installation{want}) {
 		t.Errorf("grant received %+v, want [%+v]", recorder.granted, want)
@@ -295,7 +294,7 @@ func TestTokenIssuer_IssueInstallationAccessToken_NamesGitHubStageInError(t *tes
 //trace:checks AC-AUTHZ-012 AC-ISSUANCE-004
 func TestTokenIssuer_IssueInstallationAccessToken_RevokesTokenAfterProtectedRepositoryMismatch(t *testing.T) {
 	stub := newGitHubStub(t, nil)
-	tokenIssuer := NewTokenIssuer(&signerStub{}, stub.client(t), allowedOwner(t), protectedRepositoriesOf(t, strconv.Itoa(repositoryIDB), "old-name"), authz.RepositoryPolicyNotEnforced, func() time.Time { return now })
+	tokenIssuer := NewTokenIssuer(&signerStub{}, stub.client(t), authorizationConfig(t, protectedRepositoriesOf(t, strconv.Itoa(repositoryIDB), "old-name"), authz.RepositoryPolicyNotEnforced), func() time.Time { return now })
 
 	got, _, err := tokenIssuer.IssueInstallationAccessToken(t.Context(), &grantRecorder{t: t})
 
@@ -314,35 +313,15 @@ func TestTokenIssuer_IssueInstallationAccessToken_RevokesTokenAfterProtectedRepo
 	}
 }
 
-func TestNewTokenIssuer_ZeroAllowedOwnerPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("NewTokenIssuer did not panic for the zero AllowedOwner")
-		}
-	}()
-
-	_ = NewTokenIssuer(&signerStub{}, github.NewClient(), authz.AllowedOwner{}, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, func() time.Time { return now })
-}
-
-func TestNewTokenIssuer_ZeroProtectedRepositoriesPanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("NewTokenIssuer did not panic for the zero protected repositories")
-		}
-	}()
-
-	_ = NewTokenIssuer(&signerStub{}, github.NewClient(), allowedOwner(t), protected.Repositories{}, authz.RepositoryPolicyNotEnforced, func() time.Time { return now })
-}
-
 //trace:checks AC-AUTHZ-017
-func TestNewTokenIssuer_ZeroRepositoryPolicyEnforcementPanics(t *testing.T) {
+func TestNewTokenIssuer_ZeroAuthorizationConfigPanics(t *testing.T) {
 	defer func() {
 		if recover() == nil {
-			t.Error("NewTokenIssuer did not panic for the zero RepositoryPolicyEnforcement")
+			t.Error("NewTokenIssuer did not panic for the zero authorization config")
 		}
 	}()
 
-	_ = NewTokenIssuer(&signerStub{}, github.NewClient(), allowedOwner(t), noProtectedRepositories(t), authz.RepositoryPolicyEnforcement{}, func() time.Time { return now })
+	_ = NewTokenIssuer(&signerStub{}, github.NewClient(), authz.Config{}, func() time.Time { return now })
 }
 
 // unexpectedGrantCall は、テストが呼ばれないと定めた許可の確定が返す失敗である。

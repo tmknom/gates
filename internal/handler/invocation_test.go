@@ -45,7 +45,7 @@ func handleUnder(t *testing.T, enforcement authz.RepositoryPolicyEnforcement, is
 	if err != nil {
 		t.Fatalf("NewRequestID returned error: %v", err)
 	}
-	h := NewHandler(verifier, tokenIssuer, allowedOwner(t), issuablePermissions, protectedRepositories, enforcement, slog.New(slog.NewJSONHandler(&log, nil)))
+	h := NewHandler(verifier, tokenIssuer, authz.NewConfig(allowedOwner(t), issuablePermissions, protectedRepositories, enforcement), slog.New(slog.NewJSONHandler(&log, nil)))
 
 	b := h.Handle(t.Context(), requestID, payload)
 

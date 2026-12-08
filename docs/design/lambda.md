@@ -23,17 +23,17 @@ flowchart LR
 | Component | 責務 |
 |---|---|
 | Runtime Entry | 起動時の固定設定の読み込みと各コンポーネントの組み立て、初期化の失敗の記録と異常終了、Lambda Runtime からの Payload と相関 ID の受け取りと、Lambda Handler の応答か相関 ID を確かめた結果のエラーの返却。Lambda Runtime のライブラリと AWS SDK の設定の読み込みを使う唯一のコンポーネントで、失敗の分類や値の検証の判断を持たない |
-| Lambda Handler | 相関 ID の検証、Payload の形式検証、各コンポーネントの呼び出し順序の制御、監査記録の出力、応答形式。リポジトリポリシーを適用するデプロイでは、Token Issuer から受け取ったリポジトリポリシーの取得の結果を、文書の書式の読み取りでリポジトリポリシーの状態に翻訳して Authorization に渡す |
-| OIDC Verifier | GitHub OIDC JWT の署名・Issuer・Audience・時間・Claim 検証と Caller（Owner ID、Repository ID と、監査のためだけに添えるワークフロー実行 ID と試行番号、ワークフロー起動属性）の確定、署名検証済みの Claims Set の作成、Issuer の Discovery / JWKS の取得と保持 |
-| Authorization | Caller の Owner ID、署名検証済みの Claims Set と、要求（対象、権限）、取得済み Installation、固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）から発行可否を判定し、ポリシー読み取り許可と発行許可を確定。リポジトリポリシーを適用するデプロイでは、各対象のリポジトリポリシーの状態からその条件を判定する。文書を読まず、ネットワーク通信を行わない |
+| Lambda Handler | 相関 ID の検証、Payload の形式検証、認証済みの Caller と発行要求からの認証済みの発行要求の作成、各コンポーネントの呼び出し順序の制御、監査記録の出力、応答形式。リポジトリポリシーを適用するデプロイでは、Token Issuer から受け取ったリポジトリポリシーの取得の結果を、文書の書式の読み取りでリポジトリポリシーの状態に翻訳して Authorization に渡す |
+| OIDC Verifier | GitHub OIDC JWT の署名・Issuer・Audience・時間・Claim 検証と Caller（Owner ID、Repository ID と、監査のためだけに添えるワークフロー実行 ID と試行番号、ワークフロー起動属性）の確定、署名検証済みの Claims Set の作成、Caller と文字列の Claim の集合を組にした認証済みの Caller の作成、Issuer の Discovery / JWKS の取得と保持 |
+| Authorization | 認証済みの発行要求（Caller の Owner ID、文字列の Claim の集合、要求の対象と権限）と、認可の固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）と、取得済み Installation から発行可否を判定し、ポリシー読み取り許可と発行許可を確定。リポジトリポリシーを適用するデプロイでは、各対象のリポジトリポリシーの状態からその条件を判定する。文書を読まず、ネットワーク通信を行わない |
 | Token Issuer | KMS Signer による App JWT の作成、GitHub Client を使った Installation の取得とトークン発行、GitHub 応答の発行許可と保護対象の一覧への照合、照合に失敗したトークンの失効。リポジトリポリシーを適用するデプロイでは、ポリシー読み取りトークンの発行、ポリシー読み取り許可への照合、リポジトリポリシーの取得、ポリシー読み取りトークンの失効と、利用者に返すトークンの実効対象とリポジトリポリシーを読んだ対象の Repository ID の照合も行う |
 | KMS Signer | 固定設定の Client ID と現在時刻から GitHub App JWT を組み立て、固定された非対称 KMS Key とアルゴリズムで署名 |
 | GitHub Client | GitHub API（Installation の取得、トークン発行、リポジトリポリシーの取得、トークンの失効）に対する HTTP 通信と応答の復号 |
 
 このコンポーネント区分は責務のモデルであり、Go パッケージへの一対一の対応を要求しません。
 
-Token Issuer は、Installation の解決と発行結果の照合のために固定設定の許可オーナーと保護対象の一覧を、リポジトリポリシーを読むかを決めるためにリポジトリポリシーの適用を受け取ります。
-Caller、署名検証済みの Claims Set、発行要求は受け取りません。
+Token Issuer は認可の固定設定を受け取り、Installation の解決と発行結果の照合に許可オーナーと保護対象の一覧を、リポジトリポリシーを読むかの判断にリポジトリポリシーの適用を使います。
+Caller、署名検証済みの Claims Set、発行要求、認証済みの発行要求は受け取りません。
 発行結果の照合に要るのは、次のものだけです。
 
 - 発行許可かポリシー読み取り許可
@@ -58,7 +58,7 @@ Caller と署名検証済みの Claims Set を見る条件は、Token Issuer が
 | ポリシー読み取りトークン | GitHub Client だけ。リポジトリポリシーの取得と失効の要求に使い、ポリシー読み取りトークンを Token Issuer の外に出さない |
 
 検証済みの GATES 用 OIDC JWT は、OIDC Verifier が Caller を確定する間だけ存在し、OIDC Verifier の外に出しません。
-OIDC Verifier の外に出すのは、Caller と、署名を含まない [Domain Model](domain.md#audit-record) の署名検証済みの Claims Set だけです。
+OIDC Verifier の外に出すのは、認証済みの Caller と、署名を含まない [Domain Model](domain.md#audit-record) の署名検証済みの Claims Set だけです。
 署名検証済みの Claims Set を作れるのは OIDC Verifier だけで、使うのは監査記録を出力する Lambda Handler と Authorization だけです。
 
 Authorization が署名検証済みの Claims Set に対して使えるのは、Claim の名前から文字列の値を引く操作だけです。
@@ -70,6 +70,9 @@ Authorization が署名検証済みの Claims Set に対して使えるのは、
 
 監査記録に残す値と照合に使う値は、署名を検証した同じ Payload から作ります。
 別々に作ると、二つの値の作り方の違いで、監査記録に残した Claim と照合した Claim が食い違い、記録から許可と拒否の理由を調べられなくなるためです。
+照合に使う文字列の Claim の集合は、OIDC Verifier が Caller と組にして認証済みの Caller として返し、Authorization は認証済みの発行要求を通してだけ受け取ります。
+Lambda Handler が Caller と文字列の Claim の集合を別々に受け取って組み合わせる形にすると、別の JWT に由来する Caller と Claim で認可できる形になるためです。
+認証済みの Caller を作れるのは OIDC Verifier だけ、認証済みの発行要求を作れるのは Lambda Handler だけで、どちらも静的な検査で限ります。
 
 ### 2.1 Runtime Entry
 
@@ -115,7 +118,7 @@ AWS SDK の失敗も、SDK の文言を含めず、設定を読めなかった�
 「（適用時）」を付けた手順は、リポジトリポリシーを適用するデプロイでだけ行います。
 
 1. Lambda Handler が Payload を形式検証し、GATES 用 OIDC JWT と発行要求を取り出す。
-2. OIDC Verifier が GATES 用 OIDC JWT を認証し、Caller と署名検証済みの Claims Set を確定する。
+2. OIDC Verifier が GATES 用 OIDC JWT を認証し、認証済みの Caller と署名検証済みの Claims Set を確定する。Lambda Handler は、認証済みの Caller と発行要求から認証済みの発行要求を作る。手順 3、5、7 の Authorization は、この値と認可の固定設定を入力にする。
 3. Authorization が、[Security Design](security.md#31-authorization-rule) の認可条件 1 から 4 を番号順に判定する（事前認可）。保護対象の条件は、要求した完全名のリポジトリ名が保護対象の名前と一致するすべての保護対象について、署名検証済みの Claims Set をその許可 Caller の Claim の条件と照合して判定する（[Domain Model](domain.md) の RULE-015、RULE-017）。リポジトリポリシーを適用するデプロイでは、続けて[対象の件数の上限](request-response.md#対象の件数の上限)を判定する。
 4. Token Issuer が KMS Signer で GitHub App JWT を作り、GitHub Client で許可オーナーの Installation を取得する。
 5. （適用時）Authorization が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直し、ポリシー読み取り許可を確定する（[Domain Model](domain.md) の INV-020）。
@@ -384,10 +387,13 @@ Lambda Handler は、失敗の値の種別と依存先からエラーコード�
 写像の漏れは、この文言と `request_id` から見つけ、部品が失敗の値を返していない箇所をコードで調べます。
 
 Authorization は、次の拒否を、認可拒否ではなく内部障害で返します。
-リポジトリポリシーの適用の設定に合わない許可の確定を呼んだ場合、リポジトリポリシーの状態の件数が要求の対象の件数と合わない場合、リポジトリポリシーの適用、保護対象の一覧、リポジトリポリシーの状態のゼロ値で拒否した場合です。
+リポジトリポリシーの適用の設定に合わない許可の確定を呼んだ場合、リポジトリポリシーの状態の件数が要求の対象の件数と合わない場合、認可の固定設定のゼロ値か、Caller か発行要求がゼロ値の認証済みの発行要求を渡した場合、リポジトリポリシーの状態のゼロ値で拒否した場合です。
 どれも利用者の要求ではなく、Authorization を呼ぶ部品の誤りで起き、認可拒否にすると、監査記録では利用者の要求が許可外だったように見えるためです。
-これらのゼロ値は panic にせず拒否の失敗で返し、認可条件を判定する順序も変えません。
-そのため、先に判定する認可条件を満たさない要求は、これらの値がゼロ値でも認可拒否で終わります。
+これらのゼロ値は panic にせず拒否の失敗で返します。
+認可の固定設定と認証済みの発行要求のゼロ値は、どの認可条件よりも先に判定します。
+ゼロ値の許可オーナーとゼロ値の Caller は、どちらも Owner ID がゼロ値で一致するため、認可条件の判定に進めると、照合先のない値で条件を満たし得るためです。
+リポジトリポリシーの状態のゼロ値は、認可条件を判定する順序を変えずに判定します。
+そのため、先に判定する認可条件を満たさない要求は、状態がゼロ値でも認可拒否で終わります。
 
 ### 5.1 応答とエラー文言に出す情報
 

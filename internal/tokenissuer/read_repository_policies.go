@@ -41,7 +41,7 @@ func (i *TokenIssuer) readRepositoryPolicies(ctx context.Context, appJWT github.
 		// 照合、取得、panic のどれで抜けても失効を試みるよう、トークン文字列を読んだ直後に置く（Lambda Design の「GitHub App JWT」）
 		defer func() { outcome, err = i.revokePolicyReadToken(ctx, token, err) }()
 	}
-	verified, reason, denied := verifyPolicyReadToken(result, grant, i.allowedOwner, i.protectedRepositories, i.now())
+	verified, reason, denied := verifyPolicyReadToken(result, grant, i.authorizationConfig.AllowedOwner(), i.authorizationConfig.ProtectedRepositories(), i.now())
 	if denied {
 		return nil, outcome, failure.VerificationFailure(reason).Prefixed(conditionIssuePolicyReadToken)
 	}

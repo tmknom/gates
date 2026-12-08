@@ -143,9 +143,9 @@ func issuanceClient(t *testing.T, body string) *github.Client {
 // tokenGrant は、TokenGrant を authz の確定関数でしか作れないため、記録した Installation で grant を通す。
 func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 	t.Helper()
-	installation, err := authz.NewInstallation(installationID, allowedOwnerID, false)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	tokenGrant, err := grant(t, installation, permissions)
 	if err != nil {
@@ -154,11 +154,11 @@ func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 	return tokenGrant
 }
 
-// grant は、Lambda Handler と同じく、Caller、形式検証を通した発行要求、許可オーナー、発行上限をそろえて、Installation から発行許可を確定する。
+// grant は、Lambda Handler と同じく、認証済みの発行要求と認可の固定設定をそろえて、Installation から発行許可を確定する。
 func grant(t *testing.T, installation authz.Installation, permissions map[string]string) (authz.TokenGrant, error) {
 	t.Helper()
 	inputs := newGrantInputs(t, permissions)
-	return authz.Grant(inputs.caller, callerClaims, inputs.request, allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, installation)
+	return authz.Grant(inputs.request, authz.NewConfig(allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced), installation)
 }
 
 // policyReadGrant は、requestedRepositories を対象とするポリシー読み取り許可を作る。
@@ -170,12 +170,12 @@ func policyReadGrant(t *testing.T) authz.PolicyReadGrant {
 // policyReadGrantOf は、PolicyReadGrant を GrantPolicyRead でしか作れないため、記録した Installation で GrantPolicyRead を通す。
 func policyReadGrantOf(t *testing.T, repositories []string) authz.PolicyReadGrant {
 	t.Helper()
-	installation, err := authz.NewInstallation(installationID, allowedOwnerID, false)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	inputs := newGrantInputsOf(t, repositories, contentsRead)
-	grant, err := authz.GrantPolicyRead(inputs.caller, callerClaims, inputs.request, allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced, installation)
+	grant, err := authz.GrantPolicyRead(inputs.request, authz.NewConfig(allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), installation)
 	if err != nil {
 		t.Fatalf("GrantPolicyRead returned error: %v", err)
 	}
@@ -185,10 +185,9 @@ func policyReadGrantOf(t *testing.T, repositories []string) authz.PolicyReadGran
 // callerClaims は、newGrantInputs の Caller（example-repo）を確定した JWT の文字列の Claim の集合である。
 var callerClaims = stringclaims.New(map[string]string{"repository_id": strconv.Itoa(repositoryIDA), "repository": allowedOwnerName + "/example-repo"})
 
-// grantInputs は、発行許可とポリシー読み取り許可の確定に渡す Caller、形式検証を通した発行要求、発行上限である。
+// grantInputs は、発行許可とポリシー読み取り許可の確定に渡す認証済みの発行要求と、発行上限である。
 type grantInputs struct {
-	caller              caller.Caller
-	request             request.TokenRequest
+	request             authz.AuthenticatedTokenRequest
 	issuablePermissions permission.IssuablePermissions
 }
 
@@ -224,7 +223,7 @@ func newGrantInputsOf(t *testing.T, repositories []string, permissions map[strin
 	if err != nil {
 		t.Fatalf("NewIssuablePermissions returned error: %v", err)
 	}
-	return grantInputs{caller: c, request: req, issuablePermissions: issuablePermissions}
+	return grantInputs{request: authz.NewAuthenticatedTokenRequest(caller.NewAuthenticated(c, callerClaims), req), issuablePermissions: issuablePermissions}
 }
 
 func allowedOwner(t *testing.T) authz.AllowedOwner {
@@ -265,13 +264,24 @@ func protectedRepositoriesOf(t *testing.T, id, name string) protected.Repositori
 // newTestTokenIssuer は、リポジトリポリシーを適用しないデプロイの Token Issuer を作る。
 func newTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *TokenIssuer {
 	t.Helper()
-	return NewTokenIssuer(signer, stub.client(t), allowedOwner(t), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, func() time.Time { return now })
+	return NewTokenIssuer(signer, stub.client(t), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced), func() time.Time { return now })
 }
 
 // newEnforcedTestTokenIssuer は、リポジトリポリシーを適用するデプロイの Token Issuer を作る。
 func newEnforcedTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *TokenIssuer {
 	t.Helper()
-	return NewTokenIssuer(signer, stub.client(t), allowedOwner(t), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, func() time.Time { return now })
+	return NewTokenIssuer(signer, stub.client(t), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), func() time.Time { return now })
+}
+
+// authorizationConfig は、Token Issuer に渡す認可の固定設定を作る。
+// Token Issuer は発行上限を読まないため、発行上限は要求によらず contents:read にする。
+func authorizationConfig(t *testing.T, protectedRepositories protected.Repositories, enforcement authz.RepositoryPolicyEnforcement) authz.Config {
+	t.Helper()
+	issuablePermissions, err := permission.NewIssuablePermissions([]string{"contents:read"})
+	if err != nil {
+		t.Fatalf("NewIssuablePermissions returned error: %v", err)
+	}
+	return authz.NewConfig(allowedOwner(t), issuablePermissions, protectedRepositories, enforcement)
 }
 
 // hasKind は、err が kind の種別の失敗の値かを返す。一時的な障害は、依存先が GitHub API であることも確かめる。
