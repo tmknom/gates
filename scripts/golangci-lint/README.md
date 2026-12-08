@@ -78,5 +78,12 @@ LINT_MODULE="$PWD" LINT_GOMODCACHE="$(go env GOMODCACHE)" \
 `linters.default` が `none` のため、有効な linter は `linters.enable` に列挙したものだけです。
 
 **2 つのモジュールの規則**：1 つの `.golangci.yml` で、ルートのモジュールと Docker Action のモジュールの両方を lint します。
-depguard の `files` は絶対パスと照合するため、`.github/` の有無で規則を分けます。
+depguard の `files` は絶対パスと照合するため、`actions/issue-token/` の有無で規則を分けます。
 除外の `path` はモジュールのルートを基準にしたパスと照合し、2 つのモジュールを区別できないため、ルートのモジュールと重ならないメッセージで限ります。
+
+**依存の列挙**：ルートのモジュールの `internal/` の各 package は、参照してよい package を depguard の `list-mode: strict` の規則で列挙します。
+列挙は [Lambda Design](../../docs/design/lambda.md#22-dependency-direction) の参照の向きを package に当てはめたもので、package を加えるか参照を変えるときは、同じ変更で列挙を直します。
+1 つのファイルに当たる規則はすべて適用され、許可と拒否の両方に当たる import は、より長く一致したほうに従います。
+許可の `$` で終わる項目は完全一致、それ以外は前方一致で照合します。
+depguard は、整列した列挙のうち import の直前の項目だけと照合するため、前方一致の項目とその範囲の中の完全一致の項目を同じ列挙に並べると、前方一致の項目が効かないことがあります。
+同じ範囲では、どちらか一方だけを使います。

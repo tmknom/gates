@@ -479,15 +479,20 @@ linters:
             - pkg: github.com/tmknom/gates/internal/signedtoken$
               desc: only internal/authn and main may use internal/signedtoken, which reports registered claim rejections in the payload instead of the error
         # 認証の GitHub の Claim の解釈（internal/authn）は、外部のライブラリを使わず、標準仕様に沿う検証に任せる。
+        # 発行のモデルと境界を参照せず、作って渡す値（Caller、署名検証済みの Claims Set）と、受け取る未検証の GATES 用 OIDC JWT の package だけを参照する。
         # テストも対象にし、署名した JWT を標準ライブラリで作って、標準仕様に沿う検証の部品を差し替えずに確かめる
-        authn-no-external-library:
+        authn-dependencies:
           list-mode: strict
           files:
             - "**/internal/authn/**"
             - "!**/actions/issue-token/**"
           allow:
             - $gostd
-            - github.com/tmknom/gates/internal
+            - github.com/tmknom/gates/internal/caller$
+            - github.com/tmknom/gates/internal/claimsset$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/request$
+            - github.com/tmknom/gates/internal/signedtoken$
         # 署名検証済みの Claims Set は、監査記録に書くことと許可 Caller の Claim の条件との照合にだけ使い、認証とワークフロー起動属性の判断に使わない（FR-OPS-003）。
         # 作る OIDC Verifier、運ぶ Lambda Handler、書く監査記録のほかは import できなくする。
         # 認可は import せず、照合に使う値を文字列の Claim の集合（internal/stringclaims）だけで受け取り、Claims Set の全体を受け取れないようにする
@@ -545,6 +550,212 @@ linters:
               desc: internal/audit must not communicate
             - pkg: crypto/tls
               desc: internal/audit must not communicate
+        # 以下は、Lambda Design の「Dependency Direction」の向きを、package ごとに参照してよい内部の package と外部のライブラリの列挙で守る。
+        # 列挙は本体の現在の参照のうち向きが許すものに限り、向きが許しても使っていない package は加えない。
+        # テストの参照が本体の列挙に収まらない package は、テストを対象から外し、テストに課す制限はほかの規則が持つ。
+        # 名前と ID、失敗、資格情報を伏せる型と、panic してよい唯一の package は、どの領域も使う共有する基礎のため、ほかの内部の package を参照しない
+        repository-standard-library-only:
+          list-mode: strict
+          files:
+            - "**/internal/repository/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/repository$
+        githubid-standard-library-only:
+          list-mode: strict
+          files:
+            - "**/internal/githubid/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/githubid$
+        nonzero-standard-library-only:
+          list-mode: strict
+          files:
+            - "**/internal/nonzero/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/nonzero$
+        # 権限は発行のモデルの最も内側で、許可 Caller、認可、照合、App セッションが権限を参照する。逆向きの参照を作らないため、ほかの内部の package を参照しない
+        permission-standard-library-only:
+          list-mode: strict
+          files:
+            - "**/internal/permission/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/permission$
+        # Caller は認証が作って発行に渡す値のため、共有する基礎と文字列の Claim の集合だけを参照し、作る側の認証と読む側の発行を参照しない
+        caller-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/caller/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/caller$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/githubid$
+            - github.com/tmknom/gates/internal/stringclaims$
+        # 発行要求は、認可が読む要求の値で、権限と共有する基礎だけを参照する。未検証の GATES 用 OIDC JWT を持つため、資格情報を伏せる型を参照する
+        request-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/request/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/credential$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/repository$
+            - github.com/tmknom/gates/internal/request$
+        # 認可は、権限、許可 Caller、認可の値（保護対象の一覧、リポジトリポリシー、発行要求）、認証から受け取る Caller と文字列の Claim の集合、共有する基礎だけを参照する。
+        # 照合、App セッション、境界、進行と記録を参照せず、認証の中（署名検証済みの Claims Set を含む）を参照しない。
+        # テストも対象にし、許可 Caller の集合を値で作って判定を確かめる
+        authz-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/authz/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/allowedcaller$
+            - github.com/tmknom/gates/internal/authz$
+            - github.com/tmknom/gates/internal/caller$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/githubid$
+            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/protected$
+            - github.com/tmknom/gates/internal/repository$
+            - github.com/tmknom/gates/internal/repositorypolicy$
+            - github.com/tmknom/gates/internal/request$
+            - github.com/tmknom/gates/internal/stringclaims$
+        # 失効の結果は照合の値で、App セッションが作り監査記録が読む。資格情報の型を持つ package を監査記録に参照させないよう、ほかの内部の package を参照しない
+        revocation-standard-library-only:
+          list-mode: strict
+          files:
+            - "**/internal/revocation/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/revocation$
+        # App セッションは、認可と照合の値と、通信を任せる GitHub Client、取得の結果を翻訳する書式の読み取りを参照する。
+        # GitHub Client と書式の読み取りは境界で、口（interface）を通さずに具体型を参照している。進行と記録、KMS Signer、認証を参照しない。
+        # テストは、照合に渡す許可を認可の確定関数で作るため、Caller と発行要求も参照し、対象から外す
+        appsession-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/appsession/**"
+            - "!$test"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/authz$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/github$
+            - github.com/tmknom/gates/internal/issuance$
+            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/policydocument$
+            - github.com/tmknom/gates/internal/protected$
+            - github.com/tmknom/gates/internal/repositorypolicy$
+            - github.com/tmknom/gates/internal/revocation$
+        # 標準仕様に沿う検証は、GitHub に固有の Claim を解釈しないため、Caller、署名検証済みの Claims Set、文字列の Claim の集合、GitHub の Claim の解釈を参照しない。
+        # 外部のライブラリは JOSE と OpenID Connect のライブラリだけを使う
+        signedtoken-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/signedtoken/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/coreos/go-oidc
+            - github.com/go-jose/go-jose
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/repository$
+        # 境界は、発行のモデルの値を作るために発行を参照し、進行と記録を参照しない。
+        # KMS Signer は GitHub App JWT を照合の型で包むために照合を参照する。テストは署名を JOSE のライブラリで確かめるため、それも許す（本体は jose-oidc-libraries が止める）
+        signer-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/signer/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/aws/aws-sdk-go-v2
+            - github.com/aws/smithy-go
+            - github.com/go-jose/go-jose
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/issuance$
+        # GitHub Client は、応答を認可と照合の値に翻訳するために発行のモデルを参照する。テストは要求の許可を認可の確定関数で作るため、Caller と発行要求も参照し、対象から外す
+        github-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/github/**"
+            - "!$test"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/authz$
+            - github.com/tmknom/gates/internal/credential$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/githubid$
+            - github.com/tmknom/gates/internal/issuance$
+            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/repository$
+            - github.com/tmknom/gates/internal/repositorypolicy$
+        # 固定設定の読み込みは、環境変数の値を認可の固定設定に翻訳し、保護対象の一覧は書式の読み取りに任せる。テストは読んだ一覧を判定で確かめるため文字列の Claim の集合も参照し、対象から外す
+        config-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/config/**"
+            - "!$test"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/authz$
+            - github.com/tmknom/gates/internal/githubid$
+            - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/policydocument$
+            - github.com/tmknom/gates/internal/protected$
+            - github.com/tmknom/gates/internal/repository$
+        # エラーコードは、Lambda Handler と監査記録が同じ値を使う進行と記録の値で、ほかの内部の package を参照しない
+        errorcode-standard-library-only:
+          list-mode: strict
+          files:
+            - "**/internal/errorcode/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/errorcode$
+        # Lambda Handler は、認証と発行の値と操作、監査記録、エラーコードを参照し、境界を参照しない。境界の部品は Runtime Entry が組み立てて渡す。
+        # 監査記録を参照できるのは Lambda Handler だけで、ほかの package の列挙は監査記録を含めない。
+        # テストは成功応答を GitHub Client の発行応答から作り、書式の読み取りで文書を読むため、対象から外す
+        handler-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/handler/**"
+            - "!$test"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/appsession$
+            - github.com/tmknom/gates/internal/audit$
+            - github.com/tmknom/gates/internal/authz$
+            - github.com/tmknom/gates/internal/caller$
+            - github.com/tmknom/gates/internal/claimsset$
+            - github.com/tmknom/gates/internal/errorcode$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/issuance$
+            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/protected$
+            - github.com/tmknom/gates/internal/request$
+            - github.com/tmknom/gates/internal/revocation$
     exhaustive:
       default-signifies-exhaustive: true
     forbidigo:
