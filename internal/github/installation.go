@@ -10,6 +10,7 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/nonzero"
 )
 
@@ -29,11 +30,11 @@ var (
 
 // ResolveInstallation は、許可オーナーの種別に応じたエンドポイントから、許可オーナーの Installation を取得する。
 // error は失敗の値で、種別は Installation 利用不可か一時的な障害のどちらか一つである。
-func (c *Client) ResolveInstallation(ctx context.Context, appJWT AppJWT, allowedOwner authz.AllowedOwner) (authz.Installation, error) {
+func (c *Client) ResolveInstallation(ctx context.Context, appJWT issuance.AppJWT, allowedOwner authz.AllowedOwner) (authz.Installation, error) {
 	ctx, cancel := context.WithTimeout(ctx, installationTimeout)
 	defer cancel()
 
-	body, requestID, err := c.fetchInstallation(ctx, appJWT, allowedOwner)
+	body, requestID, err := c.fetchInstallation(ctx, appJWTOf(appJWT), allowedOwner)
 	if err != nil {
 		return authz.Installation{}, err
 	}

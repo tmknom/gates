@@ -53,7 +53,11 @@ func TestCredentials_AreRedactedInOutput(t *testing.T) {
 
 // TestCredentials_UnexportedFieldDoesNotShowValue は、fmt が Format を呼べない非公開フィールドに置かれても、値が出ないことを確かめる。
 func TestCredentials_UnexportedFieldDoesNotShowValue(t *testing.T) {
-	appJWTHolder := struct{ credential github.AppJWT }{credential: github.NewAppJWT(appJWTValue)}
+	appJWT, ok := github.NewAppJWT(appJWTValue).(github.AppJWT)
+	if !ok {
+		t.Fatalf("NewAppJWT() is %T, want github.AppJWT", github.NewAppJWT(appJWTValue))
+	}
+	appJWTHolder := struct{ credential github.AppJWT }{credential: appJWT}
 	token, ok := issuedPolicyReadToken(t).(github.PolicyReadToken)
 	if !ok {
 		t.Fatalf("PolicyReadToken() is %T, want github.PolicyReadToken", issuedPolicyReadToken(t))

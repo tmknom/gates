@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-lambda-go/lambdacontext"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 
 	"github.com/tmknom/gates/internal/authn"
@@ -54,16 +55,22 @@ func newRuntimeEntry(ctx context.Context, log *slog.Logger) (runtimeEntry, error
 	if err != nil {
 		return runtimeEntry{}, errAWSConfig
 	}
-	verifier, err := authn.NewVerifier(oidcIssuer, cfg.Audience(), time.Now, log)
+	return assembleRuntimeEntry(cfg, oidcIssuer, awsCfg, github.NewClient(), time.Now, log)
+}
+
+// assembleRuntimeEntry は、読み込んだ固定設定と AWS SDK の設定から部品を組み立てる。
+// 環境変数と AWS SDK の設定の読み込みから分けるのは、テストが接続先と時計だけを差し替え、本番と同じ組み立てを通るためである。
+func assembleRuntimeEntry(cfg config.Config, issuer string, kmsConfig aws.Config, githubClient *github.Client, now func() time.Time, log *slog.Logger, verifierOptions ...authn.Option) (runtimeEntry, error) {
+	verifier, err := authn.NewVerifier(issuer, cfg.Audience(), now, log, verifierOptions...)
 	if err != nil {
 		return runtimeEntry{}, err
 	}
-	kmsSigner, err := signer.NewSigner(cfg.ClientID(), cfg.KMSKeyARN(), signer.NewKMSClient(awsCfg), time.Now)
+	kmsSigner, err := signer.NewSigner(cfg.ClientID(), cfg.KMSKeyARN(), signer.NewKMSClient(kmsConfig), github.NewAppJWT, now)
 	if err != nil {
 		return runtimeEntry{}, err
 	}
 	authorizationConfig := cfg.AuthorizationConfig()
-	tokenIssuer := tokenissuer.NewTokenIssuer(kmsSigner, github.NewClient(), authorizationConfig, time.Now)
+	tokenIssuer := tokenissuer.NewTokenIssuer(kmsSigner, githubClient, authorizationConfig, now)
 	return runtimeEntry{handler: handler.NewHandler(verifier, tokenIssuer, authorizationConfig, log)}, nil
 }
 

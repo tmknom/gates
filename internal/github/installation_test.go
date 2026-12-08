@@ -294,6 +294,27 @@ func TestResolveInstallation_ZeroAppJWTPanicsWithoutRequest(t *testing.T) {
 	_, _ = client.ResolveInstallation(t.Context(), github.AppJWT{}, allowedOwner(t, authz.OwnerTypeOrganization))
 }
 
+// foreignAppJWT は、GitHub Client の型でない GitHub App JWT である。
+type foreignAppJWT struct{}
+
+func (foreignAppJWT) MarkAppJWT() {}
+
+// GitHub Client の構築関数で作った型でない GitHub App JWT は、送る値がないものとして止まる。
+func TestResolveInstallation_ForeignAppJWTPanicsWithoutRequest(t *testing.T) {
+	stub := newAPIStub(t, respondBody(marshal(t, recordedInstallation())))
+	client := stub.client(t)
+	defer func() {
+		if recover() == nil {
+			t.Error("ResolveInstallation did not panic for a GitHub App JWT of another type")
+		}
+		if stub.request.Load() != nil {
+			t.Error("ResolveInstallation sent a request for a GitHub App JWT of another type")
+		}
+	}()
+
+	_, _ = client.ResolveInstallation(t.Context(), foreignAppJWT{}, allowedOwner(t, authz.OwnerTypeOrganization))
+}
+
 func respondStatus(status int, header map[string]string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-GitHub-Request-Id", requestID)

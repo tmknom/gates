@@ -38,9 +38,12 @@ GitHub Client は発行応答をこのモジュールの発行結果に翻訳し
 発行結果と、その中の Installation Access Token を作れるのは、発行応答を読む GitHub Client だけで、静的な検査で限ります。
 ほかのコンポーネントが作れると、GitHub が発行していない値を照合に通し、返却可能な発行結果にできるためです。
 
-ポリシー読み取りトークンの型は GitHub Client に置き、照合のモジュールは値を取り出す口のない型として運びます。
+GitHub App JWT とポリシー読み取りトークンの型は GitHub Client に置き、ほかのコンポーネントは値を取り出す口のない型として運びます。
 値を取り出すメソッドを GitHub Client の外に公開しないことで、GitHub Client だけが取り出せることを、静的な検査でなく型で守るためです。
 公開のメソッドを静的な検査で限る形では、資格情報を interface に代入して呼ぶ経路を検査が検出しません。
+GitHub App JWT を作る KMS Signer は GitHub Client を参照せず、Runtime Entry が渡す GitHub App JWT の構築関数で署名済みの値を包みます。
+KMS Signer が GitHub Client を参照すると、署名の部品の中で GitHub API の通信と、ほかの資格情報の型を使えるためです。
+構築関数を参照できるのは Runtime Entry だけで、静的な検査で限ります。
 Installation Access Token は、成功応答を書く Lambda Handler が値を取り出すため、取り出す口を公開し、静的な検査で限ります。
 
 Token Issuer は認可の固定設定を受け取り、Installation の解決と発行結果の照合に許可オーナーと保護対象の一覧を、リポジトリポリシーを読むかの判断にリポジトリポリシーの適用を使います。

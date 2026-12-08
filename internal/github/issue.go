@@ -26,10 +26,10 @@ const (
 // Issue は、発行許可の対象と権限を明示して Installation Access Token を発行させ、発行応答を発行結果にする。
 // 201 の応答は、項目を読み取れたかどうかにかかわらず発行結果にし、照合を Token Issuer に任せる。
 // error は失敗の値で、種別は GitHub 発行拒否、一時的な障害、Installation 利用不可のどれか一つである。
-func (c *Client) Issue(ctx context.Context, appJWT AppJWT, grant authz.TokenGrant) (issuance.Result, error) {
+func (c *Client) Issue(ctx context.Context, appJWT issuance.AppJWT, grant authz.TokenGrant) (issuance.Result, error) {
 	// ゼロ値は対象も権限も持たず、そのまま送ると省略として Installation の全対象と App の全権限を継承するため、要求を送らない
 	nonzero.Require(grant)
-	body, requestID, err := c.postIssuance(ctx, appJWT, grant.InstallationID(), issuanceRequestBody(grant.Repositories(), grant.Permissions()))
+	body, requestID, err := c.postIssuance(ctx, appJWTOf(appJWT), grant.InstallationID(), issuanceRequestBody(grant.Repositories(), grant.Permissions()))
 	if err != nil {
 		return issuance.Result{}, err
 	}
@@ -38,10 +38,10 @@ func (c *Client) Issue(ctx context.Context, appJWT AppJWT, grant authz.TokenGran
 
 // IssuePolicyReadToken は、ポリシー読み取り許可の対象と single_file:read を明示してポリシー読み取りトークンを発行させ、発行応答を発行結果にする。
 // 発行応答の扱いと失敗の分類は Issue と同じである。
-func (c *Client) IssuePolicyReadToken(ctx context.Context, appJWT AppJWT, grant authz.PolicyReadGrant) (issuance.Result, error) {
+func (c *Client) IssuePolicyReadToken(ctx context.Context, appJWT issuance.AppJWT, grant authz.PolicyReadGrant) (issuance.Result, error) {
 	// ゼロ値は対象を持たず、そのまま送ると省略として Installation の全対象を継承するため、要求を送らない
 	nonzero.Require(grant)
-	body, requestID, err := c.postIssuance(ctx, appJWT, grant.InstallationID(), issuanceRequestBody(grant.Repositories(), grant.Permissions()))
+	body, requestID, err := c.postIssuance(ctx, appJWTOf(appJWT), grant.InstallationID(), issuanceRequestBody(grant.Repositories(), grant.Permissions()))
 	if err != nil {
 		return issuance.Result{}, err
 	}

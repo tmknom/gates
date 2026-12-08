@@ -21,7 +21,7 @@ func TestRepositoryPolicyEndpoint_EscapesEachNameAsOneSegment(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			request := NewClient().newRequestTo(t.Context(), http.MethodGet, repositoryPolicyEndpoint(tt.ownerName, tt.repositoryName), NewAppJWT("app.jwt"))
+			request := NewClient().newRequestTo(t.Context(), http.MethodGet, repositoryPolicyEndpoint(tt.ownerName, tt.repositoryName), appJWTOf(NewAppJWT("app.jwt")))
 
 			if got := request.URL.String(); got != "https://api.github.com"+tt.want {
 				t.Errorf("request URL = %q, want %q", got, "https://api.github.com"+tt.want)

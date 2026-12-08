@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/github"
@@ -48,8 +49,12 @@ func newGitHubClient(t *testing.T, api githubAPI) *github.Client {
 		http.NotFound(w, r)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /users/"+allowedOwnerName+"/installation", respondGitHub(api.installation))
+	mux.HandleFunc("GET /users/"+allowedOwnerName+"/installation", func(w http.ResponseWriter, r *http.Request) {
+		checkSignedAppJWT(t, r)
+		respondGitHub(api.installation)(w, r)
+	})
 	mux.HandleFunc("POST /app/installations/12345678/access_tokens", func(w http.ResponseWriter, r *http.Request) {
+		checkSignedAppJWT(t, r)
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Errorf("reading the issuance request body returned error: %v", err)
@@ -93,6 +98,16 @@ func newGitHubClient(t *testing.T, api githubAPI) *github.Client {
 	rootCAs := x509.NewCertPool()
 	rootCAs.AddCert(server.Certificate())
 	return github.NewClient(github.WithAPIHost(apiHost), github.WithRootCAs(rootCAs))
+}
+
+// checkSignedAppJWT は、要求が KMS の署名で終わる GitHub App JWT で認証していることを確かめる。
+// KMS Signer が署名した値を、Runtime Entry が渡す構築関数で包み、GitHub Client が送ることを、組み立てた部品の上で確かめるため。
+func checkSignedAppJWT(t *testing.T, r *http.Request) {
+	t.Helper()
+	authorization := r.Header.Get("Authorization")
+	if !strings.HasPrefix(authorization, "Bearer ") || !strings.HasSuffix(authorization, "."+kmsSignature) {
+		t.Errorf("%s %s Authorization = %q, want the GitHub App JWT signed by KMS", r.Method, r.URL.Path, authorization)
+	}
 }
 
 func respondGitHub(response githubResponse) http.HandlerFunc {

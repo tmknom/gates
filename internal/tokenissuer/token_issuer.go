@@ -30,7 +30,7 @@ type TokenIssuer struct {
 // kmsSigner は、KMS Signer のうち Token Issuer が使う操作である。
 // テストが AWS SDK に依存せずに署名を差し替えるため、interface で受ける。
 type kmsSigner interface {
-	Sign(ctx context.Context) (github.AppJWT, error)
+	Sign(ctx context.Context) (issuance.AppJWT, error)
 }
 
 // Authorization は、Authorization コンポーネントのうち Token Issuer が使う、取得した Installation からの許可の確定である。
@@ -75,7 +75,7 @@ func (i *TokenIssuer) IssueInstallationAccessToken(ctx context.Context, authoriz
 
 // issueWithRepositoryPolicies は、ポリシー読み取り許可を確定し、リポジトリポリシーを読み、その読み取り結果で発行許可を確定して発行し、
 // 発行結果を発行許可に照合する（Lambda Design の「Processing Flow」の手順 5 から 8）。
-func (i *TokenIssuer) issueWithRepositoryPolicies(ctx context.Context, appJWT github.AppJWT, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, revocation.Outcome, error) {
+func (i *TokenIssuer) issueWithRepositoryPolicies(ctx context.Context, appJWT issuance.AppJWT, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, revocation.Outcome, error) {
 	policyReadGrant, err := authorization.GrantPolicyRead(installation)
 	if err != nil {
 		return issuance.ReturnableResult{}, revocation.Outcome{}, err
@@ -97,7 +97,7 @@ func (i *TokenIssuer) issueWithRepositoryPolicies(ctx context.Context, appJWT gi
 }
 
 // issueWithoutRepositoryPolicies は、発行許可を確定して発行し、発行結果を発行許可に照合する（Lambda Design の「Processing Flow」の手順 7 と 8）。
-func (i *TokenIssuer) issueWithoutRepositoryPolicies(ctx context.Context, appJWT github.AppJWT, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, error) {
+func (i *TokenIssuer) issueWithoutRepositoryPolicies(ctx context.Context, appJWT issuance.AppJWT, installation authz.Installation, authorization Authorization) (issuance.ReturnableResult, error) {
 	tokenGrant, err := authorization.Grant(installation)
 	if err != nil {
 		return issuance.ReturnableResult{}, err
@@ -107,7 +107,7 @@ func (i *TokenIssuer) issueWithoutRepositoryPolicies(ctx context.Context, appJWT
 
 // issueAndVerify は、発行許可で利用者に返すトークンを発行させ、発行結果を発行許可に照合し、照合を通らなければ失効を試みる。
 // 発行 API の失敗は発行結果を持たず、トークン文字列がないため失効を試みない。
-func (i *TokenIssuer) issueAndVerify(ctx context.Context, appJWT github.AppJWT, tokenGrant authz.TokenGrant) (issuance.ReturnableResult, error) {
+func (i *TokenIssuer) issueAndVerify(ctx context.Context, appJWT issuance.AppJWT, tokenGrant authz.TokenGrant) (issuance.ReturnableResult, error) {
 	result, err := i.client.Issue(ctx, appJWT, tokenGrant)
 	if err != nil {
 		return issuance.ReturnableResult{}, stageFailure(err).Prefixed(conditionIssue)

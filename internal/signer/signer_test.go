@@ -29,9 +29,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/issuance"
 )
 
 const (
@@ -88,7 +87,7 @@ func TestNewSigner_RejectsInvalidFixedConfiguration(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s, err := NewSigner(tt.clientID, tt.kmsKeyARN, nil, testClock)
+			s, err := NewSigner(tt.clientID, tt.kmsKeyARN, nil, newSignedAppJWT, testClock)
 			if !errors.Is(err, tt.want) {
 				t.Errorf("NewSigner error = %v, want %v", err, tt.want)
 			}
@@ -101,10 +100,7 @@ func TestNewSigner_RejectsInvalidFixedConfiguration(t *testing.T) {
 
 func TestSigner_Sign_ProducesVerifiableAppJWT(t *testing.T) {
 	stub := newKMSStub(t)
-	compact, err := newTestSigner(t, stub).sign(t.Context())
-	if err != nil {
-		t.Fatalf("sign returned error: %v", err)
-	}
+	compact := signedCompact(t, newTestSigner(t, stub))
 
 	jws, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
@@ -149,10 +145,7 @@ func TestSigner_Sign_ProducesVerifiableAppJWT(t *testing.T) {
 
 func TestSigner_Sign_SendsDigestOfSigningInputToKMS(t *testing.T) {
 	stub := newKMSStub(t)
-	compact, err := newTestSigner(t, stub).sign(t.Context())
-	if err != nil {
-		t.Fatalf("sign returned error: %v", err)
-	}
+	compact := signedCompact(t, newTestSigner(t, stub))
 
 	got := stub.got
 	if got.KeyId == nil || *got.KeyId != testKMSKeyARN {
@@ -217,9 +210,12 @@ func TestSigner_Sign_ClassifiesKMSFailure(t *testing.T) {
 			if tt.ctx != nil {
 				ctx = tt.ctx(t)
 			}
-			_, err := newTestSigner(t, tt.client).Sign(ctx)
+			appJWT, err := newTestSigner(t, tt.client).Sign(ctx)
 			if !hasKind(err, tt.want) {
 				t.Fatalf("Sign error = %v, want kind %v", err, tt.want)
+			}
+			if appJWT != nil {
+				t.Errorf("Sign returned %v with error", appJWT)
 			}
 			msg := err.Error()
 			// 応答本文と AWS SDK の文言は kmsMessageMarker を含む。eyJ は JSON の Base64URL 表記の先頭で、署名入力の断片を含まないことを確かめる
@@ -269,45 +265,6 @@ func TestSigner_Sign_BoundsKMSCallTo5Seconds(t *testing.T) {
 	}
 }
 
-// roundTripperFunc は、GitHub Client の要求を、送らずに受け取る Transport である。
-type roundTripperFunc func(*http.Request) (*http.Response, error)
-
-func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
-
-// AppJWT は値を取り出す口を持たないため、Sign が署名した GitHub App JWT を AppJWT に包むことは、GitHub Client が送る Authorization で確かめる。
-// 署名の内容は sign のテストで確かめているため、ここでは送られた値が KMS のテストダブルの鍵で検証できることだけを確かめる。
-func TestSigner_Sign_ReturnsAppJWTThatGitHubClientSends(t *testing.T) {
-	stub := newKMSStub(t)
-	var authorization string
-	transport := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-		authorization = r.Header.Get("Authorization")
-		return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Body: http.NoBody}, nil
-	})
-	owner, err := authz.NewAllowedOwner(583231, "allowed-owner", authz.OwnerTypeUser)
-	if err != nil {
-		t.Fatalf("NewAllowedOwner returned error: %v", err)
-	}
-
-	appJWT, err := newTestSigner(t, stub).Sign(t.Context())
-	if err != nil {
-		t.Fatalf("Sign returned error: %v", err)
-	}
-	// AppJWT を送る公開の口は GitHub Client の呼び出しだけで、404 は Authorization を受け取るためだけの応答である
-	_, _ = github.NewClient(github.WithTransport(transport)).ResolveInstallation(t.Context(), appJWT, owner)
-
-	compact, ok := strings.CutPrefix(authorization, "Bearer ")
-	if !ok {
-		t.Fatalf("Authorization %q does not start with Bearer", authorization)
-	}
-	jws, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{jose.RS256})
-	if err != nil {
-		t.Fatalf("ParseSignedCompact returned error: %v", err)
-	}
-	if _, err := jws.Verify(&stub.key.PublicKey); err != nil {
-		t.Errorf("Verify with the public key returned error: %v", err)
-	}
-}
-
 func TestNewKMSClient_OpensConnectionForEachSign(t *testing.T) {
 	var newConnections atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -335,8 +292,8 @@ func TestNewKMSClient_OpensConnectionForEachSign(t *testing.T) {
 	}
 	s := newTestSigner(t, NewKMSClient(cfg))
 	for range 2 {
-		if _, err := s.sign(t.Context()); err != nil {
-			t.Fatalf("sign returned error: %v", err)
+		if _, err := s.Sign(t.Context()); err != nil {
+			t.Fatalf("Sign returned error: %v", err)
 		}
 	}
 
@@ -349,11 +306,37 @@ func testClock() time.Time { return testNow }
 
 func newTestSigner(t *testing.T, client kmsClient) *Signer {
 	t.Helper()
-	s, err := NewSigner(testClientID, testKMSKeyARN, client, testClock)
+	s, err := NewSigner(testClientID, testKMSKeyARN, client, newSignedAppJWT, testClock)
 	if err != nil {
 		t.Fatalf("NewSigner returned error: %v", err)
 	}
 	return s
+}
+
+// signedAppJWT は、Sign が包んだ GitHub App JWT を、テストが値を読める形で持つ。
+// GitHub Client の AppJWT は値を取り出す口を持たないため、テストでは KMS Signer にこの型を作る関数を渡す。
+type signedAppJWT struct {
+	compact string
+}
+
+func (signedAppJWT) MarkAppJWT() {}
+
+func newSignedAppJWT(compact string) issuance.AppJWT {
+	return signedAppJWT{compact: compact}
+}
+
+// signedCompact は、Sign が署名した GitHub App JWT を JWS Compact Serialization の文字列で返す。
+func signedCompact(t *testing.T, s *Signer) string {
+	t.Helper()
+	appJWT, err := s.Sign(t.Context())
+	if err != nil {
+		t.Fatalf("Sign returned error: %v", err)
+	}
+	signed, ok := appJWT.(signedAppJWT)
+	if !ok {
+		t.Fatalf("Sign returned %T, want signedAppJWT", appJWT)
+	}
+	return signed.compact
 }
 
 func respond(status int, header http.Header, body string) doFunc {

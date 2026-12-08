@@ -98,7 +98,7 @@ func (a notEnforcedAuthorization) Grant(installation authz.Installation) (authz.
 // signerStub は KMS Signer のテストダブルである。
 type signerStub struct{}
 
-func (signerStub) Sign(context.Context) (github.AppJWT, error) {
+func (signerStub) Sign(context.Context) (issuance.AppJWT, error) {
 	return github.NewAppJWT("app-jwt"), nil
 }
 
