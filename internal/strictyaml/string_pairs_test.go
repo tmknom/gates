@@ -13,6 +13,7 @@ func TestReadStringPairs(t *testing.T) {
 	}{
 		{name: "unquoted and quoted values are read in written order", document: "v: {repository_id: \"100\", repository: tmknom/deploy-tools, 'ref': \"refs/heads/main\"}\n", want: []StringPair{{Key: "repository_id", Value: "100"}, {Key: "repository", Value: "tmknom/deploy-tools"}, {Key: "ref", Value: "refs/heads/main"}}},
 		{name: "empty string value is read", document: "v: {environment: \"\"}\n", want: []StringPair{{Key: "environment", Value: ""}}},
+		{name: "exclamation marks in quoted keys and values are read", document: "v: {\"a!b\": \"!x #y !!str\", 'c!': 'd!'}\n", want: []StringPair{{Key: "a!b", Value: "!x #y !!str"}, {Key: "c!", Value: "d!"}}},
 		{name: "upper case, symbols, and non-ASCII are read", document: "v: {Ref/Ä-é: \"Ünïcode/値 *\"}\n", want: []StringPair{{Key: "Ref/Ä-é", Value: "Ünïcode/値 *"}}},
 		{name: "duplicate keys differing only in quotes are read as written", document: "v: {ref: main, \"ref\": dev}\n", want: []StringPair{{Key: "ref", Value: "main"}, {Key: "ref", Value: "dev"}}},
 		{name: "empty mapping is read as no pairs", document: "v: {}\n", want: []StringPair{}},

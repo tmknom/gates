@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	yaml "go.yaml.in/yaml/v3"
@@ -25,6 +26,7 @@ func Decode(document string, c *Conditions) (Node, bool) {
 	if !ok {
 		return Node{}, false
 	}
+	scanTags(root, c)
 	return Node{node: root.Content[0]}, true
 }
 
@@ -47,6 +49,23 @@ func decodeDocument(document string, c *Conditions) (*yaml.Node, bool) {
 		c.Add("must be a single document")
 	}
 	return &root, true
+}
+
+// scanTags は、構文木のすべての節を書かれた順にたどり、具体的なタグを持つ節を、タグを置いた行とともに拒否する。
+// 非特定タグ ! と、それを逐語的に書いた !<!> は、このライブラリでは構文木の印（TaggedStyle）が付かずタグのない節と同じに読まれ、YAML Formats の規定どおり読み飛ばす。
+// 入れ子の深さによらずスタックを使い切らないよう、再帰せずに明示的なスタックでたどる。
+func scanTags(root *yaml.Node, c *Conditions) {
+	stack := []*yaml.Node{root}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if n.Style&yaml.TaggedStyle != 0 {
+			c.Add("line %d: must not have an explicit tag", n.Line)
+		}
+		for _, content := range slices.Backward(n.Content) {
+			stack = append(stack, content)
+		}
+	}
 }
 
 func addSyntaxError(err error, c *Conditions) {

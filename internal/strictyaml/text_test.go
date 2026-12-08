@@ -12,8 +12,7 @@ func TestScanText(t *testing.T) {
 		want     []string
 	}{
 		{name: "document without features has no condition", document: "repositories:\n  - id: \"1\"\n", want: nil},
-		{name: "exclamation mark and percent sign in comments have no condition", document: "# ! %\nrepositories: [] # !!str %\n", want: nil},
-		{name: "CRLF line breaks have no condition", document: "# !\r\nrepositories: []\r\n", want: nil},
+		{name: "explicit tags are left to the syntax tree", document: "repositories: !!seq\n  - name: !x \"a #b !c\" # !d\n", want: nil},
 		{name: "byte order mark at the start returns the condition", document: "\uFEFFrepositories: []\n", want: []string{"must not contain a byte order mark"}},
 		{name: "byte order mark at the start of a later line returns the condition", document: "repositories:\n\uFEFF  - id: \"1\"\n", want: []string{"must not contain a byte order mark"}},
 		{name: "NEL returns the condition", document: "# c\u0085repositories: []\n", want: []string{"must not contain NEL, LS, or PS"}},
@@ -21,13 +20,10 @@ func TestScanText(t *testing.T) {
 		{name: "PS returns the condition", document: "# c\u2029repositories: []\n", want: []string{"must not contain NEL, LS, or PS"}},
 		{name: "YAML directive returns the condition with its line", document: "%YAML 1.2\n---\nrepositories: []\n", want: []string{"line 1: must not have a directive"}},
 		{name: "TAG directive returns the condition with its line", document: "# c\n%TAG !e! tag:example.com,2000:\n---\nrepositories: []\n", want: []string{"line 2: must not have a directive"}},
-		{name: "secondary tag returns the condition with its line", document: "repositories:\n  - name: !!str a\n", want: []string{"line 2: must not have an explicit tag"}},
-		{name: "non-specific tag returns the condition", document: "repositories:\n  - name: ! a\n", want: []string{"line 2: must not have an explicit tag"}},
-		{name: "number sign without preceding space does not start a comment", document: "repositories: a#b !c\n", want: []string{"line 1: must not have an explicit tag"}},
-		{name: "number sign after a tab starts a comment", document: "repositories: []\t# !c\n", want: nil},
-		{name: "lines are counted across CRLF", document: "a: 1\r\nb: 2\r\nc: !x 3\r\n", want: []string{"line 3: must not have an explicit tag"}},
-		{name: "lines are counted across CR", document: "a: 1\rb: !x 2\r", want: []string{"line 2: must not have an explicit tag"}},
-		{name: "every condition is reported", document: "%YAML 1.2\n---\n\uFEFFa: !x 1\n", want: []string{"must not contain a byte order mark", "line 1: must not have a directive", "line 3: must not have an explicit tag"}},
+		{name: "percent sign after the start of a line is not a directive", document: "a: \"%x\"\n", want: nil},
+		{name: "lines are counted across CRLF", document: "a: 1\r\nb: 2\r\n%x\r\n", want: []string{"line 3: must not have a directive"}},
+		{name: "lines are counted across CR", document: "a: 1\r%x\r", want: []string{"line 2: must not have a directive"}},
+		{name: "every condition is reported", document: "%YAML 1.2\n---\n\uFEFFa: 1\n", want: []string{"must not contain a byte order mark", "line 1: must not have a directive"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,7 +40,7 @@ func TestScanText(t *testing.T) {
 
 func TestScanText_InvalidUTF8(t *testing.T) {
 	var c Conditions
-	if ok := scanText("repositories: \xff !x\n", &c); ok {
+	if ok := scanText("repositories: \xff %x\n", &c); ok {
 		t.Error("scanText = true for invalid UTF-8, want false")
 	}
 	if want := []string{"must be valid UTF-8"}; !slices.Equal(c.List(), want) {

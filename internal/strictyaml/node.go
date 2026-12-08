@@ -138,7 +138,7 @@ func isString(n Node) bool {
 	return n.node.Kind == yaml.ScalarNode && (!isPlain(n) || !resolvesToNonString(n.node.Value))
 }
 
-// isPlain は、引用符もブロックスカラーの記号も持たないスカラーかを返す。明示的なタグは解析の前の文字列で拒否するため、ここでは見ない。
+// isPlain は、引用符もブロックスカラーの記号も持たないスカラーかを返す。具体的なタグは構文木をたどって拒否し、非特定タグ ! は読み飛ばすため、ここではタグを見ない。
 func isPlain(n Node) bool {
 	return n.node.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle|yaml.LiteralStyle|yaml.FoldedStyle) == 0
 }
