@@ -3,7 +3,6 @@ package github_test
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/permission"
 )
@@ -103,7 +103,7 @@ func TestIssue_ReadsRecordedResponse(t *testing.T) {
 	got := issueBody(t, marshal(t, recordedIssuance()))
 
 	assertReadFields(t, got)
-	if got.GitHubRequestID() != requestID {
+	if got.GitHubRequestID().String() != requestID {
 		t.Errorf("GitHubRequestID() = %q, want %q", got.GitHubRequestID(), requestID)
 	}
 	if expiresAt, _ := got.ExpiresAt(); !expiresAt.Equal(time.Date(2026, 11, 3, 12, 18, 48, 0, time.UTC)) {
@@ -218,7 +218,7 @@ func TestIssue_UninterpretableBodyHasNoToken(t *testing.T) {
 			got := issueBody(t, tt.body(t))
 
 			assertReadFields(t, got, allFields...)
-			if got.GitHubRequestID() != requestID {
+			if got.GitHubRequestID().String() != requestID {
 				t.Errorf("GitHubRequestID() = %q, want %q", got.GitHubRequestID(), requestID)
 			}
 		})
@@ -235,19 +235,19 @@ func TestIssue_StatusFailure(t *testing.T) {
 		name   string
 		status int
 		header map[string]string
-		want   error
+		want   failure.Kind
 	}{
-		{name: "status 422", status: 422, want: github.ErrIssuanceRejected},
-		{name: "status 200", status: 200, want: authz.ErrInstallationUnavailable},
-		{name: "status 401", status: 401, want: authz.ErrInstallationUnavailable},
-		{name: "status 404", status: 404, want: authz.ErrInstallationUnavailable},
-		{name: "status 403 without rate limit headers", status: 403, want: authz.ErrInstallationUnavailable},
-		{name: "status 403 with exhausted rate limit", status: 403, header: map[string]string{"X-Ratelimit-Remaining": "0"}, want: github.ErrTransientFailure},
-		{name: "status 429", status: 429, want: github.ErrTransientFailure},
-		{name: "status 500", status: 500, want: github.ErrTransientFailure},
+		{name: "status 422", status: 422, want: failure.KindGitHubIssuanceRejected},
+		{name: "status 200", status: 200, want: failure.KindInstallationUnavailable},
+		{name: "status 401", status: 401, want: failure.KindInstallationUnavailable},
+		{name: "status 404", status: 404, want: failure.KindInstallationUnavailable},
+		{name: "status 403 without rate limit headers", status: 403, want: failure.KindInstallationUnavailable},
+		{name: "status 403 with exhausted rate limit", status: 403, header: map[string]string{"X-Ratelimit-Remaining": "0"}, want: failure.KindTransientFailure},
+		{name: "status 429", status: 429, want: failure.KindTransientFailure},
+		{name: "status 500", status: 500, want: failure.KindTransientFailure},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns "+tt.want.Error(), func(t *testing.T) {
+		t.Run(tt.name+" returns "+kindNotations[tt.want], func(t *testing.T) {
 			// 201 以外の応答の本文にトークンがあっても読まない
 			handler := func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("X-GitHub-Request-Id", requestID)
@@ -261,17 +261,15 @@ func TestIssue_StatusFailure(t *testing.T) {
 			got, err := issue(t, newAPIStub(t, handler).client(t))
 
 			assertIssueFailed(t, got, err, tt.want)
-			for _, value := range []string{"status " + strconv.Itoa(tt.status), labeledRequestID} {
-				if !strings.Contains(err.Error(), value) {
-					t.Errorf("error message %q does not contain %q", err.Error(), value)
-				}
+			if want := kindNotations[tt.want] + ": status " + strconv.Itoa(tt.status) + ", " + labeledRequestID; err.Error() != want {
+				t.Errorf("error message = %q, want %q", err.Error(), want)
 			}
 		})
 	}
 }
 
 //trace:checks AC-QUALITY-001 AC-ISSUANCE-006
-func TestIssue_CommunicationFailureReturnsErrTransientFailure(t *testing.T) {
+func TestIssue_CommunicationFailureReturnsTransientFailure(t *testing.T) {
 	closeConnection := func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
@@ -300,24 +298,33 @@ func TestIssue_CommunicationFailureReturnsErrTransientFailure(t *testing.T) {
 		<-r.Context().Done()
 	}
 
+	// 応答のヘッダーに request ID がないため、本文を読めない失敗は空の request ID を書く
+	const (
+		requestFailed    = "transient failure: request failed"
+		bodyCannotBeRead = `transient failure: response body cannot be read, github request id ""`
+	)
 	tests := []struct {
 		name    string
 		handler http.HandlerFunc
+		reason  string
 	}{
-		{name: "connection closed before the response", handler: closeConnection},
-		{name: "connection closed while reading the body", handler: truncateBody},
-		{name: "deadline exceeded after the request is sent", handler: waitForCancel},
-		{name: "deadline exceeded while reading the body", handler: waitForCancelInBody},
+		{name: "connection closed before the response", handler: closeConnection, reason: requestFailed},
+		{name: "connection closed while reading the body", handler: truncateBody, reason: bodyCannotBeRead},
+		{name: "deadline exceeded after the request is sent", handler: waitForCancel, reason: requestFailed},
+		{name: "deadline exceeded while reading the body", handler: waitForCancelInBody, reason: bodyCannotBeRead},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrTransientFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns transient failure", func(t *testing.T) {
 			client := newAPIStub(t, tt.handler).client(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
 
 			got, err := client.Issue(ctx, github.NewAppJWT(appJWTValue), tokenGrant(t, contentsRead))
 
-			assertIssueFailed(t, got, err, github.ErrTransientFailure)
+			assertIssueFailed(t, got, err, failure.KindTransientFailure)
+			if err.Error() != tt.reason {
+				t.Errorf("error message = %q, want %q", err.Error(), tt.reason)
+			}
 		})
 	}
 }
@@ -339,7 +346,7 @@ func TestIssue_DoesNotFollowRedirect(t *testing.T) {
 
 	got, err := issue(t, stub.client(t))
 
-	assertIssueFailed(t, got, err, authz.ErrInstallationUnavailable)
+	assertIssueFailed(t, got, err, failure.KindInstallationUnavailable)
 	if n := redirected.Load(); n != 0 {
 		t.Errorf("redirect target received %d requests, want 0", n)
 	}
@@ -405,15 +412,10 @@ func sentIssuanceRequest(t *testing.T) *http.Request {
 }
 
 // assertIssueFailed は失敗の種別と、発行結果にトークンがなく、エラー文言に GitHub App JWT、トークン、応答本文が入らないことを確かめる。
-func assertIssueFailed(t *testing.T, got github.IssuanceResult, err, want error) {
+func assertIssueFailed(t *testing.T, got github.IssuanceResult, err error, want failure.Kind) {
 	t.Helper()
-	if !errors.Is(err, want) {
-		t.Fatalf("Issue error = %v, want %v", err, want)
-	}
-	for _, other := range []error{github.ErrIssuanceRejected, github.ErrTransientFailure, authz.ErrInstallationUnavailable} {
-		if !errors.Is(other, want) && errors.Is(err, other) {
-			t.Errorf("Issue error = %v, also matches %v", err, other)
-		}
+	if !hasKind(err, want) {
+		t.Fatalf("Issue error = %v, want %s", err, kindNotations[want])
 	}
 	assertReadFields(t, got, allFields...)
 	for _, value := range []string{appJWTValue, tokenMarker, responseMarker} {
@@ -463,7 +465,7 @@ func TestIssuePolicyReadToken_ReadsRecordedResponse(t *testing.T) {
 	if !ok || !slices.Equal(paths, []string{"gates.yaml"}) {
 		t.Errorf("ReadableFilePaths() = %q, %t, want [gates.yaml], true", paths, ok)
 	}
-	if got.GitHubRequestID() != requestID {
+	if got.GitHubRequestID().String() != requestID {
 		t.Errorf("GitHubRequestID() = %q, want %q", got.GitHubRequestID(), requestID)
 	}
 }
@@ -546,14 +548,14 @@ func TestIssuePolicyReadToken_UninterpretableBodyHasNoToken(t *testing.T) {
 func TestIssuePolicyReadToken_StatusFailure(t *testing.T) {
 	tests := []struct {
 		status int
-		want   error
+		want   failure.Kind
 	}{
-		{status: 422, want: github.ErrIssuanceRejected},
-		{status: 401, want: authz.ErrInstallationUnavailable},
-		{status: 500, want: github.ErrTransientFailure},
+		{status: 422, want: failure.KindGitHubIssuanceRejected},
+		{status: 401, want: failure.KindInstallationUnavailable},
+		{status: 500, want: failure.KindTransientFailure},
 	}
 	for _, tt := range tests {
-		t.Run("status "+strconv.Itoa(tt.status)+" returns "+tt.want.Error(), func(t *testing.T) {
+		t.Run("status "+strconv.Itoa(tt.status)+" returns "+kindNotations[tt.want], func(t *testing.T) {
 			handler := func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("X-GitHub-Request-Id", requestID)
 				w.WriteHeader(tt.status)

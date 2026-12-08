@@ -3,6 +3,7 @@ package tokenissuer
 import (
 	"crypto/x509"
 	"encoding/json/v2"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
@@ -28,6 +30,8 @@ const (
 	allowedOwnerName = "allowed-owner"
 	installationID   = 12345678
 	requestID        = "ABCD:1234:5678:9ABC:DEF0"
+	// labeledRequestID は、拒否の理由の GitHub の request ID を、相関 ID と見分けるラベル付きで表す
+	labeledRequestID = `github request id "` + requestID + `"`
 	repositoryIDA    = 1234567890
 	repositoryIDB    = 1234567891
 
@@ -231,7 +235,7 @@ func allowedOwner(t *testing.T) authz.AllowedOwner {
 	return owner
 }
 
-func verifyResult(t *testing.T, result github.IssuanceResult, granted map[string]string) (ReturnableIssuanceResult, error) {
+func verifyResult(t *testing.T, result github.IssuanceResult, granted map[string]string) (ReturnableIssuanceResult, failure.Reason, bool) {
 	t.Helper()
 	return verify(result, tokenGrant(t, granted), allowedOwner(t), noProtectedRepositories(t), now)
 }
@@ -267,6 +271,15 @@ func newTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *Tok
 func newEnforcedTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *TokenIssuer {
 	t.Helper()
 	return NewTokenIssuer(signer, stub.client(t), allowedOwner(t), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, func() time.Time { return now })
+}
+
+// hasKind は、err が kind の種別の失敗の値かを返す。一時的な障害は、依存先が GitHub API であることも確かめる。
+func hasKind(err error, kind failure.Kind) bool {
+	f, ok := errors.AsType[failure.Failure](err)
+	if !ok || f.Kind() != kind {
+		return false
+	}
+	return kind != failure.KindTransientFailure || f.Dependency() == failure.GitHubAPI
 }
 
 // assertHidesValues は、エラー文言に GitHub App JWT、トークン、ポリシー読み取りトークン、応答本文が入らないことを確かめる。

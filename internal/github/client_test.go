@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/failure"
 )
 
 func TestClient_OpensConnectionForEachRequest(t *testing.T) {
@@ -39,13 +39,13 @@ func TestClient_RequestsOverTLS13(t *testing.T) {
 }
 
 // TLS 1.3 を話さないサーバーには要求を送らない。
-func TestClient_ServerWithoutTLS13ReturnsErrTransientFailure(t *testing.T) {
+func TestClient_ServerWithoutTLS13ReturnsTransientFailure(t *testing.T) {
 	//nolint:gosec // G402: TLS 1.3 を話さないサーバーを作り、クライアントが接続しないことを確かめる
 	stub := newAPIStubWithTLS(t, respondBody(marshal(t, recordedInstallation())), &tls.Config{MaxVersion: tls.VersionTLS12})
 
 	got, err := resolve(t, stub.client(t))
 
-	assertRejected(t, got, err, github.ErrTransientFailure)
+	assertRejected(t, got, err, failure.KindTransientFailure)
 	if request := stub.request.Load(); request != nil {
 		t.Errorf("request = %s %s, want none", request.Method, request.URL.Path)
 	}

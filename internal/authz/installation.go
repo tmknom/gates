@@ -20,11 +20,11 @@ type Installation struct {
 func NewInstallation(id, installationOwnerID int64, suspended bool) (Installation, error) {
 	installationID, err := githubid.NewInstallationID(id)
 	if err != nil {
-		return Installation{}, fmt.Errorf("%w: installation id %w", ErrInvalidInstallation, err)
+		return Installation{}, fmt.Errorf("%w: %w %w", ErrInvalidInstallation, ErrInvalidInstallationID, err)
 	}
 	ownerID, err := githubid.NewOwnerID(installationOwnerID)
 	if err != nil {
-		return Installation{}, fmt.Errorf("%w: installation owner id %w", ErrInvalidInstallation, err)
+		return Installation{}, fmt.Errorf("%w: %w %w", ErrInvalidInstallation, ErrInvalidInstallationOwnerID, err)
 	}
 	return Installation{id: installationID, installationOwnerID: ownerID, suspended: suspended}, nil
 }

@@ -2,9 +2,9 @@ package tokenissuer
 
 import (
 	"context"
-	"fmt"
 	"time"
 
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/revocation"
 )
@@ -13,31 +13,32 @@ import (
 const responseReserve = time.Second
 
 // revokeAfterVerificationFailure は、照合を通らなかった発行結果にトークン文字列があれば失効を試み、照合失敗に失効の結果を添える。
-func (i *TokenIssuer) revokeAfterVerificationFailure(ctx context.Context, result github.IssuanceResult, verification error) error {
+// 失効を試みて失敗した場合は、照合失敗の拒否の理由の後ろに、失効の失敗の理由を足す。
+func (i *TokenIssuer) revokeAfterVerificationFailure(ctx context.Context, result github.IssuanceResult, reason failure.Reason) error {
+	verification := failure.VerificationFailure(reason)
 	token, ok := result.Token()
 	if !ok {
 		return &VerificationFailure{verification: verification, outcome: revocation.NotAttempted}
 	}
 	ctx, cancel := revocationContext(ctx)
 	defer cancel()
-	if err := i.client.Revoke(ctx, token); err != nil {
-		return &VerificationFailure{verification: verification, outcome: revocation.Failed, revocationErr: err}
+	if revocationReason, failed := i.client.Revoke(ctx, token); failed {
+		return &VerificationFailure{verification: verification.WithRevocationFailure(revocationReason), outcome: revocation.Failed}
 	}
 	return &VerificationFailure{verification: verification, outcome: revocation.Succeeded}
 }
 
 // revokePolicyReadToken は、ポリシー読み取りトークンの失効を試み、その結果と、段階の error を返す。
-// 失効を試みて失敗し、段階が error で終わる場合は、その文言に失効の失敗の理由を添える。
-// 失効の失敗は失敗の種別ではないため、段階の error の Unwrap に含めず、文言だけを足す。
+// 失効を試みて失敗し、段階が失敗で終わる場合は、その失敗の値の後ろに失効の失敗の理由を足す。失効の失敗は失敗の種別ではないため、種別は段階の失敗のままである。
 func (i *TokenIssuer) revokePolicyReadToken(ctx context.Context, token github.PolicyReadToken, stageErr error) (revocation.Outcome, error) {
 	ctx, cancel := revocationContext(ctx)
 	defer cancel()
-	revocationErr := i.client.RevokePolicyReadToken(ctx, token)
-	if revocationErr == nil {
+	revocationReason, failed := i.client.RevokePolicyReadToken(ctx, token)
+	if !failed {
 		return revocation.Succeeded, stageErr
 	}
 	if stageErr != nil {
-		stageErr = fmt.Errorf("%w; %s", stageErr, revocationErr.Error())
+		stageErr = stageFailure(stageErr).WithRevocationFailure(revocationReason)
 	}
 	return revocation.Failed, stageErr
 }

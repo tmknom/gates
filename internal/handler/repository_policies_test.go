@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
-	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/revocation"
 	"github.com/tmknom/gates/internal/tokenissuer"
@@ -46,7 +46,7 @@ func TestHandle_RepositoryCountOverLimitUnderEnforcementDoesNotCallTokenIssuer(t
 }
 
 func TestHandle_RepositoryCountOverLimitWithoutEnforcementCallsTokenIssuer(t *testing.T) {
-	tokenIssuer := &tokenIssuerStub{err: github.ErrTransientFailure}
+	tokenIssuer := &tokenIssuerStub{err: failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("request failed")))}
 
 	inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, payloadOfRepositories(t, 11))
 
@@ -145,7 +145,7 @@ func TestHandle_ProtectedRepositoryAllowedOnlyByProtectedRepositoriesIsDenied(t 
 
 //trace:checks AC-QUALITY-001 AC-ISSUANCE-011
 func TestHandle_RepositoryPolicyFetchFailureWritesPolicyReadRevocation(t *testing.T) {
-	err := fmt.Errorf("fetch repository policy: repositories[0]: %w", github.ErrTransientFailure)
+	err := failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("request failed")))
 	tokenIssuer := &tokenIssuerStub{err: err, policyReadRevocation: revocation.Failed}
 
 	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, validPayload(t))
@@ -160,7 +160,7 @@ func TestHandle_RepositoryPolicyFetchFailureWritesPolicyReadRevocation(t *testin
 // panic を回復した記録は Token Issuer の結果を受け取っていないため、ポリシー読み取りトークンの失効の結果を持たない。
 func TestHandle_RecoveredPanicDoesNotWritePolicyReadRevocation(t *testing.T) {
 	// 失効の結果のない照合失敗は、監査記録の結果を作るときに panic する
-	err := fmt.Errorf("issue: %w", tokenissuer.ErrVerificationFailure)
+	err := failure.VerificationFailure(failure.NewReason(failure.NewCondition("repository_selection is not selected")))
 	tokenIssuer := &tokenIssuerStub{err: err, policyReadRevocation: revocation.Succeeded}
 
 	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, validPayload(t))

@@ -2,10 +2,10 @@ package tokenissuer
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
@@ -13,6 +13,12 @@ import (
 
 // repositoryPolicyFetchBudget は、リポジトリポリシーの取得の合計の予算で、最初の取得から数える。値の理由は Lambda Design の「Call Time Budget」に記述する。
 const repositoryPolicyFetchBudget = 15 * time.Second
+
+// 段階の名前と、取得の失敗の対象の位置である。段階の名前を前置する理由は Lambda Design の「応答とエラー文言に出す情報」に記述する。
+var (
+	conditionIssuePolicyReadToken  = failure.NewCondition("issue policy read token")
+	conditionFetchRepositoryPolicy = failure.NewCondition("fetch repository policy: repositories[%d]")
+)
 
 // repositoryPolicyReading は、リポジトリポリシーを読んだ対象と、その取得の結果の組である。
 type repositoryPolicyReading struct {
@@ -28,17 +34,16 @@ func (i *TokenIssuer) readRepositoryPolicies(ctx context.Context, appJWT github.
 	result, err := i.client.IssuePolicyReadToken(ctx, appJWT, grant)
 	if err != nil {
 		// 発行 API の失敗は発行結果を持たず、トークン文字列がないため失効を試みない
-		return nil, revocation.NotAttempted, fmt.Errorf("issue policy read token: %w", err)
+		return nil, revocation.NotAttempted, stageFailure(err).Prefixed(conditionIssuePolicyReadToken)
 	}
 	outcome = revocation.NotAttempted
 	if token, ok := result.PolicyReadToken(); ok {
 		// 照合、取得、panic のどれで抜けても失効を試みるよう、トークン文字列を読んだ直後に置く（Lambda Design の「GitHub App JWT」）
 		defer func() { outcome, err = i.revokePolicyReadToken(ctx, token, err) }()
 	}
-	verified, err := verifyPolicyReadToken(result, grant, i.allowedOwner, i.protectedRepositories, i.now())
-	if err != nil {
-		// 段階名を足す理由は Lambda Design の「応答とエラー文言に出す情報」に記述する
-		return nil, outcome, fmt.Errorf("issue policy read token: %w", err)
+	verified, reason, denied := verifyPolicyReadToken(result, grant, i.allowedOwner, i.protectedRepositories, i.now())
+	if denied {
+		return nil, outcome, failure.VerificationFailure(reason).Prefixed(conditionIssuePolicyReadToken)
 	}
 	readings, err = i.fetchRepositoryPolicies(ctx, verified)
 	return readings, outcome, err
@@ -55,7 +60,7 @@ func (i *TokenIssuer) fetchRepositoryPolicies(ctx context.Context, verified veri
 	for j, target := range verified.targets {
 		fetchResult, err := i.client.FetchRepositoryPolicy(ctx, verified.token, target.fullName)
 		if err != nil {
-			return nil, fmt.Errorf("fetch repository policy: repositories[%d]: %w", j, err)
+			return nil, stageFailure(err).Prefixed(conditionFetchRepositoryPolicy, failure.Position(j))
 		}
 		readings = append(readings, repositoryPolicyReading{target: target, fetchResult: fetchResult})
 	}

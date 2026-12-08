@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json/jsontext"
-	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/repository"
 	"github.com/tmknom/gates/internal/repositorypolicy"
@@ -176,27 +176,25 @@ func TestFetchRepositoryPolicy_StatusFailure(t *testing.T) {
 		status int
 		header map[string]string
 		body   string
-		want   error
+		want   failure.Kind
 	}{
-		{name: "status 403 not accessible by integration", status: 403, body: marshal(t, recordedNotAccessible()), want: github.ErrInternalFailure},
-		{name: "status 403 with exhausted rate limit", status: 403, header: map[string]string{"X-Ratelimit-Remaining": "0"}, body: failureBody, want: github.ErrTransientFailure},
-		{name: "status 403 with Retry-After", status: 403, header: map[string]string{"Retry-After": "60"}, body: failureBody, want: github.ErrTransientFailure},
-		{name: "status 401", status: 401, body: failureBody, want: github.ErrInternalFailure},
-		{name: "status 429", status: 429, body: failureBody, want: github.ErrTransientFailure},
-		{name: "status 500", status: 500, body: failureBody, want: github.ErrTransientFailure},
-		{name: "status 204", status: 204, want: github.ErrInternalFailure},
+		{name: "status 403 not accessible by integration", status: 403, body: marshal(t, recordedNotAccessible()), want: failure.KindInternalFailure},
+		{name: "status 403 with exhausted rate limit", status: 403, header: map[string]string{"X-Ratelimit-Remaining": "0"}, body: failureBody, want: failure.KindTransientFailure},
+		{name: "status 403 with Retry-After", status: 403, header: map[string]string{"Retry-After": "60"}, body: failureBody, want: failure.KindTransientFailure},
+		{name: "status 401", status: 401, body: failureBody, want: failure.KindInternalFailure},
+		{name: "status 429", status: 429, body: failureBody, want: failure.KindTransientFailure},
+		{name: "status 500", status: 500, body: failureBody, want: failure.KindTransientFailure},
+		{name: "status 204", status: 204, want: failure.KindInternalFailure},
 		// 200 以外の 2xx は、ファイルの応答と同じ本文でも読まない
-		{name: "status 201 with a file body", status: 201, body: marshal(t, recordedContents(recordedDocument)), want: github.ErrInternalFailure},
+		{name: "status 201 with a file body", status: 201, body: marshal(t, recordedContents(recordedDocument)), want: failure.KindInternalFailure},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns "+tt.want.Error(), func(t *testing.T) {
+		t.Run(tt.name+" returns "+kindNotations[tt.want], func(t *testing.T) {
 			got, err := fetchRepositoryPolicy(t, newAPIStub(t, respondContents(tt.status, tt.header, tt.body)).client(t))
 
 			assertFetchFailed(t, got, err, tt.want)
-			for _, value := range []string{"status " + strconv.Itoa(tt.status), labeledRequestID} {
-				if !strings.Contains(err.Error(), value) {
-					t.Errorf("error message %q does not contain %q", err.Error(), value)
-				}
+			if want := kindNotations[tt.want] + ": status " + strconv.Itoa(tt.status) + ", " + labeledRequestID; err.Error() != want {
+				t.Errorf("error message = %q, want %q", err.Error(), want)
 			}
 		})
 	}
@@ -220,14 +218,14 @@ func TestFetchRepositoryPolicy_DoesNotFollowRedirect(t *testing.T) {
 
 	got, err := fetchRepositoryPolicy(t, stub.client(t))
 
-	assertFetchFailed(t, got, err, github.ErrInternalFailure)
+	assertFetchFailed(t, got, err, failure.KindInternalFailure)
 	if n := redirected.Load(); n != 0 {
 		t.Errorf("redirect target received %d requests, want 0", n)
 	}
 }
 
 //trace:checks AC-QUALITY-001 AC-QUALITY-002
-func TestFetchRepositoryPolicy_CommunicationFailureReturnsErrTransientFailure(t *testing.T) {
+func TestFetchRepositoryPolicy_CommunicationFailureReturnsTransientFailure(t *testing.T) {
 	closeConnection := func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
@@ -248,30 +246,39 @@ func TestFetchRepositoryPolicy_CommunicationFailureReturnsErrTransientFailure(t 
 		<-r.Context().Done()
 	}
 
+	// 応答のヘッダーに request ID がないため、本文を読めない失敗は空の request ID を書く
+	const (
+		requestFailed    = "transient failure: request failed"
+		bodyCannotBeRead = `transient failure: response body cannot be read, github request id ""`
+	)
 	tests := []struct {
 		name    string
 		handler http.HandlerFunc
+		reason  string
 	}{
-		{name: "connection closed before the response", handler: closeConnection},
-		{name: "connection closed while reading the body", handler: truncateBody},
-		{name: "deadline exceeded after the request is sent", handler: waitForCancel},
-		{name: "deadline exceeded while reading the body", handler: waitForCancelInBody},
+		{name: "connection closed before the response", handler: closeConnection, reason: requestFailed},
+		{name: "connection closed while reading the body", handler: truncateBody, reason: bodyCannotBeRead},
+		{name: "deadline exceeded after the request is sent", handler: waitForCancel, reason: requestFailed},
+		{name: "deadline exceeded while reading the body", handler: waitForCancelInBody, reason: bodyCannotBeRead},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrTransientFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns transient failure", func(t *testing.T) {
 			client := newAPIStub(t, tt.handler).client(t)
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
 
 			got, err := client.FetchRepositoryPolicy(ctx, issuedPolicyReadToken(t), fullName(t, policyFullName))
 
-			assertFetchFailed(t, got, err, github.ErrTransientFailure)
+			assertFetchFailed(t, got, err, failure.KindTransientFailure)
+			if err.Error() != tt.reason {
+				t.Errorf("error message = %q, want %q", err.Error(), tt.reason)
+			}
 		})
 	}
 }
 
 //trace:checks AC-QUALITY-001 AC-QUALITY-002
-func TestFetchRepositoryPolicy_ExpiredContextReturnsErrTransientFailure(t *testing.T) {
+func TestFetchRepositoryPolicy_ExpiredContextReturnsTransientFailure(t *testing.T) {
 	client := newAPIStub(t, respondBody(marshal(t, recordedContents(recordedDocument)))).client(t)
 	token := issuedPolicyReadToken(t)
 	ctx, cancel := context.WithTimeout(t.Context(), -time.Second)
@@ -279,7 +286,7 @@ func TestFetchRepositoryPolicy_ExpiredContextReturnsErrTransientFailure(t *testi
 
 	got, err := client.FetchRepositoryPolicy(ctx, token, fullName(t, policyFullName))
 
-	assertFetchFailed(t, got, err, github.ErrTransientFailure)
+	assertFetchFailed(t, got, err, failure.KindTransientFailure)
 }
 
 func TestFetchRepositoryPolicy_BodyAtTheLimitIsRead(t *testing.T) {
@@ -298,7 +305,7 @@ func TestFetchRepositoryPolicy_BodyAtTheLimitIsRead(t *testing.T) {
 // 形が想定と異なる 200 の応答を、ファイルの有無を示さない内部障害にすることを確かめる。
 //
 //trace:checks AC-QUALITY-002
-func TestFetchRepositoryPolicy_UnexpectedBodyReturnsErrInternalFailure(t *testing.T) {
+func TestFetchRepositoryPolicy_UnexpectedBodyReturnsInternalFailure(t *testing.T) {
 	file := func(t *testing.T) string { return marshal(t, recordedContents(recordedDocument)) }
 	// appendMembers は、ファイルの応答の最上位のオブジェクトの末尾に members を足す。
 	// 末尾に置くのは、復号が途中で止まっても分類に使うフィールドを読み終えた後で拒否されることを確かめるためである
@@ -313,64 +320,77 @@ func TestFetchRepositoryPolicy_UnexpectedBodyReturnsErrInternalFailure(t *testin
 		return func(t *testing.T) string { return marshal(t, withoutField(recordedContents(recordedDocument), name)) }
 	}
 
+	const (
+		notObjectOrArray  = "response is neither a JSON object nor an array"
+		notObject         = "response is not a JSON object"
+		notArray          = "response is not a JSON array"
+		typeNotString     = "type is not a string"
+		sizeInvalid       = "size is not a non-negative integer"
+		encodingNotBase64 = "encoding is not base64"
+		contentNotString  = "content is not a string"
+		contentNotBase64  = "content is not base64"
+		lengthMismatch    = "decoded content length does not match size"
+	)
+	sizeExceeded := "response exceeds " + strconv.Itoa(repositoryPolicySizeLimit) + " bytes"
 	tests := []struct {
-		name string
-		body func(*testing.T) string
+		name      string
+		body      func(*testing.T) string
+		condition string
 	}{
-		{name: "body over the size limit", body: func(t *testing.T) string { return padded(file(t), repositoryPolicySizeLimit+1) }},
-		{name: "non JSON body", body: func(*testing.T) string { return "<html>" + responseMarker }},
-		{name: "object with trailing data", body: func(t *testing.T) string { return file(t) + "[]" }},
-		{name: "broken array", body: func(*testing.T) string { return `[{"name":"` + responseMarker }},
-		{name: "invalid UTF-8", body: func(t *testing.T) string { return appendMembers(t, "\"name\":\"\xff\"") }},
-		{name: "duplicate top level name", body: func(t *testing.T) string { return appendMembers(t, `"type":"file"`) }},
-		{name: "duplicate unread top level name", body: func(t *testing.T) string { return appendMembers(t, `"sha":"`+responseMarker+`"`) }},
-		{name: "duplicate nested name", body: func(t *testing.T) string { return appendMembers(t, `"extra":{"self":"a","self":"b"}`) }},
-		{name: "duplicate name in an array element", body: func(*testing.T) string { return `[{"name":"a","name":"b"}]` }},
-		{name: "top level string", body: func(*testing.T) string { return `"file"` }},
-		{name: "top level null", body: func(*testing.T) string { return `null` }},
-		{name: "empty body", body: func(*testing.T) string { return `` }},
-		{name: "type missing", body: fileWithoutField("type")},
-		{name: "type null", body: fileWithField("type", `null`)},
-		{name: "type number", body: fileWithField("type", `1`)},
-		{name: "size missing", body: fileWithoutField("size")},
-		{name: "size null", body: fileWithField("size", `null`)},
-		{name: "size negative", body: fileWithField("size", `-58`)},
-		{name: "size fraction notation", body: fileWithField("size", `58.0`)},
-		{name: "size exponent notation", body: fileWithField("size", `5.8e1`)},
-		{name: "size string", body: fileWithField("size", `"58"`)},
+		{name: "body over the size limit", body: func(t *testing.T) string { return padded(file(t), repositoryPolicySizeLimit+1) }, condition: sizeExceeded},
+		{name: "non JSON body", body: func(*testing.T) string { return "<html>" + responseMarker }, condition: notObjectOrArray},
+		{name: "object with trailing data", body: func(t *testing.T) string { return file(t) + "[]" }, condition: notObject},
+		{name: "broken array", body: func(*testing.T) string { return `[{"name":"` + responseMarker }, condition: notArray},
+		{name: "invalid UTF-8", body: func(t *testing.T) string { return appendMembers(t, "\"name\":\"\xff\"") }, condition: notObject},
+		{name: "duplicate top level name", body: func(t *testing.T) string { return appendMembers(t, `"type":"file"`) }, condition: notObject},
+		{name: "duplicate unread top level name", body: func(t *testing.T) string { return appendMembers(t, `"sha":"`+responseMarker+`"`) }, condition: notObject},
+		{name: "duplicate nested name", body: func(t *testing.T) string { return appendMembers(t, `"extra":{"self":"a","self":"b"}`) }, condition: notObject},
+		{name: "duplicate name in an array element", body: func(*testing.T) string { return `[{"name":"a","name":"b"}]` }, condition: notArray},
+		{name: "top level string", body: func(*testing.T) string { return `"file"` }, condition: notObjectOrArray},
+		{name: "top level null", body: func(*testing.T) string { return `null` }, condition: notObjectOrArray},
+		{name: "empty body", body: func(*testing.T) string { return `` }, condition: notObjectOrArray},
+		{name: "type missing", body: fileWithoutField("type"), condition: typeNotString},
+		{name: "type null", body: fileWithField("type", `null`), condition: typeNotString},
+		{name: "type number", body: fileWithField("type", `1`), condition: typeNotString},
+		{name: "size missing", body: fileWithoutField("size"), condition: sizeInvalid},
+		{name: "size null", body: fileWithField("size", `null`), condition: sizeInvalid},
+		{name: "size negative", body: fileWithField("size", `-58`), condition: sizeInvalid},
+		{name: "size fraction notation", body: fileWithField("size", `58.0`), condition: sizeInvalid},
+		{name: "size exponent notation", body: fileWithField("size", `5.8e1`), condition: sizeInvalid},
+		{name: "size string", body: fileWithField("size", `"58"`), condition: sizeInvalid},
 		// 空のファイルでは、読めない size を 0 と読むと長さの照合を通る
-		{name: "size null for the empty file", body: func(t *testing.T) string { return marshal(t, withField(recordedContents(""), "size", `null`)) }},
+		{name: "size null for the empty file", body: func(t *testing.T) string { return marshal(t, withField(recordedContents(""), "size", `null`)) }, condition: sizeInvalid},
 		{name: "size fraction notation for the empty file", body: func(t *testing.T) string {
 			return marshal(t, withField(recordedContents(""), "size", `0.0`))
-		}},
-		{name: "size over uint64", body: fileWithField("size", `18446744073709551616`)},
-		{name: "encoding none", body: fileWithField("encoding", `"none"`)},
-		{name: "encoding missing", body: fileWithoutField("encoding")},
-		{name: "content missing", body: fileWithoutField("content")},
-		{name: "content null", body: fileWithField("content", `null`)},
-		{name: "content number", body: fileWithField("content", `1`)},
+		}, condition: sizeInvalid},
+		{name: "size over uint64", body: fileWithField("size", `18446744073709551616`), condition: sizeInvalid},
+		{name: "encoding none", body: fileWithField("encoding", `"none"`), condition: encodingNotBase64},
+		{name: "encoding missing", body: fileWithoutField("encoding"), condition: encodingNotBase64},
+		{name: "content missing", body: fileWithoutField("content"), condition: contentNotString},
+		{name: "content null", body: fileWithField("content", `null`), condition: contentNotString},
+		{name: "content number", body: fileWithField("content", `1`), condition: contentNotString},
 		// 不正な文字の前までを復号すると size と同じ長さになり、長さの照合では拒否されない
 		{name: "content not base64", body: func(t *testing.T) string {
 			return marshal(t, withField(recordedContents(recordedDocument), "content", marshal(t, contentsBase64(recordedDocument)+"!")))
-		}},
+		}, condition: contentNotBase64},
 		// 空のファイルでは、読めない content を空文字列と読むと長さの照合を通る
-		{name: "content missing for the empty file", body: func(t *testing.T) string { return marshal(t, withoutField(recordedContents(""), "content")) }},
+		{name: "content missing for the empty file", body: func(t *testing.T) string { return marshal(t, withoutField(recordedContents(""), "content")) }, condition: contentNotString},
 		{name: "content null for the empty file", body: func(t *testing.T) string {
 			return marshal(t, withField(recordedContents(""), "content", `null`))
-		}},
+		}, condition: contentNotString},
 		{name: "content number for the empty file", body: func(t *testing.T) string {
 			return marshal(t, withField(recordedContents(""), "content", `0`))
-		}},
-		{name: "decoded length shorter than size", body: fileWithField("size", strconv.Itoa(len(recordedDocument)+1))},
-		{name: "decoded length longer than size", body: fileWithField("size", strconv.Itoa(len(recordedDocument)-1))},
+		}, condition: contentNotString},
+		{name: "decoded length shorter than size", body: fileWithField("size", strconv.Itoa(len(recordedDocument)+1)), condition: lengthMismatch},
+		{name: "decoded length longer than size", body: fileWithField("size", strconv.Itoa(len(recordedDocument)-1)), condition: lengthMismatch},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name+" returns ErrInternalFailure", func(t *testing.T) {
+		t.Run(tt.name+" returns internal failure", func(t *testing.T) {
 			got, err := fetchRepositoryPolicy(t, newAPIStub(t, respondBody(tt.body(t))).client(t))
 
-			assertFetchFailed(t, got, err, github.ErrInternalFailure)
-			if !strings.Contains(err.Error(), labeledRequestID) {
-				t.Errorf("error message %q does not contain %q", err.Error(), labeledRequestID)
+			assertFetchFailed(t, got, err, failure.KindInternalFailure)
+			if want := "internal failure: " + tt.condition + ", " + labeledRequestID; err.Error() != want {
+				t.Errorf("error message = %q, want %q", err.Error(), want)
 			}
 		})
 	}
@@ -381,12 +401,15 @@ func TestFetchRepositoryPolicy_UnexpectedBodyReturnsErrInternalFailure(t *testin
 //trace:checks AC-QUALITY-002
 func TestFetchRepositoryPolicy_DotSegmentRepositoryNameIsNotSent(t *testing.T) {
 	for _, name := range []string{".", ".."} {
-		t.Run("repository name "+name+" returns ErrInternalFailure without request", func(t *testing.T) {
+		t.Run("repository name "+name+" returns internal failure without request", func(t *testing.T) {
 			stub := newAPIStub(t, respondBody(marshal(t, recordedContents(recordedDocument))))
 
 			got, err := stub.client(t).FetchRepositoryPolicy(t.Context(), issuedPolicyReadToken(t), fullName(t, allowedOwnerName+"/"+name))
 
-			assertFetchFailed(t, got, err, github.ErrInternalFailure)
+			assertFetchFailed(t, got, err, failure.KindInternalFailure)
+			if want := "internal failure: repository name is a dot segment"; err.Error() != want {
+				t.Errorf("error message = %q, want %q", err.Error(), want)
+			}
 			if stub.request.Load() != nil {
 				t.Error("FetchRepositoryPolicy sent a request")
 			}
@@ -532,16 +555,11 @@ func contentsBase64(document string) string {
 	return b.String()
 }
 
-// assertFetchFailed は失敗の種別が一つだけで、取得の結果を返さず、エラー文言にトークン、応答本文、文書の内容、完全名が入らないことを確かめる。
-func assertFetchFailed(t *testing.T, got repositorypolicy.FetchResult, err, want error) {
+// assertFetchFailed は失敗の種別と、取得の結果を返さず、エラー文言にトークン、応答本文、文書の内容、完全名が入らないことを確かめる。
+func assertFetchFailed(t *testing.T, got repositorypolicy.FetchResult, err error, want failure.Kind) {
 	t.Helper()
-	if !errors.Is(err, want) {
-		t.Fatalf("FetchRepositoryPolicy error = %v, want %v", err, want)
-	}
-	for _, other := range []error{github.ErrTransientFailure, github.ErrInternalFailure} {
-		if !errors.Is(other, want) && errors.Is(err, other) {
-			t.Errorf("FetchRepositoryPolicy error = %v, also matches %v", err, other)
-		}
+	if !hasKind(err, want) {
+		t.Fatalf("FetchRepositoryPolicy error = %v, want %s", err, kindNotations[want])
 	}
 	if got != (repositorypolicy.FetchResult{}) {
 		t.Errorf("FetchRepositoryPolicy = %+v, want the zero value", got)

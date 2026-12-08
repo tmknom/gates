@@ -2,16 +2,21 @@ package tokenissuer
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
+)
+
+// GitHub API の呼び出しの段階の名前である。段階の名前を前置する理由は Lambda Design の「応答とエラー文言に出す情報」に記述する。
+var (
+	conditionResolveInstallation = failure.NewCondition("resolve installation")
+	conditionIssue               = failure.NewCondition("issue")
 )
 
 // TokenIssuer は、KMS Signer と GitHub Client を使って Installation Access Token を発行する Token Issuer である。
@@ -57,7 +62,7 @@ func NewTokenIssuer(signer kmsSigner, client *github.Client, allowedOwner authz.
 // IssueInstallationAccessToken は、署名、Installation の解決、許可の確定、発行、発行結果の照合を一つの操作として行い、返却可能な発行結果だけを返す。
 // リポジトリポリシーを適用するデプロイでは、発行許可の確定の前に、ポリシー読み取りトークンでリポジトリポリシーを読む。
 // GitHub App JWT は 1 回だけ作り、Installation の解決と発行の両方に使い、戻り値にもエラーにも出さない。
-// 失敗はどの段階でも失敗の種別のまま返す。照合失敗は *VerificationFailure で、利用者に返すトークンの失効の結果を持つ。
+// 失敗はどの段階でも失敗の値で返し、KMS Signer と Authorization の失敗の値は包まない。照合失敗は *VerificationFailure で、利用者に返すトークンの失効の結果を持つ。
 // 2 つ目の戻り値はポリシー読み取りトークンの失効の結果で、error を返すときも返す。ポリシー読み取りトークンの発行 API を呼ばなかった場合はゼロ値である。
 func (i *TokenIssuer) IssueInstallationAccessToken(ctx context.Context, authorization Authorization) (ReturnableIssuanceResult, revocation.Outcome, error) {
 	appJWT, err := i.signer.Sign(ctx)
@@ -66,8 +71,7 @@ func (i *TokenIssuer) IssueInstallationAccessToken(ctx context.Context, authoriz
 	}
 	installation, err := i.client.ResolveInstallation(ctx, appJWT, i.allowedOwner)
 	if err != nil {
-		// 段階名を足す理由は Lambda Design の「応答とエラー文言に出す情報」に記述する
-		return ReturnableIssuanceResult{}, revocation.Outcome{}, fmt.Errorf("resolve installation: %w", err)
+		return ReturnableIssuanceResult{}, revocation.Outcome{}, stageFailure(err).Prefixed(conditionResolveInstallation)
 	}
 	if i.enforcement == authz.RepositoryPolicyEnforced {
 		return i.issueWithRepositoryPolicies(ctx, appJWT, installation, authorization)
@@ -84,11 +88,11 @@ func (i *TokenIssuer) issueWithRepositoryPolicies(ctx context.Context, appJWT gi
 		return ReturnableIssuanceResult{}, revocation.Outcome{}, err
 	}
 	readings, outcome, err := i.readRepositoryPolicies(ctx, appJWT, policyReadGrant)
-	if errors.Is(err, ErrVerificationFailure) {
-		// ポリシー読み取りトークンの照合失敗では利用者に返すトークンを発行しておらず、その失効を試みていない
-		return ReturnableIssuanceResult{}, outcome, &VerificationFailure{verification: err, outcome: revocation.NotAttempted}
-	}
 	if err != nil {
+		if f := stageFailure(err); f.Kind() == failure.KindVerificationFailure {
+			// ポリシー読み取りトークンの照合失敗では利用者に返すトークンを発行しておらず、その失効を試みていない
+			return ReturnableIssuanceResult{}, outcome, &VerificationFailure{verification: f, outcome: revocation.NotAttempted}
+		}
 		return ReturnableIssuanceResult{}, outcome, err
 	}
 	fetchResults := make([]repositorypolicy.FetchResult, len(readings))
@@ -105,9 +109,9 @@ func (i *TokenIssuer) issueWithRepositoryPolicies(ctx context.Context, appJWT gi
 	if err != nil {
 		return ReturnableIssuanceResult{}, outcome, err
 	}
-	returnable, err := verifyWithPolicyReadTargets(result, tokenGrant, i.allowedOwner, i.protectedRepositories, targets, i.now())
-	if err != nil {
-		return ReturnableIssuanceResult{}, outcome, i.revokeAfterVerificationFailure(ctx, result, err)
+	returnable, reason, denied := verifyWithPolicyReadTargets(result, tokenGrant, i.allowedOwner, i.protectedRepositories, targets, i.now())
+	if denied {
+		return ReturnableIssuanceResult{}, outcome, i.revokeAfterVerificationFailure(ctx, result, reason)
 	}
 	return returnable, outcome, nil
 }
@@ -122,9 +126,9 @@ func (i *TokenIssuer) issueWithoutRepositoryPolicies(ctx context.Context, appJWT
 	if err != nil {
 		return ReturnableIssuanceResult{}, err
 	}
-	returnable, err := verify(result, tokenGrant, i.allowedOwner, i.protectedRepositories, i.now())
-	if err != nil {
-		return ReturnableIssuanceResult{}, i.revokeAfterVerificationFailure(ctx, result, err)
+	returnable, reason, denied := verify(result, tokenGrant, i.allowedOwner, i.protectedRepositories, i.now())
+	if denied {
+		return ReturnableIssuanceResult{}, i.revokeAfterVerificationFailure(ctx, result, reason)
 	}
 	return returnable, nil
 }
@@ -134,7 +138,7 @@ func (i *TokenIssuer) issueWithoutRepositoryPolicies(ctx context.Context, appJWT
 func (i *TokenIssuer) issue(ctx context.Context, appJWT github.AppJWT, tokenGrant authz.TokenGrant) (github.IssuanceResult, error) {
 	result, err := i.client.Issue(ctx, appJWT, tokenGrant)
 	if err != nil {
-		return github.IssuanceResult{}, fmt.Errorf("issue: %w", err)
+		return github.IssuanceResult{}, stageFailure(err).Prefixed(conditionIssue)
 	}
 	return result, nil
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/repository"
 )
@@ -15,7 +16,7 @@ import (
 // 読み取れなかった項目を照合がどう扱うかは、Domain Model の「Issuance Result」に記述する。
 type IssuanceResult struct {
 	// Domain Model の発行結果の項目ではない。照合失敗の調査に使うため、本文を読めたかによらず添える
-	requestID           string
+	requestID           failure.GitHubRequestID
 	token               responseField[InstallationAccessToken]
 	expiresAt           responseField[time.Time]
 	permissions         responseField[permission.Permissions]
@@ -43,7 +44,7 @@ func newResponseField[T any](value T, read bool) responseField[T] {
 }
 
 // GitHubRequestID は、発行応答の GitHub の request ID を返す。Lambda の相関 ID（Request ID）とは別の値である。
-func (r IssuanceResult) GitHubRequestID() string {
+func (r IssuanceResult) GitHubRequestID() failure.GitHubRequestID {
 	return r.requestID
 }
 

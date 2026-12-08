@@ -1,62 +1,30 @@
 package handler
 
 import (
-	"errors"
-
-	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/errorcode"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
-
-// errorCodesByFailureKind は、失敗の種別を sentinel error で返す部品の、その sentinel error を、エラーコードに対応づける。
-// 一時的な障害だけが依存先ごとに行を分ける理由は、Lambda Design の「Failure Handling」に記述する。
-// 内部障害の行は、どの種別にも当たらない失敗と同じエラーコードになるが、部品が定めた種別を表と照合できるよう明示する。
-var errorCodesByFailureKind = []struct {
-	kind error
-	code errorcode.Code
-}{
-	{kind: authz.ErrAuthorizationDenied, code: errorcode.AuthorizationDenied},
-	{kind: authz.ErrInstallationUnavailable, code: errorcode.InstallationUnavailable},
-	{kind: github.ErrTransientFailure, code: errorcode.GitHubAPIUnavailable},
-	{kind: github.ErrIssuanceRejected, code: errorcode.GitHubIssuanceRejected},
-	{kind: github.ErrInternalFailure, code: errorcode.InternalError},
-	{kind: tokenissuer.ErrVerificationFailure, code: errorcode.IssuanceVerificationFailed},
-}
 
 // classification は、部品が返した失敗の分類の結果である。
 type classification struct {
 	code errorcode.Code
-	// failure は、失敗がちょうど一つの種別に当たり、その種別を失敗の値で表しているときだけ持つ。hasFailure が真になる
-	failure    failure.Failure
-	hasFailure bool
+	// failures は、失敗が持つ失敗の値である。監査記録の拒否の理由は、これだけから作る
+	failures []failure.Failure
 }
 
-// classify は、部品が返した失敗を分類し、エラーコードを決める。失敗の値と、errorCodesByFailureKind の sentinel error の両方を受け付ける。
-// どの種別にも当たらない失敗と、複数の種別に当たる失敗は internal_error に写す。失敗の値と sentinel error の両方に当たる失敗と、複数の失敗の値を持つ失敗も、複数の種別に当たる失敗とする。
-// 監査記録の拒否の理由を失敗の値の表記にするかも、同じ判定で決める。理由はどちらも Lambda Design の「Failure Handling」に記述する。
+// classify は、部品が返した失敗を、失敗の値の種別と依存先で分類し、エラーコードを決める。
+// 失敗の値を持たない失敗と、複数の失敗の値を持つ失敗は、ちょうど一つの種別に当たらない失敗として internal_error に写す。理由は Lambda Design の「Failure Handling」に記述する。
 // panic にしないのは、回復した panic の監査記録の拒否の理由が固定の文言になり、衝突した種別を調べる手がかりが消えるためである。
 func classify(err error) classification {
 	failures := failuresIn(err)
-	var matched []errorcode.Code
 	for _, f := range failures {
 		nonzero.Require(f)
-		matched = append(matched, errorCodeOfFailure(f))
 	}
-	for _, entry := range errorCodesByFailureKind {
-		if errors.Is(err, entry.kind) {
-			matched = append(matched, entry.code)
-		}
+	if len(failures) != 1 {
+		return classification{code: errorcode.InternalError, failures: failures}
 	}
-	if len(matched) != 1 {
-		return classification{code: errorcode.InternalError}
-	}
-	if len(failures) == 1 {
-		return classification{code: matched[0], failure: failures[0], hasFailure: true}
-	}
-	return classification{code: matched[0]}
+	return classification{code: errorCodeOfFailure(failures[0]), failures: failures}
 }
 
 // failuresIn は、err と、err が包むエラーのうち、失敗の値をすべて返す。

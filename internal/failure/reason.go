@@ -9,6 +9,8 @@ type Condition struct {
 	format conditionFormat
 }
 
+var conditionGitHubRequestID = NewCondition("github request id %q")
+
 // conditionFormat を非公開の型にし、NewCondition に定数の文字列だけを渡せるようにする。
 // 型付きでない定数は非公開の型に代入できるが、string の変数は代入できないため、実行時の値が条件の文言に入る経路がない。
 type conditionFormat string
@@ -33,6 +35,12 @@ func NewReason(c Condition, values ...Value) Reason {
 // Prefixed は、段階の名前か位置を前に足した拒否の理由を返す。下位の部品が作った理由を、上位の部品が包む代わりに使う。
 func (r Reason) Prefixed(c Condition, values ...Value) Reason {
 	return Reason{text: c.render(values) + ": " + r.text}
+}
+
+// WithGitHubRequestID は、GitHub の request ID を、相関 ID と見分けるラベルを付けて後ろに足した拒否の理由を返す。
+// GitHub API の呼び出しの失敗と照合失敗が、同じ表記で request ID を書くために使う。
+func (r Reason) WithGitHubRequestID(id GitHubRequestID) Reason {
+	return Reason{text: r.text + ", " + conditionGitHubRequestID.render([]Value{id})}
 }
 
 // String は、拒否の理由の表記を返す。
