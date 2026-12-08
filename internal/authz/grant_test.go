@@ -160,21 +160,21 @@ func TestGrant_ErrorDoesNotContainValues(t *testing.T) {
 // 適用するデプロイで、リポジトリポリシーの条件を判定しない発行許可を確定させない（INV-011）。
 //
 //trace:checks AC-AUTHZ-017
-func TestGrant_DeniedByRepositoryPolicyEnforcement(t *testing.T) {
+func TestGrant_RepositoryPolicyEnforcementMismatchIsInternalFailure(t *testing.T) {
 	tests := []struct {
 		name        string
 		enforcement authz.RepositoryPolicyEnforcement
 		wantReason  string
 	}{
 		{
-			name:        "request under repository policy enforcement is denied",
+			name:        "request under repository policy enforcement is an internal failure",
 			enforcement: authz.RepositoryPolicyEnforced,
-			wantReason:  "authorization denied: token grant requires repository policies under repository policy enforcement",
+			wantReason:  "internal failure: token grant requires repository policies under repository policy enforcement",
 		},
 		{
-			name:        "zero repository policy enforcement is denied as not initialized",
+			name:        "zero repository policy enforcement is an internal failure as not initialized",
 			enforcement: authz.RepositoryPolicyEnforcement{},
-			wantReason:  "authorization denied: repository policy enforcement is not initialized",
+			wantReason:  "internal failure: repository policy enforcement is not initialized",
 		},
 	}
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
@@ -183,8 +183,8 @@ func TestGrant_DeniedByRepositoryPolicyEnforcement(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
 			grant, err := authz.Grant(mustNewCaller(t, allowedOwnerID), callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement, mustNewInstallation(t, allowedOwnerID, false))
-			if !hasKind(err, failure.KindAuthorizationDenied) {
-				t.Fatalf("Grant() error = %v, want %v", err, failure.KindAuthorizationDenied)
+			if !hasKind(err, failure.KindInternalFailure) {
+				t.Fatalf("Grant() error = %v, want %v", err, failure.KindInternalFailure)
 			}
 			if err.Error() != tt.wantReason {
 				t.Errorf("Grant() error = %q, want %q", err, tt.wantReason)
@@ -277,25 +277,31 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 			wantReason:   "authorization denied: repositories[0]: repository policy is invalid",
 		},
 		{
-			name:         "zero fetch result is denied as not initialized",
+			name:         "zero fetch result is an internal failure as not initialized",
 			repositories: []string{"Example-Org/app"}, permissions: contentsRead,
 			enforcement:  authz.RepositoryPolicyEnforced,
 			fetchResults: []repositorypolicy.FetchResult{{}},
-			wantReason:   "authorization denied: repositories[0]: repository policy fetch result is not initialized",
+			want:         failure.KindInternalFailure,
+			notWant:      failure.KindAuthorizationDenied,
+			wantReason:   "internal failure: repositories[0]: repository policy fetch result is not initialized",
 		},
 		{
-			name:         "one fewer fetch result than repositories is denied",
+			name:         "one fewer fetch result than repositories is an internal failure",
 			repositories: []string{"Example-Org/app", "Example-Org/lib"}, permissions: contentsRead,
 			enforcement:  authz.RepositoryPolicyEnforced,
 			fetchResults: []repositorypolicy.FetchResult{allowing},
-			wantReason:   "authorization denied: repository policy fetch results count does not match repositories",
+			want:         failure.KindInternalFailure,
+			notWant:      failure.KindAuthorizationDenied,
+			wantReason:   "internal failure: repository policy fetch results count does not match repositories",
 		},
 		{
-			name:         "one more fetch result than repositories is denied",
+			name:         "one more fetch result than repositories is an internal failure",
 			repositories: []string{"Example-Org/app"}, permissions: contentsRead,
 			enforcement:  authz.RepositoryPolicyEnforced,
 			fetchResults: []repositorypolicy.FetchResult{allowing, allowing},
-			wantReason:   "authorization denied: repository policy fetch results count does not match repositories",
+			want:         failure.KindInternalFailure,
+			notWant:      failure.KindAuthorizationDenied,
+			wantReason:   "internal failure: repository policy fetch results count does not match repositories",
 		},
 		{
 			name:         "caller own repository whose policy does not allow the caller is denied",
@@ -362,18 +368,22 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 			wantReason:   "suspended",
 		},
 		{
-			name:         "request without repository policy enforcement is denied",
+			name:         "request without repository policy enforcement is an internal failure",
 			repositories: []string{"Example-Org/app"}, permissions: contentsRead,
 			enforcement:  authz.RepositoryPolicyNotEnforced,
 			fetchResults: []repositorypolicy.FetchResult{allowing},
-			wantReason:   "authorization denied: repository policies are not used without repository policy enforcement",
+			want:         failure.KindInternalFailure,
+			notWant:      failure.KindAuthorizationDenied,
+			wantReason:   "internal failure: repository policies are not used without repository policy enforcement",
 		},
 		{
-			name:         "zero repository policy enforcement is denied as not initialized",
+			name:         "zero repository policy enforcement is an internal failure as not initialized",
 			repositories: []string{"Example-Org/app"}, permissions: contentsRead,
 			enforcement:  authz.RepositoryPolicyEnforcement{},
 			fetchResults: []repositorypolicy.FetchResult{allowing},
-			wantReason:   "authorization denied: repository policy enforcement is not initialized",
+			want:         failure.KindInternalFailure,
+			notWant:      failure.KindAuthorizationDenied,
+			wantReason:   "internal failure: repository policy enforcement is not initialized",
 		},
 		{
 			name:         "11 repositories allowed by their policies are denied by the count limit",

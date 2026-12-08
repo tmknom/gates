@@ -171,11 +171,14 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 }
 
 // ゼロ値の一覧を保護対象なしと読むと、初期化の漏れで保護が外れるため、保護対象を含まない要求も拒否されることを確かめる。
-func TestAuthorize_ZeroProtectedRepositoriesAreDenied(t *testing.T) {
+func TestAuthorize_ZeroProtectedRepositoriesAreInternalFailure(t *testing.T) {
 	req := mustTokenRequest(t, []string{"Example-Org/lib"}, contentsRead)
 	err := authz.Authorize(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), protected.Repositories{}, authz.RepositoryPolicyNotEnforced)
-	if !hasKind(err, failure.KindAuthorizationDenied) {
-		t.Errorf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
+	if !hasKind(err, failure.KindInternalFailure) {
+		t.Fatalf("Authorize() error = %v, want %v", err, failure.KindInternalFailure)
+	}
+	if want := "internal failure: protected repositories are not initialized"; err.Error() != want {
+		t.Errorf("Authorize() error = %q, want %q", err, want)
 	}
 }
 
@@ -223,12 +226,6 @@ func TestAuthorize_RepositoryCountLimitDenied(t *testing.T) {
 			wantReason:   "repositories[10] owner name",
 		},
 		{
-			name:         "zero repository policy enforcement is denied as not initialized",
-			enforcement:  authz.RepositoryPolicyEnforcement{},
-			repositories: repositoriesOf(1),
-			wantReason:   "authorization denied: repository policy enforcement is not initialized",
-		},
-		{
 			name:         "zero repository policy enforcement with a different owner name is denied by the owner name",
 			enforcement:  authz.RepositoryPolicyEnforcement{},
 			repositories: []string{"other-org/app"},
@@ -249,6 +246,18 @@ func TestAuthorize_RepositoryCountLimitDenied(t *testing.T) {
 				t.Errorf("Authorize() error = %q, want it to contain %q", err, tt.wantReason)
 			}
 		})
+	}
+}
+
+//trace:checks AC-AUTHZ-017
+func TestAuthorize_ZeroRepositoryPolicyEnforcementIsInternalFailure(t *testing.T) {
+	req := mustTokenRequest(t, repositoriesOf(1), contentsRead)
+	err := authz.Authorize(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforcement{})
+	if !hasKind(err, failure.KindInternalFailure) {
+		t.Fatalf("Authorize() error = %v, want %v", err, failure.KindInternalFailure)
+	}
+	if want := "internal failure: repository policy enforcement is not initialized"; err.Error() != want {
+		t.Errorf("Authorize() error = %q, want %q", err, want)
 	}
 }
 

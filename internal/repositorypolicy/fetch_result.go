@@ -38,3 +38,8 @@ func NotFile() FetchResult {
 func TooLarge() FetchResult {
 	return FetchResult{kind: tooLarge}
 }
+
+// IsZero は、構築関数を経ていないゼロ値かを返す。
+func (r FetchResult) IsZero() bool {
+	return r.kind == uninitialized
+}

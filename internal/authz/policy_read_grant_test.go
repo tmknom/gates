@@ -102,53 +102,45 @@ func TestGrantPolicyRead_Denied(t *testing.T) {
 // ポリシー読み取り許可は、リポジトリポリシーを適用するデプロイでだけ確定する（INV-020）。
 //
 //trace:checks AC-AUTHZ-017
-func TestGrantPolicyRead_DeniedByRepositoryPolicyEnforcement(t *testing.T) {
+func TestGrantPolicyRead_WithoutRepositoryPolicyEnforcementIsInternalFailure(t *testing.T) {
 	tests := []struct {
-		name         string
-		enforcement  authz.RepositoryPolicyEnforcement
-		repositories []string
-		suspended    bool
-		wantReason   string
+		name      string
+		suspended bool
 	}{
-		{
-			name:         "request without repository policy enforcement is denied",
-			enforcement:  authz.RepositoryPolicyNotEnforced,
-			repositories: repositoriesOf(1),
-			wantReason:   "authorization denied: policy read grant requires repository policy enforcement",
-		},
-		{
-			name:         "11 repositories under repository policy enforcement are denied by the count limit",
-			enforcement:  authz.RepositoryPolicyEnforced,
-			repositories: repositoriesOf(11),
-			wantReason:   "authorization denied: repositories count exceeds the limit under repository policy enforcement",
-		},
-		{
-			name:         "request without repository policy enforcement to a suspended installation is denied by the enforcement",
-			enforcement:  authz.RepositoryPolicyNotEnforced,
-			repositories: repositoriesOf(1),
-			suspended:    true,
-			wantReason:   "authorization denied: policy read grant requires repository policy enforcement",
-		},
+		{name: "request without repository policy enforcement is an internal failure"},
+		{name: "request without repository policy enforcement to a suspended installation is an internal failure by the enforcement", suspended: true},
 	}
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
 	issuablePermissions := mustNewIssuablePermissions(t, issuablePermissionNotations...)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := mustTokenRequest(t, tt.repositories, contentsRead)
-			grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement, mustNewInstallation(t, allowedOwnerID, tt.suspended))
-			if !hasKind(err, failure.KindAuthorizationDenied) {
-				t.Fatalf("GrantPolicyRead() error = %v, want %v", err, failure.KindAuthorizationDenied)
+			req := mustTokenRequest(t, repositoriesOf(1), contentsRead)
+			grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced, mustNewInstallation(t, allowedOwnerID, tt.suspended))
+			if !hasKind(err, failure.KindInternalFailure) {
+				t.Fatalf("GrantPolicyRead() error = %v, want %v", err, failure.KindInternalFailure)
 			}
-			if hasKind(err, failure.KindInstallationUnavailable) {
-				t.Errorf("GrantPolicyRead() error = %v, must not be %v", err, failure.KindInstallationUnavailable)
-			}
-			if err.Error() != tt.wantReason {
-				t.Errorf("GrantPolicyRead() error = %q, want %q", err, tt.wantReason)
+			if want := "internal failure: policy read grant requires repository policy enforcement"; err.Error() != want {
+				t.Errorf("GrantPolicyRead() error = %q, want %q", err, want)
 			}
 			if !grant.IsZero() {
 				t.Error("GrantPolicyRead() returned a non-zero PolicyReadGrant with an error")
 			}
 		})
+	}
+}
+
+//trace:checks AC-AUTHZ-017
+func TestGrantPolicyRead_DeniedByRepositoryCountLimit(t *testing.T) {
+	req := mustTokenRequest(t, repositoriesOf(11), contentsRead)
+	grant, err := authz.GrantPolicyRead(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, mustNewInstallation(t, allowedOwnerID, false))
+	if !hasKind(err, failure.KindAuthorizationDenied) {
+		t.Fatalf("GrantPolicyRead() error = %v, want %v", err, failure.KindAuthorizationDenied)
+	}
+	if want := "authorization denied: repositories count exceeds the limit under repository policy enforcement"; err.Error() != want {
+		t.Errorf("GrantPolicyRead() error = %q, want %q", err, want)
+	}
+	if !grant.IsZero() {
+		t.Error("GrantPolicyRead() returned a non-zero PolicyReadGrant with an error")
 	}
 }
 

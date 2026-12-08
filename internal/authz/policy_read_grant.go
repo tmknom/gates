@@ -27,7 +27,7 @@ func GrantPolicyRead(c caller.Caller, claims stringclaims.StringClaims, req requ
 		return PolicyReadGrant{}, err
 	}
 	if enforcement != RepositoryPolicyEnforced {
-		return PolicyReadGrant{}, denied(conditionPolicyReadEnforcement)
+		return PolicyReadGrant{}, misused(conditionPolicyReadEnforcement)
 	}
 	if err := inst.verifyUsableBy(allowedOwner); err != nil {
 		return PolicyReadGrant{}, err
