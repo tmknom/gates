@@ -69,6 +69,15 @@ policy:
     permissions:
       contents: write
 `
+	exclaimedBranchPolicy = `version: v1alpha1
+policy:
+  - claims:
+      repository_id: "1234567890"
+      repository: allowed-owner/caller-repo
+      ref: "refs/heads/feat!x"
+    permissions:
+      contents: write
+`
 	unrelatedPolicy = `version: v1alpha1
 policy:
   - claims:
@@ -106,6 +115,14 @@ func TestRuntimeEntry_Invoke_WithRepositoryPolicyEnforcement(t *testing.T) {
 			},
 			wantResponse: `{"ok":true,"token":"ghs_issued-token-marker","expires_at":"2026-11-03T12:18:48Z","repositories":["allowed-owner/repo-a","allowed-owner/repo-b"],"permissions":{"contents":"write"},"request_id":"c6af9ac6-7b61-11e6-9a41-93e8deadbeef"}`,
 			wantAudit:    auditOpening + `"result":"success",` + auditClaimsSet + `,` + auditCaller + `,"request":{"repositories":["allowed-owner/repo-a","allowed-owner/repo-b"],"permissions":{"contents":"write"}},` + auditInstallation + `,` + auditPolicyReadRevocationSucceeded + `}`,
+		},
+
+		{
+			name:         "repository policy allowing a claim condition with an exclamation mark returns success",
+			claimsSet:    onExclaimedBranch(defaultClaimsSet),
+			github:       fetchingPolicy(repositoryPolicyFile(exclaimedBranchPolicy)),
+			wantResponse: `{"ok":true,"token":"ghs_issued-token-marker","expires_at":"2026-11-03T12:18:48Z","repositories":["allowed-owner/repo-a"],"permissions":{"contents":"write"},"request_id":"c6af9ac6-7b61-11e6-9a41-93e8deadbeef"}`,
+			wantAudit:    auditOpening + `"result":"success",` + onExclaimedBranch(auditClaimsSet) + `,` + onExclaimedBranch(auditCaller) + `,` + auditRequest + `,` + auditInstallation + `,` + auditPolicyReadRevocationSucceeded + `}`,
 		},
 
 		// 対象の件数の上限

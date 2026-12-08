@@ -66,7 +66,7 @@ func TestReadProtectedRepositories_Invalid(t *testing.T) {
 	}{
 		{name: "invalid UTF-8 stops before decoding", document: "\uFEFFrepositories: \xff\n", want: "must be valid UTF-8"},
 		{name: "text and structure conditions are reported together", document: "\uFEFFrepositories: []\nversion: \"1\"\n", want: "must not contain a byte order mark; document has an unknown key"},
-		{name: "text condition is reported with a syntax error", document: "a: !x [\n", want: "line 1: must not have an explicit tag; line 1: is not valid YAML"},
+		{name: "text condition is reported with a syntax error", document: "\uFEFFa: [\n", want: "must not contain a byte order mark; line 1: is not valid YAML"},
 		{name: "document count and structure conditions are reported together", document: "repositories: {}\n---\n", want: "must be a single document; repositories must be a sequence"},
 	}
 	for _, tt := range tests {

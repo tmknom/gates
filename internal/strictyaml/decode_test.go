@@ -3,6 +3,8 @@ package strictyaml
 import (
 	"slices"
 	"testing"
+
+	yaml "go.yaml.in/yaml/v3"
 )
 
 func TestDecodeDocument(t *testing.T) {
@@ -60,7 +62,7 @@ func TestDecode_Invalid(t *testing.T) {
 	}{
 		{name: "invalid UTF-8 stops before decoding", document: "v: \xff [\n", want: []string{"must be valid UTF-8"}},
 		{name: "unreadable document stops", document: "v: [\n", want: []string{"line 1: is not valid YAML"}},
-		{name: "text and document count conditions are both kept", document: "v: !x a\n---\n", ok: true, want: []string{"line 1: must not have an explicit tag", "must be a single document"}},
+		{name: "text, document count, and tag conditions are all kept", document: "\uFEFFv: !x a\n---\n", ok: true, want: []string{"must not contain a byte order mark", "must be a single document", "line 1: must not have an explicit tag"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,6 +72,60 @@ func TestDecode_Invalid(t *testing.T) {
 			}
 			if !slices.Equal(c.List(), tt.want) {
 				t.Errorf("Decode(%q) conditions = %q, want %q", tt.document, c.List(), tt.want)
+			}
+		})
+	}
+}
+
+// 非特定タグ `!` の付いた値の型とマージキーは、読み取りの関数が確かめる。
+func TestScanTags(t *testing.T) {
+	tests := []struct {
+		name     string
+		document string
+		want     []string
+	}{
+		{name: "untagged scalar has no condition", document: "k: a\n", want: nil},
+		{name: "secondary tag on a scalar returns the condition", document: "k: !!str a\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "secondary tag on a quoted scalar returns the condition", document: "k: !!int \"1\"\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "local tag returns the condition", document: "k: !x a\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "verbatim tag returns the condition", document: "k: !<tag:yaml.org,2002:str> a\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "tag on a flow mapping returns the condition", document: "k: !!map {a: b}\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "tag on a flow sequence returns the condition", document: "k: !!seq [a]\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "tag on a block mapping returns the line of the tag", document: "k: !!map\n  a: b\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "tag on a block sequence returns the line of the tag", document: "k: !!seq\n  - a\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "tag on the top-level mapping returns the condition", document: "!!map\nk: a\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "tag on a key returns the condition", document: "!!str k: a\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "tag in a nested sequence returns its line", document: "a: b\nc:\n  - d: [e, !x f]\n", want: []string{"line 3: must not have an explicit tag"}},
+		{name: "tag after a quoted space and number sign returns the condition", document: "k: {a: \"x #\", b: !!str y}\n", want: []string{"line 1: must not have an explicit tag"}},
+		{name: "each line with a tag returns the condition", document: "a: !x b\nc: d\ne: !!str f\n", want: []string{"line 1: must not have an explicit tag", "line 3: must not have an explicit tag"}},
+		{name: "non-specific tag on a scalar has no condition", document: "k: ! a\n", want: nil},
+		{name: "non-specific tag on an integer has no condition", document: "k: ! 1\n", want: nil},
+		{name: "non-specific tag on a quoted scalar has no condition", document: "k: ! \"a\"\n", want: nil},
+		{name: "non-specific tag on a flow mapping has no condition", document: "k: ! {a: b}\n", want: nil},
+		{name: "non-specific tag on a flow sequence has no condition", document: "k: ! [a]\n", want: nil},
+		{name: "non-specific tag on a block mapping has no condition", document: "k: !\n  a: b\n", want: nil},
+		{name: "non-specific tag on a block sequence has no condition", document: "k: !\n  - a\n", want: nil},
+		{name: "non-specific tag on a key has no condition", document: "! k: a\n", want: nil},
+		{name: "verbatim non-specific tag has no condition", document: "k: !<!> a\n", want: nil},
+		{name: "non-specific tag after a quoted space and number sign has no condition", document: "k: {a: \"x #\", b: ! y}\n", want: nil},
+		{name: "non-specific tag after an anchor has no condition", document: "k: &x ! a\n", want: nil},
+		{name: "non-specific tag after multibyte characters has no condition", document: "k: {a: \"あい\", b: ! y}\n", want: nil},
+		{name: "exclamation mark in a double-quoted scalar has no condition", document: "k: \"a!b\"\n", want: nil},
+		{name: "exclamation mark in a single-quoted scalar has no condition", document: "k: 'a!b'\n", want: nil},
+		{name: "exclamation mark inside a plain scalar has no condition", document: "k: a!b\n", want: nil},
+		{name: "space, number sign, and exclamation mark in one quoted scalar have no condition", document: "k: \"a #b !c\"\n", want: nil},
+		{name: "tag in a comment has no condition", document: "k: a # !!str\n", want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var root yaml.Node
+			if err := yaml.Unmarshal([]byte(tt.document), &root); err != nil {
+				t.Fatalf("yaml.Unmarshal(%q) = %v", tt.document, err)
+			}
+			var c Conditions
+			scanTags(&root, &c)
+			if !slices.Equal(c.List(), tt.want) {
+				t.Errorf("scanTags(%q) conditions = %q, want %q", tt.document, c.List(), tt.want)
 			}
 		})
 	}

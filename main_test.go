@@ -34,7 +34,8 @@ const (
 var now = time.Unix(1793704728, 0).UTC()
 
 // protectedRepositories は、許可 Caller の判定結果の区分ごとに、Caller がその区分に当たる保護対象を並べた一覧である。
-// 最後の allowed は Caller を許し、保護対象との食い違いによる照合失敗の場面が使う。
+// allowed は Caller を許し、保護対象との食い違いによる照合失敗の場面が使う。
+// 最後の exclaimed は、値に ! を含む Claim の条件で、onExclaimedBranch の Caller を許す。
 const protectedRepositories = `repositories:
   - repository:
       id: "3001"
@@ -93,6 +94,16 @@ const protectedRepositories = `repositories:
       - claims:
           repository_id: "1234567890"
           repository: allowed-owner/caller-repo
+        permissions:
+          contents: write
+  - repository:
+      id: "3008"
+      name: exclaimed
+    policy:
+      - claims:
+          repository_id: "1234567890"
+          repository: allowed-owner/caller-repo
+          ref: "refs/heads/feat!x"
         permissions:
           contents: write
 `
@@ -191,6 +202,11 @@ func invoke(t *testing.T, env map[string]string, s scene) (response, log string)
 		t.Fatalf("Invoke returned error: %v", err)
 	}
 	return string(got), strings.ReplaceAll(logs.String(), issuer.url(), issuerPlaceholder)
+}
+
+// onExclaimedBranch は、Claims Set とその監査記録の部分を、ref に ! を含むブランチ refs/heads/feat!x で動いた Caller のものに書き換える。
+func onExclaimedBranch(s string) string {
+	return strings.ReplaceAll(s, "refs/heads/main", "refs/heads/feat!x")
 }
 
 // newTestRuntimeEntry は、環境変数 env の固定設定で、newRuntimeEntry と同じ組み立てを通り、Issuer、KMS、GitHub API の接続先と、時計と、ログの出力先だけを差し替える。

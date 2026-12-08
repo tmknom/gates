@@ -76,6 +76,7 @@ func TestReadMapping(t *testing.T) {
 		{name: "string keys are read in order", document: "v: {b: 1, a: 2}\n", wantKeys: []string{"b", "a"}, wantComplete: true},
 		{name: "quoted merge key is a string key", document: "v: {\"<<\": 1}\n", wantKeys: []string{"<<"}, wantComplete: true},
 		{name: "unquoted merge key is rejected", document: "v: {<<: {}, a: 1}\n", wantKeys: []string{"a"}, want: []string{"line 1: must not have a merge key"}},
+		{name: "unquoted merge key with the non-specific tag is rejected", document: "v: {! <<: {}, a: 1}\n", wantKeys: []string{"a"}, want: []string{"line 1: must not have a merge key"}},
 		{name: "integer key is not a string", document: "v: {1: a}\n", want: []string{"p has a key that is not a string"}},
 		{name: "null key is not a string", document: "v: {~: a}\n", want: []string{"p has a key that is not a string"}},
 		{name: "sequence key is not a string", document: "v: {[a]: b}\n", want: []string{"p has a key that is not a string"}},
@@ -148,6 +149,7 @@ func TestReadString(t *testing.T) {
 		{name: "form the YAML library reads as a date is a string", document: "v: 2001-12-14\n", want: "2001-12-14"},
 		{name: "quoted digits are a string", document: "v: \"123\"\n", want: "123"},
 		{name: "block scalar boolean is a string", document: "v: |-\n  true\n", want: "true"},
+		{name: "plain string with the non-specific tag is the string", document: "v: ! read\n", want: "read"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -161,7 +163,7 @@ func TestReadString(t *testing.T) {
 }
 
 func TestReadString_NotString(t *testing.T) {
-	for _, document := range []string{"v: 123\n", "v: true\n", "v: ~\n", "v:\n", "v: [a]\n", "v: {}\n"} {
+	for _, document := range []string{"v: 123\n", "v: true\n", "v: ~\n", "v:\n", "v: [a]\n", "v: {}\n", "v: ! 123\n", "v: !<!> 123\n"} {
 		t.Run(document, func(t *testing.T) {
 			var c Conditions
 			if _, ok := ReadString(value(t, document), "p", &c); ok {
@@ -175,7 +177,7 @@ func TestReadString_NotString(t *testing.T) {
 }
 
 func TestReadQuoted(t *testing.T) {
-	for _, document := range []string{"v: \"1\"\n", "v: '1'\n", "v: \"\\x31\"\n"} {
+	for _, document := range []string{"v: \"1\"\n", "v: '1'\n", "v: \"\\x31\"\n", "v: ! \"1\"\n"} {
 		t.Run(document, func(t *testing.T) {
 			var c Conditions
 			got, ok := ReadQuoted(value(t, document), "p", &c)
@@ -187,7 +189,7 @@ func TestReadQuoted(t *testing.T) {
 }
 
 func TestReadQuoted_NotQuoted(t *testing.T) {
-	for _, document := range []string{"v: 1\n", "v: |-\n  1\n", "v: [\"1\"]\n"} {
+	for _, document := range []string{"v: 1\n", "v: |-\n  1\n", "v: [\"1\"]\n", "v: ! 1\n"} {
 		t.Run(document, func(t *testing.T) {
 			var c Conditions
 			if _, ok := ReadQuoted(value(t, document), "p", &c); ok {

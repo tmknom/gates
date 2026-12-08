@@ -26,6 +26,14 @@ func TestRuntimeEntry_Invoke_WithoutRepositoryPolicyEnforcement(t *testing.T) {
 			wantAudit:    auditOpening + `"result":"success",` + auditClaimsSet + `,` + auditCaller + `,"request":{"repositories":["allowed-owner/repo-a","allowed-owner/repo-b"],"permissions":{"contents":"write"}},` + auditInstallation + `}`,
 		},
 		{
+			name:         "protected repository allowing a claim condition with an exclamation mark returns success",
+			claimsSet:    onExclaimedBranch(defaultClaimsSet),
+			payload:      `{"version":1,"id_token":"ID_TOKEN","repositories":["allowed-owner/exclaimed"],"permissions":{"contents":"write"}}`,
+			github:       issuing(`{"token":"ghs_issued-token-marker","expires_at":"2026-11-03T12:18:48Z","permissions":{"contents":"write"},"repository_selection":"selected","repositories":[{"id":3008,"full_name":"allowed-owner/exclaimed","owner":{"id":583231}}]}`),
+			wantResponse: `{"ok":true,"token":"ghs_issued-token-marker","expires_at":"2026-11-03T12:18:48Z","repositories":["allowed-owner/exclaimed"],"permissions":{"contents":"write"},"request_id":"c6af9ac6-7b61-11e6-9a41-93e8deadbeef"}`,
+			wantAudit:    auditOpening + `"result":"success",` + onExclaimedBranch(auditClaimsSet) + `,` + onExclaimedBranch(auditCaller) + `,"request":{"repositories":["allowed-owner/exclaimed"],"permissions":{"contents":"write"}},` + auditInstallation + `}`,
+		},
+		{
 			name:         "issuance with metadata:read added returns success with metadata:read",
 			github:       issuing(`{"token":"ghs_issued-token-marker","expires_at":"2026-11-03T12:18:48Z","permissions":{"contents":"write","metadata":"read"},"repository_selection":"selected","repositories":[{"id":1000000001,"full_name":"allowed-owner/repo-a","owner":{"id":583231}}]}`),
 			wantResponse: `{"ok":true,"token":"ghs_issued-token-marker","expires_at":"2026-11-03T12:18:48Z","repositories":["allowed-owner/repo-a"],"permissions":{"contents":"write","metadata":"read"},"request_id":"c6af9ac6-7b61-11e6-9a41-93e8deadbeef"}`,
