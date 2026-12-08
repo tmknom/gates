@@ -5,67 +5,6 @@ import (
 	"testing"
 )
 
-func TestReadRepositoryID(t *testing.T) {
-	var c Conditions
-	got, ok := ReadRepositoryID(value(t, "v: \"100\"\n"), "p", &c)
-	if !ok || got.Int64() != 100 || len(c.List()) != 0 {
-		t.Errorf("ReadRepositoryID = %d, %v with conditions %q, want 100", got.Int64(), ok, c.List())
-	}
-}
-
-func TestReadRepositoryID_Invalid(t *testing.T) {
-	const idFormat = "p must be a positive decimal integer without a sign or leading zeros that fits in int64"
-	tests := []struct {
-		name     string
-		document string
-		want     string
-	}{
-		{name: "unquoted id is not read", document: "v: 100\n", want: "p must be a quoted string"},
-		{name: "zero id", document: "v: \"0\"\n", want: idFormat},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var c Conditions
-			if _, ok := ReadRepositoryID(value(t, tt.document), "p", &c); ok {
-				t.Error("ReadRepositoryID ok = true, want false")
-			}
-			if want := []string{tt.want}; !slices.Equal(c.List(), want) {
-				t.Errorf("conditions = %q, want %q", c.List(), want)
-			}
-		})
-	}
-}
-
-func TestReadRepositoryName(t *testing.T) {
-	var c Conditions
-	got, ok := ReadRepositoryName(value(t, "v: deploy-tools\n"), "p", &c)
-	if !ok || got != "deploy-tools" || len(c.List()) != 0 {
-		t.Errorf("ReadRepositoryName = %q, %v with conditions %q, want %q", got, ok, c.List(), "deploy-tools")
-	}
-}
-
-func TestReadRepositoryName_Invalid(t *testing.T) {
-	tests := []struct {
-		name     string
-		document string
-		want     string
-	}{
-		{name: "integer is not a string", document: "v: 1\n", want: "p must be a string"},
-		{name: "name with owner", document: "v: secret/value\n", want: "p must consist of ASCII letters, digits, '-', '_', or '.'"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var c Conditions
-			if _, ok := ReadRepositoryName(value(t, tt.document), "p", &c); ok {
-				t.Error("ReadRepositoryName ok = true, want false")
-			}
-			if want := []string{tt.want}; !slices.Equal(c.List(), want) {
-				t.Errorf("conditions = %q, want %q", c.List(), want)
-			}
-		})
-	}
-}
-
 func TestReadStringPairs(t *testing.T) {
 	tests := []struct {
 		name     string

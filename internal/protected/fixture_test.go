@@ -1,52 +1,63 @@
 package protected
 
 import (
-	"strings"
 	"testing"
 
+	"github.com/tmknom/gates/internal/allowedcaller"
 	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/repository"
 )
 
-// validDocument は、YAML Formats の書式の例と同じ形の、受理される保護対象の一覧である。
-// 拒否のテストは、この文書の 1 か所だけを replaceOnce で変えて作る。
-const validDocument = `repositories:
-  # 共通基盤
-  - repository:
-      id: "200"
-      name: platform-infra
-    policy:
-      - claims:
-          repository_id: "100"
-          repository: tmknom/deploy-tools
-          ref: refs/heads/main
-        permissions:
-          contents: write
-          pull_requests: read
-  # どの Caller にも許可しない
-  - repository:
-      id: "201"
-      name: audit-records
-    policy: []
-`
-
-// replaceOnce は、document の old を 1 か所だけ new に置き換える。old がなければ、変えたつもりの条件が変わらないため失敗させる。
-func replaceOnce(t *testing.T, document, old, new string) string {
+// validRepositories は、YAML Formats の書式の例と同じ内容の保護対象の一覧である。
+func validRepositories(t *testing.T) Repositories {
 	t.Helper()
-	if !strings.Contains(document, old) {
-		t.Fatalf("document does not contain %q", old)
-	}
-	return strings.Replace(document, old, new, 1)
+	return mustNewRepositories(t,
+		NewRepository(mustRepositoryID(t, 200), "platform-infra", mustNewSet(t,
+			mustNewAllowedCaller(t, []string{"repository_id", "100", "repository", "tmknom/deploy-tools", "ref", "refs/heads/main"}, map[string]string{"contents": "write", "pull_requests": "read"}),
+		)),
+		NewRepository(mustRepositoryID(t, 201), "audit-records", mustNewSet(t)),
+	)
 }
 
-func mustParse(t *testing.T, document string) Repositories {
+func mustNewRepositories(t *testing.T, repositories ...Repository) Repositories {
 	t.Helper()
-	r, err := Parse(document)
-	if err != nil {
-		t.Fatalf("Parse returned error: %v", err)
+	r, invalid := NewRepositories(repositories)
+	if invalid != nil {
+		t.Fatalf("NewRepositories returned %+v", invalid)
 	}
 	return r
+}
+
+func mustNewSet(t *testing.T, callers ...allowedcaller.AllowedCaller) allowedcaller.Set {
+	t.Helper()
+	set, duplicate := allowedcaller.NewSet(callers)
+	if duplicate != nil {
+		t.Fatalf("NewSet returned duplicates %v", duplicate.Indexes)
+	}
+	return set
+}
+
+// mustNewAllowedCaller は、名前と値を交互に並べた Claim の条件と、権限の上限の水準から、許可 Caller を作る。
+func mustNewAllowedCaller(t *testing.T, nameValues []string, levels map[string]string) allowedcaller.AllowedCaller {
+	t.Helper()
+	pairs := make([]allowedcaller.ClaimConditionPair, 0, len(nameValues)/2)
+	for i := 0; i+1 < len(nameValues); i += 2 {
+		pairs = append(pairs, allowedcaller.ClaimConditionPair{Name: nameValues[i], Value: nameValues[i+1]})
+	}
+	condition, invalid := allowedcaller.NewClaimCondition(pairs)
+	if invalid != nil {
+		t.Fatalf("NewClaimCondition(%q) returned %+v", nameValues, invalid)
+	}
+	entries := make([]permission.LimitEntry, 0, len(levels))
+	for name, level := range levels {
+		entries = append(entries, permission.LimitEntry{Name: name, Level: level})
+	}
+	limit, err := permission.NewLimit(entries)
+	if err != nil {
+		t.Fatalf("NewLimit(%v) returned error: %v", levels, err)
+	}
+	return allowedcaller.NewAllowedCaller(condition, limit)
 }
 
 func mustRepositoryID(t *testing.T, value int64) githubid.RepositoryID {

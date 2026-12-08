@@ -22,7 +22,7 @@ var (
 	conditionPolicyReadEnforcement = failure.NewCondition("policy read grant requires repository policy enforcement")
 	conditionGrantEnforcement      = failure.NewCondition("token grant requires repository policies under repository policy enforcement")
 	conditionPoliciesNotEnforced   = failure.NewCondition("repository policies are not used without repository policy enforcement")
-	conditionFetchResultsCount     = failure.NewCondition("repository policy fetch results count does not match repositories")
+	conditionPolicyStatesCount     = failure.NewCondition("repository policy states count does not match repositories")
 )
 
 // denied は、条件 c で拒否した認可拒否の失敗を作る。

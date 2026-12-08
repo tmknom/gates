@@ -9,55 +9,24 @@ import (
 	"github.com/tmknom/gates/internal/stringclaims"
 )
 
-// authorizeDocument は、条件の異なる許可 Caller を持つ保護対象、許可 Caller のない保護対象、別の許可 Caller だけを持つ保護対象、
+// authorizeRepositories は、条件の異なる許可 Caller を持つ保護対象、許可 Caller のない保護対象、別の許可 Caller だけを持つ保護対象、
 // 必須の組のほかの条件を満たさない許可 Caller だけを持つ保護対象を並べる。
-const authorizeDocument = `repositories:
-  - repository:
-      id: "200"
-      name: platform-infra
-    policy:
-      - claims:
-          repository_id: "100"
-          repository: tmknom/deploy-tools
-        permissions:
-          contents: write
-          pull_requests: read
-          repository_projects: admin
-      - claims:
-          repository_id: "100"
-          repository: tmknom/deploy-tools
-          ref: refs/heads/main
-        permissions:
-          issues: write
-      - claims:
-          repository_id: "300"
-          repository: tmknom/release-tools
-        permissions:
-          contents: read
-  - repository:
-      id: "201"
-      name: audit-records
-    policy: []
-  - repository:
-      id: "202"
-      name: shared-config
-    policy:
-      - claims:
-          repository_id: "300"
-          repository: tmknom/release-tools
-        permissions:
-          contents: read
-  - repository:
-      id: "203"
-      name: release-only
-    policy:
-      - claims:
-          repository_id: "100"
-          repository: tmknom/deploy-tools
-          ref: refs/heads/release
-        permissions:
-          contents: read
-`
+func authorizeRepositories(t *testing.T) Repositories {
+	t.Helper()
+	releaseToolsCaller := mustNewAllowedCaller(t, []string{"repository_id", "300", "repository", "tmknom/release-tools"}, map[string]string{"contents": "read"})
+	return mustNewRepositories(t,
+		NewRepository(mustRepositoryID(t, 200), "platform-infra", mustNewSet(t,
+			mustNewAllowedCaller(t, []string{"repository_id", "100", "repository", "tmknom/deploy-tools"}, map[string]string{"contents": "write", "pull_requests": "read", "repository_projects": "admin"}),
+			mustNewAllowedCaller(t, []string{"repository_id", "100", "repository", "tmknom/deploy-tools", "ref", "refs/heads/main"}, map[string]string{"issues": "write"}),
+			releaseToolsCaller,
+		)),
+		NewRepository(mustRepositoryID(t, 201), "audit-records", mustNewSet(t)),
+		NewRepository(mustRepositoryID(t, 202), "shared-config", mustNewSet(t, releaseToolsCaller)),
+		NewRepository(mustRepositoryID(t, 203), "release-only", mustNewSet(t,
+			mustNewAllowedCaller(t, []string{"repository_id", "100", "repository", "tmknom/deploy-tools", "ref", "refs/heads/release"}, map[string]string{"contents": "read"}),
+		)),
+	)
+}
 
 // deployTools、releaseTools、otherCaller は、判定の基準にする Claims Set の Claim である。ケースは、ここから 1 か所だけ変える。
 var (
@@ -77,14 +46,14 @@ func TestRepositories_Authorize(t *testing.T) {
 	)
 	tests := []struct {
 		name         string
-		document     string
+		noProtected  bool
 		claims       map[string]string
 		overrides    map[string]string
 		repositories []string
 		levels       map[string]string
 		wantMessage  string
 	}{
-		{name: "list without protected repositories accepts any request", document: "repositories: []\n", claims: otherCaller, repositories: []string{platform}, levels: map[string]string{"contents": "write"}},
+		{name: "list without protected repositories accepts any request", noProtected: true, claims: otherCaller, repositories: []string{platform}, levels: map[string]string{"contents": "write"}},
 		{name: "request without protected repositories is accepted", claims: otherCaller, repositories: []string{app}, levels: map[string]string{"contents": "write"}},
 		{name: "same level as the permission limit is accepted", claims: deployTools, repositories: []string{platform}, levels: map[string]string{"contents": "write", "pull_requests": "read"}},
 		{name: "protected and unprotected targets allowed for the caller are accepted", claims: deployTools, repositories: []string{app, platform}, levels: map[string]string{"contents": "read"}},
@@ -128,9 +97,9 @@ func TestRepositories_Authorize(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			document := tt.document
-			if document == "" {
-				document = authorizeDocument
+			repositories := authorizeRepositories(t)
+			if tt.noProtected {
+				repositories = mustNewRepositories(t)
 			}
 			claims := maps.Clone(tt.claims)
 			maps.Copy(claims, tt.overrides)
@@ -138,7 +107,7 @@ func TestRepositories_Authorize(t *testing.T) {
 			for _, s := range tt.repositories {
 				requested = append(requested, mustParseFullName(t, s))
 			}
-			reason, denied := mustParse(t, document).Authorize(stringclaims.New(claims), requested, mustNewPermissions(t, tt.levels))
+			reason, denied := repositories.Authorize(stringclaims.New(claims), requested, mustNewPermissions(t, tt.levels))
 			if wantDenied := tt.wantMessage != ""; denied != wantDenied {
 				t.Fatalf("Authorize denied = %v, want %v (reason %q)", denied, wantDenied, reason)
 			}
@@ -153,23 +122,10 @@ func TestRepositories_Authorize(t *testing.T) {
 //
 //trace:checks AC-AUTHZ-018
 func TestRepositories_Authorize_ReasonDoesNotContainClaims(t *testing.T) {
-	const document = `repositories:
-  - repository:
-      id: "200"
-      name: platform-infra
-    policy:
-      - claims:
-          repository_id: "100"
-          repository: secret/deploy-tools
-          secret_claim: secret_value
-        permissions:
-          contents: read
-      - claims:
-          repository_id: "101"
-          repository: secret/other-tools
-        permissions:
-          contents: read
-`
+	repositories := mustNewRepositories(t, NewRepository(mustRepositoryID(t, 200), "platform-infra", mustNewSet(t,
+		mustNewAllowedCaller(t, []string{"repository_id", "100", "repository", "secret/deploy-tools", "secret_claim", "secret_value"}, map[string]string{"contents": "read"}),
+		mustNewAllowedCaller(t, []string{"repository_id", "101", "repository", "secret/other-tools"}, map[string]string{"contents": "read"}),
+	)))
 	tests := []struct {
 		name   string
 		claims map[string]string
@@ -182,7 +138,7 @@ func TestRepositories_Authorize_ReasonDoesNotContainClaims(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			requested := []repository.FullName{mustParseFullName(t, "example-org/platform-infra")}
-			reason, denied := mustParse(t, document).Authorize(stringclaims.New(tt.claims), requested, mustNewPermissions(t, map[string]string{"contents": "read"}))
+			reason, denied := repositories.Authorize(stringclaims.New(tt.claims), requested, mustNewPermissions(t, map[string]string{"contents": "read"}))
 			if !denied {
 				t.Fatal("Authorize did not deny")
 			}

@@ -4,6 +4,7 @@ import (
 	"github.com/tmknom/gates/internal/audit"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/stringclaims"
@@ -27,12 +28,16 @@ func (a issuanceAuthorization) GrantPolicyRead(installation authz.Installation) 
 	return authz.GrantPolicyRead(a.caller, a.claims, a.tokenRequest, h.allowedOwner, h.issuablePermissions, h.protectedRepositories, h.enforcement, installation)
 }
 
-// GrantWithRepositoryPolicies は、取得したリポジトリポリシーで発行許可を確定する。
+// GrantWithRepositoryPolicies は、取得したリポジトリポリシーの文書を読み、その状態で発行許可を確定する。
 func (a issuanceAuthorization) GrantWithRepositoryPolicies(installation authz.Installation, fetchResults []repositorypolicy.FetchResult) (authz.TokenGrant, error) {
 	// どの確定でも詰め、Token Issuer が呼ぶ順序によらず解決した Installation を残す
 	a.record.SetInstallation(installation)
+	policyStates := make([]repositorypolicy.State, len(fetchResults))
+	for j, fetchResult := range fetchResults {
+		policyStates[j] = policydocument.ReadRepositoryPolicy(fetchResult)
+	}
 	h := a.handler
-	return authz.GrantWithRepositoryPolicies(a.caller, a.claims, a.tokenRequest, h.allowedOwner, h.issuablePermissions, h.protectedRepositories, h.enforcement, installation, fetchResults)
+	return authz.GrantWithRepositoryPolicies(a.caller, a.claims, a.tokenRequest, h.allowedOwner, h.issuablePermissions, h.protectedRepositories, h.enforcement, installation, policyStates)
 }
 
 // Grant は、リポジトリポリシーを使わずに発行許可を確定する。

@@ -19,6 +19,7 @@ import (
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
 	"github.com/tmknom/gates/internal/request"
@@ -240,11 +241,11 @@ func verifyResult(t *testing.T, result github.IssuanceResult, granted map[string
 	return verify(result, tokenGrant(t, granted), allowedOwner(t), noProtectedRepositories(t), now)
 }
 
-func mustParseProtectedRepositories(t *testing.T, document string) protected.Repositories {
+func mustReadProtectedRepositories(t *testing.T, document string) protected.Repositories {
 	t.Helper()
-	r, err := protected.Parse(document)
+	r, err := policydocument.ReadProtectedRepositories(document)
 	if err != nil {
-		t.Fatalf("Parse returned error: %v", err)
+		t.Fatalf("ReadProtectedRepositories returned error: %v", err)
 	}
 	return r
 }
@@ -252,13 +253,13 @@ func mustParseProtectedRepositories(t *testing.T, document string) protected.Rep
 // noProtectedRepositories は、保護対象のない一覧である。保護対象との対応の外の規則を確かめるテストが使う。
 func noProtectedRepositories(t *testing.T) protected.Repositories {
 	t.Helper()
-	return mustParseProtectedRepositories(t, "repositories: []\n")
+	return mustReadProtectedRepositories(t, "repositories: []\n")
 }
 
 // protectedRepositoriesOf は、許可 Caller のない保護対象を 1 つ持つ一覧を作る。発行後の照合は許可 Caller を見ないため。
 func protectedRepositoriesOf(t *testing.T, id, name string) protected.Repositories {
 	t.Helper()
-	return mustParseProtectedRepositories(t, "repositories:\n  - repository:\n      id: \""+id+"\"\n      name: "+name+"\n    policy: []\n")
+	return mustReadProtectedRepositories(t, "repositories:\n  - repository:\n      id: \""+id+"\"\n      name: "+name+"\n    policy: []\n")
 }
 
 // newTestTokenIssuer は、リポジトリポリシーを適用しないデプロイの Token Issuer を作る。

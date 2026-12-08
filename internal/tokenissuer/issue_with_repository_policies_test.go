@@ -12,6 +12,7 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
 )
@@ -403,8 +404,12 @@ func (g *repositoryPolicyGrantRecorder) GrantWithRepositoryPolicies(installation
 	if g.grantErr != nil {
 		return authz.TokenGrant{}, g.grantErr
 	}
+	policyStates := make([]repositorypolicy.State, len(fetchResults))
+	for j, fetchResult := range fetchResults {
+		policyStates[j] = policydocument.ReadRepositoryPolicy(fetchResult)
+	}
 	inputs := newGrantInputs(g.t, contentsRead)
-	return authz.GrantWithRepositoryPolicies(inputs.caller, callerClaims, inputs.request, allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced, installation, fetchResults)
+	return authz.GrantWithRepositoryPolicies(inputs.caller, callerClaims, inputs.request, allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced, installation, policyStates)
 }
 
 func (g *repositoryPolicyGrantRecorder) Grant(authz.Installation) (authz.TokenGrant, error) {

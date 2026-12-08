@@ -95,7 +95,7 @@ func TestAuthorize_ProtectedRepositories(t *testing.T) {
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
 	caller := mustNewCaller(t, allowedOwnerID)
 	issuablePermissions := mustNewIssuablePermissions(t, issuablePermissionNotations...)
-	protectedRepositories := mustParseProtectedRepositories(t, protectedRepositoriesDocument)
+	protectedRepositories := testProtectedRepositories(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
@@ -155,7 +155,7 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
 	caller := mustNewCaller(t, allowedOwnerID)
 	issuablePermissions := mustNewIssuablePermissions(t, issuablePermissionNotations...)
-	protectedRepositories := mustParseProtectedRepositories(t, protectedRepositoriesDocument)
+	protectedRepositories := testProtectedRepositories(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
@@ -299,10 +299,10 @@ func TestAuthorize_ErrorDoesNotContainValues(t *testing.T) {
 func TestAuthorizations_JudgeProtectedRepositoriesWithTheGivenClaims(t *testing.T) {
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
 	issuablePermissions := mustNewIssuablePermissions(t, issuablePermissionNotations...)
-	protectedRepositories := mustParseProtectedRepositories(t, protectedRepositoriesDocument)
+	protectedRepositories := testProtectedRepositories(t)
 	req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
 	installation := mustNewInstallation(t, allowedOwnerID, false)
-	allowing := []repositorypolicy.FetchResult{repositoryPolicyAllowing(callerRepositoryID, callerRepository, contentsRead)}
+	allowing := []repositorypolicy.State{repositoryPolicyAllowing(t, callerRepositoryID, callerRepository, contentsRead)}
 	authorizations := []struct {
 		name      string
 		authorize func(c caller.Caller, claims stringclaims.StringClaims) error

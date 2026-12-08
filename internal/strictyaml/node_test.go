@@ -178,9 +178,9 @@ func TestReadQuoted(t *testing.T) {
 	for _, document := range []string{"v: \"1\"\n", "v: '1'\n", "v: \"\\x31\"\n"} {
 		t.Run(document, func(t *testing.T) {
 			var c Conditions
-			got, ok := readQuoted(value(t, document), "p", &c)
+			got, ok := ReadQuoted(value(t, document), "p", &c)
 			if !ok || got != "1" || len(c.List()) != 0 {
-				t.Errorf("readQuoted = %q, %v with conditions %q, want %q", got, ok, c.List(), "1")
+				t.Errorf("ReadQuoted = %q, %v with conditions %q, want %q", got, ok, c.List(), "1")
 			}
 		})
 	}
@@ -190,8 +190,8 @@ func TestReadQuoted_NotQuoted(t *testing.T) {
 	for _, document := range []string{"v: 1\n", "v: |-\n  1\n", "v: [\"1\"]\n"} {
 		t.Run(document, func(t *testing.T) {
 			var c Conditions
-			if _, ok := readQuoted(value(t, document), "p", &c); ok {
-				t.Error("readQuoted ok = true, want false")
+			if _, ok := ReadQuoted(value(t, document), "p", &c); ok {
+				t.Error("ReadQuoted ok = true, want false")
 			}
 			if want := []string{"p must be a quoted string"}; !slices.Equal(c.List(), want) {
 				t.Errorf("conditions = %q, want %q", c.List(), want)
@@ -230,8 +230,8 @@ func TestReadScalar_MissingValueHasNoCondition(t *testing.T) {
 	if _, ok := ReadString(Node{}, "p", &c); ok {
 		t.Error("ReadString ok = true, want false")
 	}
-	if _, ok := readQuoted(Node{}, "p", &c); ok {
-		t.Error("readQuoted ok = true, want false")
+	if _, ok := ReadQuoted(Node{}, "p", &c); ok {
+		t.Error("ReadQuoted ok = true, want false")
 	}
 	if len(c.List()) != 0 {
 		t.Errorf("conditions = %q, want none", c.List())

@@ -10,14 +10,14 @@ import (
 //trace:checks AC-AUTHZ-012
 func TestRepositories_Verify(t *testing.T) {
 	tests := []struct {
-		name     string
-		document string
-		id       int64
-		fullName string
+		name        string
+		noProtected bool
+		id          int64
+		fullName    string
 		// wantReason は、拒否の理由の表記である。空なら拒否しない
 		wantReason string
 	}{
-		{name: "list without protected repositories accepts any repository", document: "repositories: []\n", id: 200, fullName: "example-org/platform-infra"},
+		{name: "list without protected repositories accepts any repository", noProtected: true, id: 200, fullName: "example-org/platform-infra"},
 		{name: "repository matching neither the name nor the id is accepted", id: 999, fullName: "example-org/app"},
 		{name: "repository matching both the name and the id is accepted", id: 200, fullName: "example-org/platform-infra"},
 		{name: "name differing only in case with the same id is accepted", id: 200, fullName: "example-org/Platform-Infra"},
@@ -40,11 +40,11 @@ func TestRepositories_Verify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			document := tt.document
-			if document == "" {
-				document = validDocument
+			repositories := validRepositories(t)
+			if tt.noProtected {
+				repositories = mustNewRepositories(t)
 			}
-			reason, denied := mustParse(t, document).Verify(mustRepositoryID(t, tt.id), mustParseFullName(t, tt.fullName))
+			reason, denied := repositories.Verify(mustRepositoryID(t, tt.id), mustParseFullName(t, tt.fullName))
 			if want := tt.wantReason != ""; denied != want {
 				t.Fatalf("Verify denied = %t (reason %q), want %t", denied, reason, want)
 			}
@@ -57,7 +57,7 @@ func TestRepositories_Verify(t *testing.T) {
 
 func TestRepositories_VerifyIncompleteEffectiveRepository(t *testing.T) {
 	const want = "effective repository id and full name must be set"
-	r := mustParse(t, validDocument)
+	r := validRepositories(t)
 	t.Run("zero repository id is rejected", func(t *testing.T) {
 		if reason, denied := r.Verify(githubid.RepositoryID{}, mustParseFullName(t, "example-org/app")); !denied || reason.String() != want {
 			t.Errorf("Verify = (%q, %t), want (%q, true)", reason, denied, want)

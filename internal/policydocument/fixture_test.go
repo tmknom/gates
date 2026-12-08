@@ -1,6 +1,7 @@
 package policydocument
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/allowedcaller"
@@ -50,4 +51,13 @@ func mustNewPermissions(t *testing.T, levels map[string]string) permission.Permi
 		t.Fatalf("NewPermissions(%v) returned error: %v", levels, err)
 	}
 	return p
+}
+
+// replaceOnce は、document の old を 1 か所だけ new に置き換える。old がなければ、変えたつもりの条件が変わらないため失敗させる。
+func replaceOnce(t *testing.T, document, old, new string) string {
+	t.Helper()
+	if !strings.Contains(document, old) {
+		t.Fatalf("document does not contain %q", old)
+	}
+	return strings.Replace(document, old, new, 1)
 }

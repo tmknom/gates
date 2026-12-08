@@ -18,7 +18,7 @@ var (
 // 名前が一致した保護対象だけでなくすべての保護対象と比べる理由は Lambda Design の「Processing Flow」に記述する。
 // 実効対象のオーナーは、所有オーナーの Owner ID の照合が確かめるため、ここではリポジトリ名だけを比べる。
 func (r Repositories) Verify(effectiveRepositoryID githubid.RepositoryID, effectiveFullName repository.FullName) (reason failure.Reason, denied bool) {
-	if !r.parsed {
+	if !r.created {
 		return failure.NewReason(conditionUninitialized), true
 	}
 	if effectiveRepositoryID == (githubid.RepositoryID{}) || effectiveFullName.RepositoryName() == "" {

@@ -106,8 +106,8 @@ func ReadString(n Node, path string, c *Conditions) (string, bool) {
 	return n.node.Value, true
 }
 
-// readQuoted は、引用符（" か '）で囲んだスカラーの値を、エスケープを展開して返す。ブロックスカラーは引用符で囲んだ値として扱わない。
-func readQuoted(n Node, path string, c *Conditions) (string, bool) {
+// ReadQuoted は、引用符（" か '）で囲んだスカラーの値を、エスケープを展開して返す。ブロックスカラーは引用符で囲んだ値として扱わない。
+func ReadQuoted(n Node, path string, c *Conditions) (string, bool) {
 	if !accept(n, c) {
 		return "", false
 	}
