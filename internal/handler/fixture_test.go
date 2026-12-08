@@ -216,9 +216,9 @@ func verifiedCaller(t *testing.T) caller.Caller {
 
 func callerOf(t *testing.T, ownerID int64) caller.Caller {
 	t.Helper()
-	c, err := caller.NewCaller(ownerID, 1234567890, 4004, 1, caller.WorkflowTriggerAttributes{})
-	if err != nil {
-		t.Fatalf("NewCaller returned error: %v", err)
+	c, _, ok := caller.NewCaller(ownerID, 1234567890, 4004, 1, caller.WorkflowTriggerAttributes{})
+	if !ok {
+		t.Fatal("NewCaller returned not ok")
 	}
 	return c
 }

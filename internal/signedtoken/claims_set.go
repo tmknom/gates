@@ -1,4 +1,4 @@
-package authn
+package signedtoken
 
 import (
 	"encoding/json/jsontext"
@@ -36,7 +36,7 @@ func checkClaimsSet(rawClaims []byte) error {
 		}
 	}
 	for _, date := range numericDateClaims {
-		// exp と iat の欠落は go-oidc の判定と Authenticate の判定が拒否し、nbf は欠落を許す
+		// exp と iat の欠落は go-oidc の判定と checkRegisteredClaims の判定が拒否し、nbf は欠落を許す
 		if value, ok := claimsSet[date.name]; ok && !isAcceptedNumericDate(value) {
 			return authenticationFailure(date.condition)
 		}

@@ -205,6 +205,7 @@ Caller はリポジトリ名を持ちません。
 `sub` の値も、ほかの Claim と同じく、許可 Caller の Claim の条件として照合され得ます。
 許可 Caller の `repository` の条件は、認可が署名検証済みの Claims Set の `repository` の Claim と照合します（[§2](#2-logical-components)）。
 署名の検証そのものは暗号ライブラリに任せ、自作しません。
+
 本節は、OIDC JWT Signature がコンポーネント設計に委ねる Discovery / JWKS の取得、保持、再取得、除外した JWK の記録を定めます。
 
 - **取得先**：Issuer は `https://token.actions.githubusercontent.com` に固定する。リダイレクトに従わず、JWT の Header や利用者入力から取得先を変更しない。
@@ -213,6 +214,16 @@ Caller はリポジトリ名を持ちません。
 - **JWKS の再取得の上限**：保持した鍵集合に、JWT の `kid` で一意に選べて署名が一致する使用可能な鍵がなければ、JWKS の再取得を試みる。取得の試行は、成否にかかわらず、同じ実行環境内で前回の試行の開始から 1 分に 1 回までとし、並行した試行は一つにまとめる。上限の間は取得せず、前回の試行が取得失敗なら同じ種別を返す。JWKS の構造の異常、秘密情報の混入、使用可能な鍵が 1 つもない場合も取得失敗とし、直前に取得に成功した鍵集合を置き換えない。1 分は取得頻度の抑制とローテーションへの追従を両立させるために置いた初期値で、実環境のローテーションでは検証していない。
 - **除外した JWK の記録**：JWK の受理条件を満たさず除外した JWK は、`keys` 内の位置、`kid`、除外の理由を、運用者向けのログに WARN で記録する。鍵の値、応答本文、ライブラリのエラー文言は記録しない。運用者は位置と `kid` から Issuer の JWKS を直接確かめられるためである。
 - **取得の制限**：Discovery と JWKS の応答サイズの上限は、それぞれ 64 KiB とする。調査時の応答（[Discovery](../research/github/oidc-discovery.md)、[JWKS](../research/github/oidc-jwks.md)）が約 10 倍に増えても収まり、想定外に大きい応答を読み込み続けない大きさである。各取得のタイムアウトは [Call Time Budget](#44-call-time-budget) に置く。
+
+OIDC Verifier の中は、知識の出所で二つのモジュールに分けます。
+標準仕様とライブラリの更新による変更と、GitHub の Claim の変更が、別々のモジュールに入るようにするためです。
+
+- **標準仕様に沿う検証**：直列化、JOSE Header、取得前の拒否、Discovery / JWKS の取得と保持、JWK の受理、署名の検証、登録済みの Claim（`iss`、`aud`、`exp`、`nbf`、`iat`）の判定。検証ライブラリを使うのは、このモジュールだけである。署名を検証した Payload と、登録済みの Claim の判定の結果を返す
+- **GitHub の Claim の解釈**：`sub` の形式、ID の Claim の表記と整合、Caller とワークフロー起動属性の確定、署名検証済みの Claims Set と認証済みの Caller の作成。検証ライブラリを使わない。OIDC Verifier の中で GitHub に固有の Claim の名前を知るのは、このモジュールだけである
+
+GitHub の Claim の解釈は、登録済みの Claim の判定で拒否した JWT からも署名検証済みの Claims Set を作り、Caller は作りません。
+Claim 名の一意な解釈（FR-AUTHN-004）は、標準仕様に沿う検証が取得前の拒否で確かめます。
+GitHub の Claim の解釈も、GOJ-CLAIMS-JSON と GOJ-CLAIM-NAME-MATCH のとおりに Claim を読みます。
 
 ### 4.2 GitHub App JWT
 

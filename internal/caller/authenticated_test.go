@@ -9,9 +9,9 @@ import (
 
 // 認証済みの Caller は、組にした Caller と文字列の Claim の集合を、取り替えずに返す。認可が同じ JWT に由来する組で判定するため
 func TestNewAuthenticated_ReturnsThePairItWasCreatedFrom(t *testing.T) {
-	c, err := caller.NewCaller(11, 22, 33, 1, caller.WorkflowTriggerAttributes{})
-	if err != nil {
-		t.Fatalf("NewCaller returned error: %v", err)
+	c, _, ok := caller.NewCaller(11, 22, 33, 1, caller.WorkflowTriggerAttributes{})
+	if !ok {
+		t.Fatal("NewCaller returned not ok")
 	}
 	claims := stringclaims.New(map[string]string{"repository_id": "22", "repository": "octo/app"})
 

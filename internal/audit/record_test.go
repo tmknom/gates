@@ -391,9 +391,9 @@ func merge(a, b map[string]any) map[string]any {
 
 func verifiedCaller(t *testing.T, attributes caller.WorkflowTriggerAttributes) caller.Caller {
 	t.Helper()
-	c, err := caller.NewCaller(ownerID, repositoryID, runID, runAttempt, attributes)
-	if err != nil {
-		t.Fatalf("NewCaller returned error: %v", err)
+	c, _, ok := caller.NewCaller(ownerID, repositoryID, runID, runAttempt, attributes)
+	if !ok {
+		t.Fatal("NewCaller returned not ok")
 	}
 	return c
 }

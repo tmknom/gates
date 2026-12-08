@@ -1,6 +1,10 @@
 package authn
 
 import (
+	"encoding/json/v2"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -205,32 +209,83 @@ func TestCallerFromClaims_IDReasonNamesTheID(t *testing.T) {
 	}
 }
 
-// 拒否の理由の条件は定数の文字列のため、Caller の不変条件の違反の文言を写している。どの ID が違反したかを取り違えるか、文言が食い違えば失敗させる
-func TestCallerFromClaims_InvalidCallerReasonMatchesCallerError(t *testing.T) {
-	tests := []struct {
-		name   string
-		claims map[string]any
-		ids    [4]int64
-	}{
-		{name: "zero owner id", claims: map[string]any{"sub": "repo:octo@0/app@22:pull_request", "repository_owner_id": "0"}, ids: [4]int64{0, 22, 33, 2}},
-		{name: "zero repository id", claims: map[string]any{"sub": "repo:octo@11/app@0:pull_request", "repository_id": "0"}, ids: [4]int64{11, 0, 33, 2}},
-		{name: "zero run_id", claims: map[string]any{"run_id": "0"}, ids: [4]int64{11, 22, 0, 2}},
-		{name: "zero run_attempt", claims: map[string]any{"run_attempt": "0"}, ids: [4]int64{11, 22, 33, 0}},
+// 条件の文言は caller.NewCaller が決めるため、満たさなかった条件をそのまま拒否の理由にすることだけを確かめる
+func TestCallerFromClaims_InvalidCallerReasonIsTheUnmetCallerCondition(t *testing.T) {
+	_, unmet, ok := caller.NewCaller(0, 22, 33, 2, validAttributes())
+	if ok {
+		t.Fatal("NewCaller returned ok")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name+" returns authentication failure with the caller error", func(t *testing.T) {
-			_, callerErr := caller.NewCaller(tt.ids[0], tt.ids[1], tt.ids[2], tt.ids[3], validAttributes())
-			if callerErr == nil {
-				t.Fatal("NewCaller returned no error")
-			}
 
-			_, err := callerFromClaims(marshalClaims(t, claimsWith(tt.claims)))
+	_, err := callerFromClaims(marshalClaims(t, claimsWith(map[string]any{"sub": "repo:octo@0/app@22:pull_request", "repository_owner_id": "0"})))
 
-			if !hasKind(err, failure.KindAuthenticationFailure) {
-				t.Fatalf("callerFromClaims() error = %v, want kind %v", err, failure.KindAuthenticationFailure)
+	if !hasKind(err, failure.KindAuthenticationFailure) {
+		t.Fatalf("callerFromClaims() error = %v, want kind %v", err, failure.KindAuthenticationFailure)
+	}
+	if want := "authentication failure: " + failure.NewReason(unmet).String(); err.Error() != want {
+		t.Errorf("callerFromClaims() error = %q, want %q", err.Error(), want)
+	}
+}
+
+// sub は Caller の規則が読むため、エスケープを解いた名前で読むことを確かめる。
+//
+//trace:checks GOJ-CLAIM-NAME-MATCH OIDCC-STRING-UNESCAPE
+func TestCallerFromClaims_EscapedClaimName(t *testing.T) {
+	value, err := json.Marshal(validClaims()["sub"])
+	if err != nil {
+		t.Fatalf("Marshal returned error: %v", err)
+	}
+	rest := marshalClaims(t, claimsWithout("sub"))[1:]
+	raw := append([]byte("{"+escapedName("sub")+":"+string(value)+","), rest...)
+
+	got, err := callerFromClaims(raw)
+	if err != nil {
+		t.Fatalf("callerFromClaims returned error: %v", err)
+	}
+	if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got != want {
+		t.Errorf("callerFromClaims() = %+v, want %+v", got, want)
+	}
+}
+
+// testdata/observed-oidc-jwt は、GitHub OIDC JWT の研究文書が記録した実測の Payload である。
+func TestCallerFromClaims_ObservedClaims(t *testing.T) {
+	for _, name := range []string{"push", "pull_request", "workflow_dispatch", "absolute_reusable_workflow", "relative_reusable_workflow", "environment"} {
+		t.Run(name+" returns Caller", func(t *testing.T) {
+			payload, err := os.ReadFile(filepath.Join("..", "..", "testdata", "observed-oidc-jwt", name+".json"))
+			if err != nil {
+				t.Fatalf("ReadFile returned error: %v", err)
 			}
-			if want := "authentication failure: " + callerErr.Error(); err.Error() != want {
-				t.Errorf("callerFromClaims() error = %q, want %q", err.Error(), want)
+			var observed struct {
+				RunID          string `json:"run_id"`
+				RunAttempt     string `json:"run_attempt"`
+				Actor          string `json:"actor"`
+				ActorID        string `json:"actor_id"`
+				EventName      string `json:"event_name"`
+				Ref            string `json:"ref"`
+				SHA            string `json:"sha"`
+				WorkflowRef    string `json:"workflow_ref"`
+				JobWorkflowRef string `json:"job_workflow_ref"`
+				Environment    string `json:"environment"`
+			}
+			if err := json.Unmarshal(payload, &observed); err != nil {
+				t.Fatalf("Unmarshal returned error: %v", err)
+			}
+			want := newCaller(t, 583231, 1234567890, parseObservedID(t, observed.RunID), parseObservedID(t, observed.RunAttempt), caller.WorkflowTriggerAttributes{
+				Actor:          observed.Actor,
+				ActorID:        observed.ActorID,
+				EventName:      observed.EventName,
+				Ref:            observed.Ref,
+				SHA:            observed.SHA,
+				WorkflowRef:    observed.WorkflowRef,
+				JobWorkflowRef: observed.JobWorkflowRef,
+				Environment:    observed.Environment,
+			})
+
+			got, err := callerFromClaims(payload)
+			if err != nil {
+				t.Fatalf("callerFromClaims returned error: %v", err)
+			}
+			if got != want {
+				t.Errorf("callerFromClaims() = %+v, want %+v", got, want)
 			}
 		})
 	}
@@ -272,6 +327,16 @@ func TestCallerFromClaims_UndecodableClaims(t *testing.T) {
 			}
 		})
 	}
+}
+
+// parseObservedID は、実測の Payload の ID の文字列を、Caller と比べるために整数に変換する。
+func parseObservedID(t *testing.T, id string) int64 {
+	t.Helper()
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("ParseInt(%q) returned error: %v", id, err)
+	}
+	return n
 }
 
 // subjectOfLength は、validClaims の ID と一致する不変形式の sub を、ref を伸ばして length 文字にする。

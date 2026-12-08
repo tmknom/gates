@@ -1,23 +1,29 @@
 package authn
 
 import (
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
-
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/signedtoken"
 )
 
 const (
@@ -28,20 +34,10 @@ const (
 // testNow は validClaims の iat と同じ時刻で、実時間に依存せず時間条件の境界を確かめるために固定する。
 var testNow = time.Unix(1700000000, 0)
 
-// discardLog は、ログを確かめないテストが Verifier に渡す logger である。
-var discardLog = slog.New(slog.DiscardHandler)
-
 // sharedKey は、鍵の生成が遅いため 1 回だけ作る。
 var sharedKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
 	return rsa.GenerateKey(rand.Reader, 2048)
 })
-
-// claimAliasLetters は、GOJ-CLAIM-NAME-ALIAS が別名の範囲として定める、別名を持つ 5 つの Claim 名の各文字と同じ文字に畳み込まれる文字の組である。
-var claimAliasLetters = map[rune][]rune{
-	'a': []rune("aA"), 'b': []rune("bB"), 'd': []rune("dD"), 'e': []rune("eE"),
-	'f': []rune("fF"), 'i': []rune("iI"), 'n': []rune("nN"), 'p': []rune("pP"),
-	's': []rune("sSſ"), 't': []rune("tT"), 'u': []rune("uU"), 'x': []rune("xX"),
-}
 
 // validClaims は、実 JWT と同じく Caller の確定に読まない Claim も含む、正当な Claim の組を返す。
 func validClaims() map[string]any {
@@ -107,9 +103,9 @@ func claimsWithout(names ...string) map[string]any {
 
 func newCaller(t *testing.T, ownerID, repositoryID, runID, runAttempt int64, attributes caller.WorkflowTriggerAttributes) caller.Caller {
 	t.Helper()
-	c, err := caller.NewCaller(ownerID, repositoryID, runID, runAttempt, attributes)
-	if err != nil {
-		t.Fatalf("NewCaller returned error: %v", err)
+	c, _, ok := caller.NewCaller(ownerID, repositoryID, runID, runAttempt, attributes)
+	if !ok {
+		t.Fatal("NewCaller returned not ok")
 	}
 	return c
 }
@@ -118,70 +114,6 @@ func newCaller(t *testing.T, ownerID, repositoryID, runID, runAttempt int64, att
 func validClaimsAnd(t *testing.T, members string) string {
 	t.Helper()
 	return strings.TrimSuffix(string(marshalClaims(t, validClaims())), "}") + "," + members + "}"
-}
-
-// claimAliases は、各文字を letters の返す文字に置き換えて作れる名前のうち元の名前と異なるものを、元の名前を値とする map で返す。
-func claimAliases(letters func(rune) []rune) map[string]string {
-	aliases := map[string]string{}
-	for _, name := range []string{"iss", "aud", "exp", "iat", "nbf"} {
-		spellings := []string{""}
-		for _, r := range name {
-			var next []string
-			for _, prefix := range spellings {
-				for _, letter := range letters(r) {
-					next = append(next, prefix+string(letter))
-				}
-			}
-			spellings = next
-		}
-		for _, spelling := range spellings {
-			if spelling != name {
-				aliases[spelling] = name
-			}
-		}
-	}
-	return aliases
-}
-
-func testClock() time.Time { return testNow }
-
-// testKey は、テストが共有する鍵を返す。
-func testKey(t *testing.T) *rsa.PrivateKey {
-	t.Helper()
-	key, err := sharedKey()
-	if err != nil {
-		t.Fatalf("rsa.GenerateKey returned error: %v", err)
-	}
-	return key
-}
-
-// generateKey は、共有する鍵と異なる鍵を作る。
-func generateKey(t *testing.T) *rsa.PrivateKey {
-	t.Helper()
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatalf("rsa.GenerateKey returned error: %v", err)
-	}
-	return key
-}
-
-// signWithKeyID は keyID をヘッダーの kid に書く。keyID が空なら kid のない JWT になる。
-func signWithKeyID(t *testing.T, algorithm jose.SignatureAlgorithm, key *rsa.PrivateKey, keyID string, payload []byte) string {
-	t.Helper()
-	signingKey := jose.SigningKey{Algorithm: algorithm, Key: jose.JSONWebKey{Key: key, KeyID: keyID}}
-	signer, err := jose.NewSigner(signingKey, nil)
-	if err != nil {
-		t.Fatalf("NewSigner returned error: %v", err)
-	}
-	signed, err := signer.Sign(payload)
-	if err != nil {
-		t.Fatalf("Sign returned error: %v", err)
-	}
-	token, err := signed.CompactSerialize()
-	if err != nil {
-		t.Fatalf("CompactSerialize returned error: %v", err)
-	}
-	return token
 }
 
 // escapedName は、先頭の文字を Unicode エスケープで書いた JSON の文字列を返す。エスケープを解いた後の名前で比較されることを確かめるため。
@@ -207,11 +139,101 @@ func unverifiedOIDCJWT(t *testing.T, token string) request.UnverifiedOIDCJWT {
 	return raw
 }
 
-// hasKind は、err が kind の種別の失敗の値かを返す。一時的な障害は、依存先が Issuer であることも確かめる。
+// hasKind は、err が kind の種別の失敗の値かを返す。
 func hasKind(err error, kind failure.Kind) bool {
 	f, ok := errors.AsType[failure.Failure](err)
-	if !ok || f.Kind() != kind {
-		return false
+	return ok && f.Kind() == kind
+}
+
+// testKey は、テストが共有する鍵を返す。
+func testKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+	key, err := sharedKey()
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey returned error: %v", err)
 	}
-	return kind != failure.KindTransientFailure || f.Dependency() == failure.Issuer
+	return key
+}
+
+// issuerStub は、testKey の公開鍵を JWKS で公開する Issuer で、Verifier の組み立てと、その Issuer の JWT の署名を受け持つ。
+// 認証の入口を、標準仕様に沿う検証の部品を差し替えずに確かめるため、実際の取得を通す。
+type issuerStub struct {
+	server *httptest.Server
+	// jwksStatus は、0 でなければ JWKS の要求に返すステータスで、Issuer の障害を作る。テストの開始前に設定する
+	jwksStatus int
+}
+
+func newIssuerStub(t *testing.T) *issuerStub {
+	t.Helper()
+	stub := &issuerStub{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(t, w, map[string]string{"issuer": stub.issuer(), "jwks_uri": stub.issuer() + "/.well-known/jwks"})
+	})
+	mux.HandleFunc("/.well-known/jwks", func(w http.ResponseWriter, _ *http.Request) {
+		if stub.jwksStatus != 0 {
+			w.WriteHeader(stub.jwksStatus)
+			return
+		}
+		public := testKey(t).PublicKey
+		writeJSON(t, w, map[string]any{"keys": []map[string]string{{
+			"kty": "RSA",
+			"kid": testKeyID,
+			"n":   base64.RawURLEncoding.EncodeToString(public.N.Bytes()),
+			"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(public.E)).Bytes()),
+		}}})
+	})
+	stub.server = httptest.NewTLSServer(mux)
+	t.Cleanup(stub.server.Close)
+	return stub
+}
+
+func (s *issuerStub) issuer() string { return s.server.URL }
+
+func (s *issuerStub) verifier(t *testing.T) *Verifier {
+	t.Helper()
+	return NewVerifier(s.tokens(t))
+}
+
+// tokens は、stub を Issuer とする標準仕様に沿う検証を作る。
+func (s *issuerStub) tokens(t *testing.T) *signedtoken.Verifier {
+	t.Helper()
+	rootCAs := x509.NewCertPool()
+	rootCAs.AddCert(s.server.Certificate())
+	tokens, err := signedtoken.NewVerifier(s.issuer(), testAudience, func() time.Time { return testNow }, slog.New(slog.DiscardHandler), signedtoken.WithRootCAs(rootCAs))
+	if err != nil {
+		t.Fatalf("NewVerifier returned error: %v", err)
+	}
+	return tokens
+}
+
+// claims は、validClaims の iss を stub に替え、overrides を重ねた Claim の組を返す。
+func (s *issuerStub) claims(overrides map[string]any) map[string]any {
+	claims := claimsWith(map[string]any{"iss": s.issuer()})
+	maps.Copy(claims, overrides)
+	return claims
+}
+
+// sign は payload に、key で RS256 の署名をした JWS Compact Serialization を返す。
+func sign(t *testing.T, key *rsa.PrivateKey, payload []byte) string {
+	t.Helper()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","kid":"` + testKeyID + `"}`))
+	signingInput := header + "." + base64.RawURLEncoding.EncodeToString(payload)
+	digest := sha256.Sum256([]byte(signingInput))
+	signature, err := rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatalf("SignPKCS1v15 returned error: %v", err)
+	}
+	return signingInput + "." + base64.RawURLEncoding.EncodeToString(signature)
+}
+
+func writeJSON(t *testing.T, w http.ResponseWriter, value any) {
+	t.Helper()
+	b, err := json.Marshal(value)
+	if err != nil {
+		t.Errorf("Marshal returned error: %v", err)
+		return
+	}
+	// 書き込みの失敗は、応答を受け取る Verifier の失敗としてテストに現れる
+	_, _ = w.Write(b)
 }

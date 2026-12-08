@@ -19,6 +19,7 @@ import (
 	"github.com/tmknom/gates/internal/config"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/handler"
+	"github.com/tmknom/gates/internal/signedtoken"
 	"github.com/tmknom/gates/internal/signer"
 )
 
@@ -60,8 +61,8 @@ func newRuntimeEntry(ctx context.Context, log *slog.Logger) (runtimeEntry, error
 
 // assembleRuntimeEntry は、読み込んだ固定設定と AWS SDK の設定から部品を組み立てる。
 // 環境変数と AWS SDK の設定の読み込みから分けるのは、テストが接続先と時計だけを差し替え、本番と同じ組み立てを通るためである。
-func assembleRuntimeEntry(cfg config.Config, issuer string, kmsConfig aws.Config, githubClient *github.Client, now func() time.Time, log *slog.Logger, verifierOptions ...authn.Option) (runtimeEntry, error) {
-	verifier, err := authn.NewVerifier(issuer, cfg.Audience(), now, log, verifierOptions...)
+func assembleRuntimeEntry(cfg config.Config, issuer string, kmsConfig aws.Config, githubClient *github.Client, now func() time.Time, log *slog.Logger, verifierOptions ...signedtoken.Option) (runtimeEntry, error) {
+	tokens, err := signedtoken.NewVerifier(issuer, cfg.Audience(), now, log, verifierOptions...)
 	if err != nil {
 		return runtimeEntry{}, err
 	}
@@ -70,7 +71,7 @@ func assembleRuntimeEntry(cfg config.Config, issuer string, kmsConfig aws.Config
 		return runtimeEntry{}, err
 	}
 	sessionStarter := appsession.NewStarter(kmsSigner, githubClient, now)
-	return runtimeEntry{handler: handler.NewHandler(verifier, sessionStarter, cfg.AuthorizationConfig(), log)}, nil
+	return runtimeEntry{handler: handler.NewHandler(authn.NewVerifier(tokens), sessionStarter, cfg.AuthorizationConfig(), log)}, nil
 }
 
 // Invoke は、Lambda Handler の応答を返す。error を返すのは、相関 ID が UTF-8 として正しくなく、発行処理を始めない場合だけである。
