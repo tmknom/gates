@@ -7,12 +7,11 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
-	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
 )
@@ -99,15 +98,15 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PassesI
 //
 //trace:checks AC-ISSUANCE-011
 func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PolicyReadGrantFailureIssuesNoToken(t *testing.T) {
-	for _, kind := range []error{authz.ErrAuthorizationDenied, authz.ErrInstallationUnavailable} {
-		t.Run(kind.Error()+" is returned as is", func(t *testing.T) {
-			want := fmt.Errorf("%w: condition", kind)
+	reason := failure.NewReason(failure.NewCondition("condition"))
+	for _, want := range []failure.Failure{failure.AuthorizationDenied(reason), failure.InstallationUnavailable(reason)} {
+		t.Run(want.Error()+" is returned as is", func(t *testing.T) {
 			stub := newGitHubStub(t, enforcedRoutes(t))
 			recorder := &repositoryPolicyGrantRecorder{t: t, policyReadErr: want}
 
 			got, outcome, err := newEnforcedTestTokenIssuer(t, &signerStub{}, stub).IssueInstallationAccessToken(t.Context(), recorder)
 
-			if !errors.Is(err, want) {
+			if err != want { //nolint:errorlint // 包まずに返すことを確かめるため、包んだ失敗を等しいとしない
 				t.Errorf("IssueInstallationAccessToken error = %v, want %v", err, want)
 			}
 			if !reflect.ValueOf(got).IsZero() {
@@ -136,8 +135,8 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_FetchFa
 
 	got, outcome, err := newEnforcedTestTokenIssuer(t, &signerStub{}, stub).IssueInstallationAccessToken(t.Context(), recorder)
 
-	if !errors.Is(err, github.ErrTransientFailure) {
-		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, github.ErrTransientFailure)
+	if !hasKind(err, failure.KindTransientFailure) {
+		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, "transient failure")
 	}
 	if _, ok := errors.AsType[*VerificationFailure](err); ok {
 		t.Errorf("IssueInstallationAccessToken error = %v, want no *VerificationFailure", err)
@@ -160,12 +159,12 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_FetchFa
 
 //trace:checks AC-AUTHZ-014
 func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_TokenGrantFailureIssuesNoToken(t *testing.T) {
-	want := fmt.Errorf("%w: repositories[1]: condition", authz.ErrAuthorizationDenied)
+	want := failure.AuthorizationDenied(failure.NewReason(failure.NewCondition("repositories[%d]: condition"), failure.Position(1)))
 	stub := newGitHubStub(t, enforcedRoutes(t))
 
 	got, outcome, err := newEnforcedTestTokenIssuer(t, &signerStub{}, stub).IssueInstallationAccessToken(t.Context(), &repositoryPolicyGrantRecorder{t: t, grantErr: want})
 
-	if !errors.Is(err, want) {
+	if err != want { //nolint:errorlint // 包まずに返すことを確かめるため、包んだ失敗を等しいとしない
 		t.Errorf("IssueInstallationAccessToken error = %v, want %v", err, want)
 	}
 	if !reflect.ValueOf(got).IsZero() {
@@ -193,18 +192,18 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PolicyR
 
 	got, outcome, err := newEnforcedTestTokenIssuer(t, &signerStub{}, stub).IssueInstallationAccessToken(t.Context(), recorder)
 
-	if !errors.Is(err, ErrVerificationFailure) {
-		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, ErrVerificationFailure)
+	if !hasKind(err, failure.KindVerificationFailure) {
+		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, "verification failure")
 	}
-	failure, ok := errors.AsType[*VerificationFailure](err)
+	verification, ok := errors.AsType[*VerificationFailure](err)
 	if !ok {
 		t.Fatalf("IssueInstallationAccessToken error = %v, want *VerificationFailure", err)
 	}
-	if failure.RevocationOutcome() != revocation.NotAttempted {
-		t.Errorf("RevocationOutcome() = %v, want %v", failure.RevocationOutcome(), revocation.NotAttempted)
+	if verification.RevocationOutcome() != revocation.NotAttempted {
+		t.Errorf("RevocationOutcome() = %v, want %v", verification.RevocationOutcome(), revocation.NotAttempted)
 	}
-	if !strings.HasPrefix(err.Error(), "issue policy read token: ") {
-		t.Errorf("error message %q does not name the stage", err)
+	if want := "issue policy read token: verification failure: single_file_paths are not only the repository policy path, " + labeledRequestID; err.Error() != want {
+		t.Errorf("error message = %q, want %q", err.Error(), want)
 	}
 	if !reflect.ValueOf(got).IsZero() {
 		t.Error("IssueInstallationAccessToken returned non-zero ReturnableIssuanceResult with error")
@@ -230,9 +229,21 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_Revokes
 		name       string
 		revocation http.HandlerFunc
 		want       revocation.Outcome
+		// reason は、照合失敗の文言である。失効を試みて失敗した場合だけ、失効の失敗の理由が添えられる
+		reason string
 	}{
-		{name: "revocation with 204 is read as succeeded", revocation: respond(http.StatusNoContent, revocationRequestID, ""), want: revocation.Succeeded},
-		{name: "revocation with 500 is read as failed", revocation: respond(http.StatusInternalServerError, revocationRequestID, responseMarker), want: revocation.Failed},
+		{
+			name:       "revocation with 204 is read as succeeded",
+			revocation: respond(http.StatusNoContent, revocationRequestID, ""),
+			want:       revocation.Succeeded,
+			reason:     "verification failure: repositories[1] id does not match the repository whose repository policy was read, " + labeledRequestID,
+		},
+		{
+			name:       "revocation with 500 is read as failed",
+			revocation: respond(http.StatusInternalServerError, revocationRequestID, responseMarker),
+			want:       revocation.Failed,
+			reason:     "verification failure: repositories[1] id does not match the repository whose repository policy was read, " + labeledRequestID + `; revocation returned status 500, github request id "` + revocationRequestID + `"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -255,15 +266,15 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_Revokes
 
 			got, outcome, err := newEnforcedTestTokenIssuer(t, &signerStub{}, stub).IssueInstallationAccessToken(t.Context(), &repositoryPolicyGrantRecorder{t: t})
 
-			failure, ok := errors.AsType[*VerificationFailure](err)
+			verification, ok := errors.AsType[*VerificationFailure](err)
 			if !ok {
 				t.Fatalf("IssueInstallationAccessToken error = %v, want *VerificationFailure", err)
 			}
-			if failure.RevocationOutcome() != tt.want {
-				t.Errorf("RevocationOutcome() = %v, want %v", failure.RevocationOutcome(), tt.want)
+			if verification.RevocationOutcome() != tt.want {
+				t.Errorf("RevocationOutcome() = %v, want %v", verification.RevocationOutcome(), tt.want)
 			}
-			if !strings.Contains(err.Error(), "repositories[1] id does not match the repository whose repository policy was read") {
-				t.Errorf("error message %q does not contain the unmet condition", err)
+			if err.Error() != tt.reason {
+				t.Errorf("error message = %q, want %q", err.Error(), tt.reason)
 			}
 			if !reflect.ValueOf(got).IsZero() {
 				t.Error("IssueInstallationAccessToken returned non-zero ReturnableIssuanceResult with error")
@@ -329,8 +340,8 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PolicyR
 
 	_, outcome, err := newEnforcedTestTokenIssuer(t, &signerStub{}, stub).IssueInstallationAccessToken(t.Context(), recorder)
 
-	if !errors.Is(err, github.ErrIssuanceRejected) {
-		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, github.ErrIssuanceRejected)
+	if !hasKind(err, failure.KindGitHubIssuanceRejected) {
+		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, "github issuance rejected")
 	}
 	if _, ok := errors.AsType[*VerificationFailure](err); ok {
 		t.Errorf("IssueInstallationAccessToken error = %v, want no *VerificationFailure", err)
@@ -361,11 +372,11 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_TokenIs
 
 	_, outcome, err := newEnforcedTestTokenIssuer(t, &signerStub{}, stub).IssueInstallationAccessToken(t.Context(), &repositoryPolicyGrantRecorder{t: t})
 
-	if !errors.Is(err, github.ErrIssuanceRejected) {
-		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, github.ErrIssuanceRejected)
+	if !hasKind(err, failure.KindGitHubIssuanceRejected) {
+		t.Fatalf("IssueInstallationAccessToken error = %v, want %v", err, "github issuance rejected")
 	}
-	if !strings.HasPrefix(err.Error(), "issue: ") {
-		t.Errorf("error message %q does not name the stage", err)
+	if want := "issue: github issuance rejected: status 422, " + labeledRequestID; err.Error() != want {
+		t.Errorf("error message = %q, want %q", err.Error(), want)
 	}
 	if outcome != revocation.Succeeded {
 		t.Errorf("policy read revocation outcome = %v, want %v", outcome, revocation.Succeeded)
@@ -398,7 +409,7 @@ func (g *repositoryPolicyGrantRecorder) GrantWithRepositoryPolicies(installation
 
 func (g *repositoryPolicyGrantRecorder) Grant(authz.Installation) (authz.TokenGrant, error) {
 	g.t.Error("Grant was called under repository policy enforcement")
-	return authz.TokenGrant{}, authz.ErrAuthorizationDenied
+	return authz.TokenGrant{}, unexpectedGrantCall
 }
 
 // enforcedRoutes は、リポジトリポリシーを適用するデプロイの発行処理が成功する経路である。

@@ -6,10 +6,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/errorcode"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/revocation"
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
@@ -44,12 +42,15 @@ func TestClassify_Failure(t *testing.T) {
 	}
 }
 
-// 失敗の値と種別の sentinel error の両方に当たる失敗は、internal_error に写す。
-func TestClassify_FailureWithSentinelErrorMapsToInternalError(t *testing.T) {
-	err := fmt.Errorf("%w: %w", github.ErrTransientFailure, failure.AuthorizationDenied(reason))
+// 失敗の値を持たないエラーは、どの種別にも当たらない失敗として internal_error に写す。
+func TestClassify_ErrorWithoutFailureMapsToInternalError(t *testing.T) {
+	got := classify(fmt.Errorf("stage: %w", errors.New("transient failure")))
 
-	if got := classify(err).code; got != errorcode.InternalError {
-		t.Errorf("classify().code = %+v, want %+v", got, errorcode.InternalError)
+	if got.code != errorcode.InternalError {
+		t.Errorf("classify().code = %+v, want %+v", got.code, errorcode.InternalError)
+	}
+	if len(got.failures) != 0 {
+		t.Errorf("classify().failures = %v, want none", got.failures)
 	}
 }
 
@@ -70,47 +71,13 @@ func TestClassify_ZeroFailurePanics(t *testing.T) {
 	classify(failure.Failure{})
 }
 
-//trace:checks AC-OPS-003 AC-AUTHN-005 AC-OPS-008
-func TestClassify_SentinelError(t *testing.T) {
-	// 期待値は Request and Response の「Failure」の表の失敗の種別とエラーコードの対応から取る
-	tests := []struct {
-		name    string
-		failure error
-		want    errorcode.Code
-	}{
-		{name: "authorization denied maps to authorization_denied", failure: authz.ErrAuthorizationDenied, want: errorcode.AuthorizationDenied},
-		{name: "installation unavailable maps to installation_unavailable", failure: authz.ErrInstallationUnavailable, want: errorcode.InstallationUnavailable},
-		{name: "github transient failure maps to github_api_unavailable", failure: github.ErrTransientFailure, want: errorcode.GitHubAPIUnavailable},
-		{name: "github issuance rejected maps to github_issuance_rejected", failure: github.ErrIssuanceRejected, want: errorcode.GitHubIssuanceRejected},
-		{name: "github internal failure maps to internal_error", failure: github.ErrInternalFailure, want: errorcode.InternalError},
-		{name: "verification failure maps to issuance_verification_failed", failure: tokenissuer.ErrVerificationFailure, want: errorcode.IssuanceVerificationFailed},
-		{name: "failure of no failure kind maps to internal_error", failure: errors.New("unexpected"), want: errorcode.InternalError},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// 部品は段階の名前や満たさなかった条件を足して包んで返す
-			if got := classify(fmt.Errorf("stage: %w: condition", tt.failure)).code; got != tt.want {
-				t.Errorf("classify().code = %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestClassify_FailureOfMultipleKindsMapsToInternalError(t *testing.T) {
-	err := errors.Join(authz.ErrInstallationUnavailable, github.ErrTransientFailure)
-
-	if got := classify(err).code; got != errorcode.InternalError {
-		t.Errorf("classify().code = %+v, want %+v", got, errorcode.InternalError)
-	}
-}
-
 // 照合失敗は、失効の失敗が一時的な障害であっても、照合失敗のまま写る。
 func TestClassify_VerificationFailureWithFailedRevocationMapsToIssuanceVerificationFailed(t *testing.T) {
 	issuance := recordedIssuance()
 	issuance["repository_selection"] = "all"
 	_, err := issueInstallationAccessToken(t, issuance, http.StatusServiceUnavailable)
-	failure, ok := errors.AsType[*tokenissuer.VerificationFailure](err)
-	if !ok || failure.RevocationOutcome() != revocation.Failed {
+	verification, ok := errors.AsType[*tokenissuer.VerificationFailure](err)
+	if !ok || verification.RevocationOutcome() != revocation.Failed {
 		t.Fatalf("IssueInstallationAccessToken error = %v, want *tokenissuer.VerificationFailure with failed revocation", err)
 	}
 

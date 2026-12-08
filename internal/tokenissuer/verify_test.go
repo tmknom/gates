@@ -1,7 +1,6 @@
 package tokenissuer
 
 import (
-	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -15,9 +14,9 @@ import (
 func TestVerify_ReturnsReturnableIssuanceResult(t *testing.T) {
 	result := issue(t, marshal(t, recordedIssuance()))
 
-	got, err := verifyResult(t, result, contentsRead)
-	if err != nil {
-		t.Fatalf("Verify returned error: %v", err)
+	got, reason, denied := verifyResult(t, result, contentsRead)
+	if denied {
+		t.Fatalf("Verify denied: %s", reason)
 	}
 	if token, _ := result.Token(); got.Token() != token {
 		t.Errorf("Token() is not the token of the issuance result")
@@ -54,8 +53,8 @@ func TestVerify_Accepts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			response := recordedIssuance()
 			tt.modify(response)
-			if _, err := verifyResult(t, issue(t, marshal(t, response)), contentsRead); err != nil {
-				t.Errorf("Verify returned error: %v", err)
+			if _, reason, denied := verifyResult(t, issue(t, marshal(t, response)), contentsRead); denied {
+				t.Errorf("Verify denied: %s", reason)
 			}
 		})
 	}
@@ -69,9 +68,9 @@ func TestVerify_AcceptsGrantedPermissionsWithImpliedPermissions(t *testing.T) {
 	response := recordedIssuance()
 	response["permissions"] = map[string]any{"contents": "write", "issues": "read", "metadata": "read"}
 
-	got, err := verifyResult(t, issue(t, marshal(t, response)), grantedPermissions)
-	if err != nil {
-		t.Fatalf("Verify returned error: %v", err)
+	got, reason, denied := verifyResult(t, issue(t, marshal(t, response)), grantedPermissions)
+	if denied {
+		t.Fatalf("Verify denied: %s", reason)
 	}
 	if want := mustNewPermissions(t, map[string]string{"contents": "write", "issues": "read", "metadata": "read"}); !got.EffectivePermissions().Equal(want) {
 		t.Errorf("EffectivePermissions() is not equal to the permissions of the issuance result")
@@ -86,19 +85,19 @@ func TestVerify_RejectsPermissionsDifferentFromTokenGrant(t *testing.T) {
 		name        string
 		permissions map[string]any
 	}{
-		{name: "issuance result without a granted permission returns ErrVerificationFailure", permissions: map[string]any{"contents": "write", "metadata": "read"}},
-		{name: "issuance result with a lowered level returns ErrVerificationFailure", permissions: map[string]any{"contents": "read", "issues": "read", "metadata": "read"}},
+		{name: "issuance result without a granted permission is denied", permissions: map[string]any{"contents": "write", "metadata": "read"}},
+		{name: "issuance result with a lowered level is denied", permissions: map[string]any{"contents": "read", "issues": "read", "metadata": "read"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			response := recordedIssuance()
 			response["permissions"] = tt.permissions
-			_, err := verifyResult(t, issue(t, marshal(t, response)), grantedPermissions)
-			if !errors.Is(err, ErrVerificationFailure) {
-				t.Fatalf("Verify error = %v, want %v", err, ErrVerificationFailure)
+			_, reason, denied := verifyResult(t, issue(t, marshal(t, response)), grantedPermissions)
+			if !denied {
+				t.Fatalf("Verify did not deny")
 			}
-			if want := "permissions do not equal token grant permissions except implied permissions"; !strings.Contains(err.Error(), want) {
-				t.Errorf("error message %q does not contain condition %q", err.Error(), want)
+			if want := "permissions do not equal token grant permissions except implied permissions, " + labeledRequestID; reason.String() != want {
+				t.Errorf("reason = %q, want %q", reason, want)
 			}
 		})
 	}
@@ -114,72 +113,69 @@ func TestVerify_Rejects(t *testing.T) {
 		// condition は、満たさなかった条件として文言に書かれる語である。ほかの条件で拒否されていないことを確かめる
 		condition string
 	}{
-		{name: "body that is not JSON returns ErrVerificationFailure", body: func(*testing.T) string { return "not json" }, condition: "token is unreadable"},
-		{name: "empty token returns ErrVerificationFailure", body: modified(func(r map[string]any) { r["token"] = "" }), condition: "token is unreadable"},
-		{name: "missing expires_at returns ErrVerificationFailure", body: modified(func(r map[string]any) { delete(r, "expires_at") }), condition: "expires_at is unreadable"},
-		{name: "expires_at equal to now returns ErrVerificationFailure", body: modified(func(r map[string]any) { r["expires_at"] = now.Format(time.RFC3339) }), condition: "expires_at is not after now"},
-		{name: "expires_at before now returns ErrVerificationFailure", body: modified(func(r map[string]any) { r["expires_at"] = now.Add(-time.Second).Format(time.RFC3339) }), condition: "expires_at is not after now"},
-		{name: "missing repositories returns ErrVerificationFailure", body: modified(func(r map[string]any) { delete(r, "repositories") }), condition: "repositories are unreadable"},
-		{name: "full_name that is not a full name returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "body that is not JSON is denied", body: func(*testing.T) string { return "not json" }, condition: "token is unreadable"},
+		{name: "empty token is denied", body: modified(func(r map[string]any) { r["token"] = "" }), condition: "token is unreadable"},
+		{name: "missing expires_at is denied", body: modified(func(r map[string]any) { delete(r, "expires_at") }), condition: "expires_at is unreadable"},
+		{name: "expires_at equal to now is denied", body: modified(func(r map[string]any) { r["expires_at"] = now.Format(time.RFC3339) }), condition: "expires_at is not after now"},
+		{name: "expires_at before now is denied", body: modified(func(r map[string]any) { r["expires_at"] = now.Add(-time.Second).Format(time.RFC3339) }), condition: "expires_at is not after now"},
+		{name: "missing repositories is denied", body: modified(func(r map[string]any) { delete(r, "repositories") }), condition: "repositories are unreadable"},
+		{name: "full_name that is not a full name is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDA, allowedOwnerID, "example-repo"), effectiveRepository(repositoryIDB, allowedOwnerID, allowedOwnerName+"/repo-b")}
 		}), condition: "repositories are unreadable"},
-		{name: "missing repository returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "missing repository is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDB, allowedOwnerID, allowedOwnerName+"/repo-b")}
 		}), condition: "repositories count does not match token grant"},
-		{name: "additional repository returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "additional repository is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = append(r["repositories"].([]any), effectiveRepository(1234567892, allowedOwnerID, allowedOwnerName+"/repo-c"))
 		}), condition: "repositories count does not match token grant"},
-		{name: "repository outside token grant returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "repository outside token grant is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/example-repo"), effectiveRepository(repositoryIDB, allowedOwnerID, allowedOwnerName+"/repo-c")}
 		}), condition: "repositories[1] full_name does not match token grant"},
-		{name: "duplicate full_name returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "duplicate full_name is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDB, allowedOwnerID, allowedOwnerName+"/repo-b"), effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/Repo-B")}
 		}), condition: "repositories[1] full_name does not match token grant"},
-		{name: "duplicate repository id returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "duplicate repository id is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/example-repo"), effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/repo-b")}
 		}), condition: "repositories[1] id is a duplicate"},
-		{name: "repository id of 0 returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "repository id of 0 is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/example-repo"), effectiveRepository(0, allowedOwnerID, allowedOwnerName+"/repo-b")}
 		}), condition: "repositories[1] id is not a positive integer"},
-		{name: "owner id other than allowed owner id returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "owner id other than allowed owner id is denied", body: modified(func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/example-repo"), effectiveRepository(repositoryIDB, otherOwnerID, allowedOwnerName+"/repo-b")}
 		}), condition: "repositories[1] owner.id does not match allowed owner id"},
-		{name: "missing permissions returns ErrVerificationFailure", body: modified(func(r map[string]any) { delete(r, "permissions") }), condition: "permissions are unreadable"},
-		{name: "contents write returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "missing permissions is denied", body: modified(func(r map[string]any) { delete(r, "permissions") }), condition: "permissions are unreadable"},
+		{name: "contents write is denied", body: modified(func(r map[string]any) {
 			r["permissions"] = map[string]any{"contents": "write", "metadata": "read"}
 		}), condition: "permissions do not equal token grant permissions except implied permissions"},
-		{name: "missing contents returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "missing contents is denied", body: modified(func(r map[string]any) {
 			r["permissions"] = map[string]any{"metadata": "read"}
 		}), condition: "permissions do not equal token grant permissions except implied permissions"},
-		{name: "metadata write returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "metadata write is denied", body: modified(func(r map[string]any) {
 			r["permissions"] = map[string]any{"contents": "read", "metadata": "write"}
 		}), condition: "permissions do not equal token grant permissions except implied permissions"},
-		{name: "additional permission entry returns ErrVerificationFailure", body: modified(func(r map[string]any) {
+		{name: "additional permission entry is denied", body: modified(func(r map[string]any) {
 			r["permissions"] = map[string]any{"contents": "read", "metadata": "read", "issues": "read"}
 		}), condition: "permissions do not equal token grant permissions except implied permissions"},
-		{name: "missing repository_selection returns ErrVerificationFailure", body: modified(func(r map[string]any) { delete(r, "repository_selection") }), condition: "repository_selection is unreadable"},
-		{name: "repository_selection all returns ErrVerificationFailure", body: modified(func(r map[string]any) { r["repository_selection"] = "all" }), condition: "repository_selection is not selected"},
+		{name: "missing repository_selection is denied", body: modified(func(r map[string]any) { delete(r, "repository_selection") }), condition: "repository_selection is unreadable"},
+		{name: "repository_selection all is denied", body: modified(func(r map[string]any) { r["repository_selection"] = "all" }), condition: "repository_selection is not selected"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := verifyResult(t, issue(t, tt.body(t)), contentsRead)
-			if !errors.Is(err, ErrVerificationFailure) {
-				t.Fatalf("Verify error = %v, want %v", err, ErrVerificationFailure)
+			got, reason, denied := verifyResult(t, issue(t, tt.body(t)), contentsRead)
+			if !denied {
+				t.Fatalf("Verify did not deny")
 			}
 			if !reflect.ValueOf(got).IsZero() {
-				t.Errorf("Verify returned non-zero ReturnableIssuanceResult with error")
+				t.Errorf("Verify returned non-zero ReturnableIssuanceResult when denied")
 			}
-			message := err.Error()
-			if !strings.Contains(message, tt.condition) {
-				t.Errorf("error message %q does not contain condition %q", message, tt.condition)
-			}
-			if want := `github request id "` + requestID + `"`; !strings.Contains(message, want) {
-				t.Errorf("error message %q does not contain %q", message, want)
+			message := reason.String()
+			if want := tt.condition + ", " + labeledRequestID; message != want {
+				t.Errorf("reason = %q, want %q", message, want)
 			}
 			hidden := []string{tokenMarker, allowedOwnerName, "repo-b", "repo-c", "example-repo", strconv.Itoa(repositoryIDA), strconv.Itoa(repositoryIDB), strconv.Itoa(allowedOwnerID), strconv.Itoa(otherOwnerID)}
 			for _, value := range hidden {
 				if strings.Contains(strings.ToLower(message), value) {
-					t.Errorf("error message %q contains %q", message, value)
+					t.Errorf("reason %q contains %q", message, value)
 				}
 			}
 		})
@@ -189,8 +185,8 @@ func TestVerify_Rejects(t *testing.T) {
 //trace:checks AC-AUTHZ-012
 func TestVerify_AcceptsProtectedRepositoryMatchingBothNameAndID(t *testing.T) {
 	protectedRepositories := protectedRepositoriesOf(t, strconv.Itoa(repositoryIDB), "repo-b")
-	if _, err := verify(issue(t, marshal(t, recordedIssuance())), tokenGrant(t, contentsRead), allowedOwner(t), protectedRepositories, now); err != nil {
-		t.Errorf("Verify returned error: %v", err)
+	if _, reason, denied := verify(issue(t, marshal(t, recordedIssuance())), tokenGrant(t, contentsRead), allowedOwner(t), protectedRepositories, now); denied {
+		t.Errorf("Verify denied: %s", reason)
 	}
 }
 
@@ -207,9 +203,9 @@ func TestVerify_RejectsProtectedRepositoryMismatch(t *testing.T) {
 		condition string
 	}{
 		{
-			name:      "effective repository mismatching a protected repository returns ErrVerificationFailure",
+			name:      "effective repository mismatching a protected repository is denied",
 			body:      modified(func(map[string]any) {}),
-			condition: "repositories[1]: protected repositories[",
+			condition: "repositories[1]: protected repositories[0] matches the repository name but not the repository id",
 		},
 		{
 			name: "effective repository failing the owner id and the protected repository returns the owner id condition",
@@ -221,12 +217,12 @@ func TestVerify_RejectsProtectedRepositoryMismatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := verify(issue(t, tt.body(t)), tokenGrant(t, contentsRead), allowedOwner(t), recreated, now)
-			if !errors.Is(err, ErrVerificationFailure) {
-				t.Fatalf("Verify error = %v, want %v", err, ErrVerificationFailure)
+			_, reason, denied := verify(issue(t, tt.body(t)), tokenGrant(t, contentsRead), allowedOwner(t), recreated, now)
+			if !denied {
+				t.Fatalf("Verify did not deny")
 			}
-			if !strings.Contains(err.Error(), tt.condition) {
-				t.Errorf("error message %q does not contain condition %q", err.Error(), tt.condition)
+			if want := tt.condition + ", " + labeledRequestID; reason.String() != want {
+				t.Errorf("reason = %q, want %q", reason, want)
 			}
 		})
 	}
@@ -238,9 +234,9 @@ func TestVerify_RejectsProtectedRepositoryMismatch(t *testing.T) {
 func TestVerifyPolicyReadToken_ReturnsVerifiedPolicyReadToken(t *testing.T) {
 	result := issuePolicyRead(t, marshal(t, recordedPolicyReadIssuance()))
 
-	got, err := verifyPolicyReadToken(result, policyReadGrant(t), allowedOwner(t), noProtectedRepositories(t), now)
-	if err != nil {
-		t.Fatalf("verifyPolicyReadToken returned error: %v", err)
+	got, reason, denied := verifyPolicyReadToken(result, policyReadGrant(t), allowedOwner(t), noProtectedRepositories(t), now)
+	if denied {
+		t.Fatalf("verifyPolicyReadToken denied: %s", reason)
 	}
 	if token, _ := result.PolicyReadToken(); got.token != token {
 		t.Error("token is not the policy read token of the issuance result")
@@ -259,8 +255,8 @@ func TestVerifyPolicyReadToken_AcceptsSingleFileReadWithoutImpliedPermissions(t 
 	response := recordedPolicyReadIssuance()
 	response["permissions"] = map[string]any{"single_file": "read"}
 
-	if _, err := verifyPolicyReadToken(issuePolicyRead(t, marshal(t, response)), policyReadGrant(t), allowedOwner(t), noProtectedRepositories(t), now); err != nil {
-		t.Errorf("verifyPolicyReadToken returned error: %v", err)
+	if _, reason, denied := verifyPolicyReadToken(issuePolicyRead(t, marshal(t, response)), policyReadGrant(t), allowedOwner(t), noProtectedRepositories(t), now); denied {
+		t.Errorf("verifyPolicyReadToken denied: %s", reason)
 	}
 }
 
@@ -273,38 +269,38 @@ func TestVerifyPolicyReadToken_Rejects(t *testing.T) {
 		modify    func(r map[string]any)
 		condition string
 	}{
-		{name: "empty token returns ErrVerificationFailure", modify: func(r map[string]any) { r["token"] = "" }, condition: "token is unreadable"},
-		{name: "expires_at equal to now returns ErrVerificationFailure", modify: func(r map[string]any) { r["expires_at"] = now.Format(time.RFC3339) }, condition: "expires_at is not after now"},
-		{name: "missing repository returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "empty token is denied", modify: func(r map[string]any) { r["token"] = "" }, condition: "token is unreadable"},
+		{name: "expires_at equal to now is denied", modify: func(r map[string]any) { r["expires_at"] = now.Format(time.RFC3339) }, condition: "expires_at is not after now"},
+		{name: "missing repository is denied", modify: func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDB, allowedOwnerID, allowedOwnerName+"/repo-b")}
 		}, condition: "repositories count does not match policy read grant"},
-		{name: "additional repository returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "additional repository is denied", modify: func(r map[string]any) {
 			r["repositories"] = append(r["repositories"].([]any), effectiveRepository(1234567892, allowedOwnerID, allowedOwnerName+"/repo-c"))
 		}, condition: "repositories count does not match policy read grant"},
-		{name: "repository outside policy read grant returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "repository outside policy read grant is denied", modify: func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/example-repo"), effectiveRepository(repositoryIDB, allowedOwnerID, allowedOwnerName+"/repo-c")}
 		}, condition: "repositories[1] full_name does not match policy read grant"},
-		{name: "owner id other than allowed owner id returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "owner id other than allowed owner id is denied", modify: func(r map[string]any) {
 			r["repositories"] = []any{effectiveRepository(repositoryIDA, allowedOwnerID, allowedOwnerName+"/example-repo"), effectiveRepository(repositoryIDB, otherOwnerID, allowedOwnerName+"/repo-b")}
 		}, condition: "repositories[1] owner.id does not match allowed owner id"},
-		{name: "additional contents read returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "additional contents read is denied", modify: func(r map[string]any) {
 			r["permissions"] = map[string]any{"single_file": "read", "contents": "read", "metadata": "read"}
 		}, condition: "permissions do not equal policy read grant permissions except implied permissions"},
-		{name: "single_file write returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "single_file write is denied", modify: func(r map[string]any) {
 			r["permissions"] = map[string]any{"single_file": "write", "metadata": "read"}
 		}, condition: "permissions do not equal policy read grant permissions except implied permissions"},
-		{name: "missing single_file returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "missing single_file is denied", modify: func(r map[string]any) {
 			r["permissions"] = map[string]any{"metadata": "read"}
 		}, condition: "permissions do not equal policy read grant permissions except implied permissions"},
-		{name: "repository_selection all returns ErrVerificationFailure", modify: func(r map[string]any) { r["repository_selection"] = "all" }, condition: "repository_selection is not selected"},
-		{name: "missing single_file_paths returns ErrVerificationFailure", modify: func(r map[string]any) { delete(r, "single_file_paths") }, condition: "single_file_paths are unreadable"},
-		{name: "empty single_file_paths returns ErrVerificationFailure", modify: func(r map[string]any) { r["single_file_paths"] = []any{} }, condition: "single_file_paths are not only the repository policy path"},
-		{name: "other path returns ErrVerificationFailure", modify: func(r map[string]any) { r["single_file_paths"] = []any{"README.md"} }, condition: "single_file_paths are not only the repository policy path"},
-		{name: "path in other case returns ErrVerificationFailure", modify: func(r map[string]any) { r["single_file_paths"] = []any{"GATES.yaml"} }, condition: "single_file_paths are not only the repository policy path"},
-		{name: "repository policy path with another path returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "repository_selection all is denied", modify: func(r map[string]any) { r["repository_selection"] = "all" }, condition: "repository_selection is not selected"},
+		{name: "missing single_file_paths is denied", modify: func(r map[string]any) { delete(r, "single_file_paths") }, condition: "single_file_paths are unreadable"},
+		{name: "empty single_file_paths is denied", modify: func(r map[string]any) { r["single_file_paths"] = []any{} }, condition: "single_file_paths are not only the repository policy path"},
+		{name: "other path is denied", modify: func(r map[string]any) { r["single_file_paths"] = []any{"README.md"} }, condition: "single_file_paths are not only the repository policy path"},
+		{name: "path in other case is denied", modify: func(r map[string]any) { r["single_file_paths"] = []any{"GATES.yaml"} }, condition: "single_file_paths are not only the repository policy path"},
+		{name: "repository policy path with another path is denied", modify: func(r map[string]any) {
 			r["single_file_paths"] = []any{"gates.yaml", "README.md"}
 		}, condition: "single_file_paths are not only the repository policy path"},
-		{name: "duplicate repository policy path returns ErrVerificationFailure", modify: func(r map[string]any) {
+		{name: "duplicate repository policy path is denied", modify: func(r map[string]any) {
 			r["single_file_paths"] = []any{"gates.yaml", "gates.yaml"}
 		}, condition: "single_file_paths are not only the repository policy path"},
 	}
@@ -313,25 +309,22 @@ func TestVerifyPolicyReadToken_Rejects(t *testing.T) {
 			response := recordedPolicyReadIssuance()
 			tt.modify(response)
 
-			got, err := verifyPolicyReadToken(issuePolicyRead(t, marshal(t, response)), policyReadGrant(t), allowedOwner(t), noProtectedRepositories(t), now)
+			got, reason, denied := verifyPolicyReadToken(issuePolicyRead(t, marshal(t, response)), policyReadGrant(t), allowedOwner(t), noProtectedRepositories(t), now)
 
-			if !errors.Is(err, ErrVerificationFailure) {
-				t.Fatalf("verifyPolicyReadToken error = %v, want %v", err, ErrVerificationFailure)
+			if !denied {
+				t.Fatalf("verifyPolicyReadToken did not deny")
 			}
 			if !reflect.ValueOf(got).IsZero() {
-				t.Error("verifyPolicyReadToken returned non-zero verifiedPolicyReadToken with error")
+				t.Error("verifyPolicyReadToken returned non-zero verifiedPolicyReadToken when denied")
 			}
-			message := err.Error()
-			if !strings.Contains(message, tt.condition) {
-				t.Errorf("error message %q does not contain condition %q", message, tt.condition)
-			}
-			if want := `github request id "` + requestID + `"`; !strings.Contains(message, want) {
-				t.Errorf("error message %q does not contain %q", message, want)
+			message := reason.String()
+			if want := tt.condition + ", " + labeledRequestID; message != want {
+				t.Errorf("reason = %q, want %q", message, want)
 			}
 			hidden := []string{tokenMarker, allowedOwnerName, "repo-b", "repo-c", "example-repo", "gates.yaml", strconv.Itoa(repositoryIDA), strconv.Itoa(repositoryIDB), strconv.Itoa(allowedOwnerID), strconv.Itoa(otherOwnerID)}
 			for _, value := range hidden {
 				if strings.Contains(strings.ToLower(message), value) {
-					t.Errorf("error message %q contains %q", message, value)
+					t.Errorf("reason %q contains %q", message, value)
 				}
 			}
 		})
@@ -344,13 +337,13 @@ func TestVerifyPolicyReadToken_Rejects(t *testing.T) {
 func TestVerifyPolicyReadToken_RejectsProtectedRepositoryMismatch(t *testing.T) {
 	recreated := protectedRepositoriesOf(t, "9990001", "repo-b")
 
-	_, err := verifyPolicyReadToken(issuePolicyRead(t, marshal(t, recordedPolicyReadIssuance())), policyReadGrant(t), allowedOwner(t), recreated, now)
+	_, reason, denied := verifyPolicyReadToken(issuePolicyRead(t, marshal(t, recordedPolicyReadIssuance())), policyReadGrant(t), allowedOwner(t), recreated, now)
 
-	if !errors.Is(err, ErrVerificationFailure) {
-		t.Fatalf("verifyPolicyReadToken error = %v, want %v", err, ErrVerificationFailure)
+	if !denied {
+		t.Fatalf("verifyPolicyReadToken did not deny")
 	}
-	if want := "repositories[1]: protected repositories["; !strings.Contains(err.Error(), want) {
-		t.Errorf("error message %q does not contain condition %q", err.Error(), want)
+	if want := "repositories[1]: protected repositories[0] matches the repository name but not the repository id, " + labeledRequestID; reason.String() != want {
+		t.Errorf("reason = %q, want %q", reason, want)
 	}
 }
 
@@ -360,13 +353,13 @@ func TestVerifyPolicyReadToken_RejectsProtectedRepositoryMismatch(t *testing.T) 
 func TestVerifyWithPolicyReadTargets_ReturnsReturnableIssuanceResult(t *testing.T) {
 	result := issue(t, marshal(t, recordedIssuance()))
 
-	got, err := verifyWithPolicyReadTargets(result, tokenGrant(t, contentsRead), allowedOwner(t), noProtectedRepositories(t), readTargets(t), now)
-	if err != nil {
-		t.Fatalf("verifyWithPolicyReadTargets returned error: %v", err)
+	got, reason, denied := verifyWithPolicyReadTargets(result, tokenGrant(t, contentsRead), allowedOwner(t), noProtectedRepositories(t), readTargets(t), now)
+	if denied {
+		t.Fatalf("verifyWithPolicyReadTargets denied: %s", reason)
 	}
-	want, err := verifyResult(t, result, contentsRead)
-	if err != nil {
-		t.Fatalf("Verify returned error: %v", err)
+	want, reason, denied := verifyResult(t, result, contentsRead)
+	if denied {
+		t.Fatalf("Verify denied: %s", reason)
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("verifyWithPolicyReadTargets = %+v, want the result of verify %+v", got, want)
@@ -385,7 +378,7 @@ func TestVerifyWithPolicyReadTargets_Rejects(t *testing.T) {
 		condition string
 	}{
 		{
-			name: "repository id different from the read target returns ErrVerificationFailure",
+			name: "repository id different from the read target is denied",
 			body: modified(func(map[string]any) {}),
 			targets: func(t *testing.T) []policyReadTarget {
 				return []policyReadTarget{readTarget(t, "repo-b", repositoryIDB), readTarget(t, "Example-Repo", recreatedID)}
@@ -393,7 +386,7 @@ func TestVerifyWithPolicyReadTargets_Rejects(t *testing.T) {
 			condition: "repositories[0] id does not match the repository whose repository policy was read",
 		},
 		{
-			name: "one more read target returns ErrVerificationFailure",
+			name: "one more read target is denied",
 			body: modified(func(map[string]any) {}),
 			targets: func(t *testing.T) []policyReadTarget {
 				return append(readTargets(t), readTarget(t, "repo-c", 1234567892))
@@ -401,7 +394,7 @@ func TestVerifyWithPolicyReadTargets_Rejects(t *testing.T) {
 			condition: "repositories count does not match the repositories whose repository policies were read",
 		},
 		{
-			name: "read target with another full name returns ErrVerificationFailure",
+			name: "read target with another full name is denied",
 			body: modified(func(map[string]any) {}),
 			targets: func(t *testing.T) []policyReadTarget {
 				return []policyReadTarget{readTarget(t, "repo-b", repositoryIDB), readTarget(t, "repo-c", repositoryIDA)}
@@ -419,25 +412,22 @@ func TestVerifyWithPolicyReadTargets_Rejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := verifyWithPolicyReadTargets(issue(t, tt.body(t)), tokenGrant(t, contentsRead), allowedOwner(t), noProtectedRepositories(t), tt.targets(t), now)
+			got, reason, denied := verifyWithPolicyReadTargets(issue(t, tt.body(t)), tokenGrant(t, contentsRead), allowedOwner(t), noProtectedRepositories(t), tt.targets(t), now)
 
-			if !errors.Is(err, ErrVerificationFailure) {
-				t.Fatalf("verifyWithPolicyReadTargets error = %v, want %v", err, ErrVerificationFailure)
+			if !denied {
+				t.Fatalf("verifyWithPolicyReadTargets did not deny")
 			}
 			if !reflect.ValueOf(got).IsZero() {
-				t.Error("verifyWithPolicyReadTargets returned non-zero ReturnableIssuanceResult with error")
+				t.Error("verifyWithPolicyReadTargets returned non-zero ReturnableIssuanceResult when denied")
 			}
-			message := err.Error()
-			if !strings.Contains(message, tt.condition) {
-				t.Errorf("error message %q does not contain condition %q", message, tt.condition)
-			}
-			if want := `github request id "` + requestID + `"`; !strings.Contains(message, want) {
-				t.Errorf("error message %q does not contain %q", message, want)
+			message := reason.String()
+			if want := tt.condition + ", " + labeledRequestID; message != want {
+				t.Errorf("reason = %q, want %q", message, want)
 			}
 			hidden := []string{tokenMarker, allowedOwnerName, "repo-b", "repo-c", "example-repo", strconv.Itoa(repositoryIDA), strconv.Itoa(repositoryIDB), strconv.Itoa(recreatedID)}
 			for _, value := range hidden {
 				if strings.Contains(strings.ToLower(message), value) {
-					t.Errorf("error message %q contains %q", message, value)
+					t.Errorf("reason %q contains %q", message, value)
 				}
 			}
 		})

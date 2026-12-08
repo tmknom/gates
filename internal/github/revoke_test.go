@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 )
 
@@ -47,25 +48,23 @@ func TestRevoke_WaitsAtMostRevocationTimeout(t *testing.T) {
 }
 
 func TestRevoke_Status(t *testing.T) {
-	t.Run("status 204 returns nil", func(t *testing.T) {
-		if err := newAPIStub(t, respondRevocation(http.StatusNoContent)).client(t).Revoke(t.Context(), issuedToken(t)); err != nil {
-			t.Errorf("Revoke returned error: %v", err)
+	t.Run("status 204 is not failed", func(t *testing.T) {
+		if reason, failed := newAPIStub(t, respondRevocation(http.StatusNoContent)).client(t).Revoke(t.Context(), issuedToken(t)); failed {
+			t.Errorf("Revoke failed: %s", reason)
 		}
 	})
 	// 失効の成否は 204 との一致だけで決まるため、成功に見える 200 で失敗の側を確かめる
-	t.Run("status 200 returns error", func(t *testing.T) {
-		err := newAPIStub(t, respondRevocation(http.StatusOK)).client(t).Revoke(t.Context(), issuedToken(t))
+	t.Run("status 200 is failed with the status and the github request id", func(t *testing.T) {
+		reason, failed := newAPIStub(t, respondRevocation(http.StatusOK)).client(t).Revoke(t.Context(), issuedToken(t))
 
-		assertRevocationFailed(t, err)
-		for _, value := range []string{"status 200", labeledRequestID} {
-			if !strings.Contains(err.Error(), value) {
-				t.Errorf("error message %q does not contain %q", err.Error(), value)
-			}
+		assertRevocationFailed(t, reason, failed)
+		if want := "revocation returned status 200, " + labeledRequestID; reason.String() != want {
+			t.Errorf("reason = %q, want %q", reason, want)
 		}
 	})
 }
 
-func TestRevoke_CommunicationFailureReturnsError(t *testing.T) {
+func TestRevoke_CommunicationFailureIsFailed(t *testing.T) {
 	closeConnection := func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err != nil {
@@ -75,9 +74,15 @@ func TestRevoke_CommunicationFailureReturnsError(t *testing.T) {
 		_ = conn.Close()
 	}
 
-	err := newAPIStub(t, closeConnection).client(t).Revoke(t.Context(), issuedToken(t))
+	stub := newAPIStub(t, closeConnection)
 
-	assertRevocationFailed(t, err)
+	reason, failed := stub.client(t).Revoke(t.Context(), issuedToken(t))
+
+	assertRevocationFailed(t, reason, failed)
+	// 通信の失敗の後ろの文言は HTTP クライアントが作るため、要求のメソッドと URL までを確かめる
+	if want := `revocation request failed: Delete "` + stub.server.URL + `/installation/token": `; !strings.HasPrefix(reason.String(), want) {
+		t.Errorf("reason = %q, want prefix %q", reason, want)
+	}
 }
 
 func TestRevoke_ZeroTokenPanicsWithoutRequest(t *testing.T) {
@@ -97,7 +102,7 @@ func TestRevoke_ZeroTokenPanicsWithoutRequest(t *testing.T) {
 		}
 	}()
 
-	_ = client.Revoke(t.Context(), github.InstallationAccessToken{})
+	_, _ = client.Revoke(t.Context(), github.InstallationAccessToken{})
 }
 
 // ポリシー読み取りトークンも、利用者に返すトークンと同じ失効 API に、そのトークン自身で認証して送る。
@@ -106,8 +111,8 @@ func TestRevoke_ZeroTokenPanicsWithoutRequest(t *testing.T) {
 func TestRevokePolicyReadToken_SendsTokenItselfAsCredential(t *testing.T) {
 	stub := newAPIStub(t, respondRevocation(http.StatusNoContent))
 
-	if err := stub.client(t).RevokePolicyReadToken(t.Context(), issuedPolicyReadToken(t)); err != nil {
-		t.Fatalf("RevokePolicyReadToken returned error: %v", err)
+	if reason, failed := stub.client(t).RevokePolicyReadToken(t.Context(), issuedPolicyReadToken(t)); failed {
+		t.Fatalf("RevokePolicyReadToken failed: %s", reason)
 	}
 
 	sent := stub.request.Load()
@@ -131,7 +136,7 @@ func TestRevokePolicyReadToken_ZeroTokenPanicsWithoutRequest(t *testing.T) {
 		}
 	}()
 
-	_ = client.RevokePolicyReadToken(t.Context(), github.PolicyReadToken{})
+	_, _ = client.RevokePolicyReadToken(t.Context(), github.PolicyReadToken{})
 }
 
 // issuedToken は、発行応答から読み取った Installation Access Token を返す。トークンは発行応答からしか作れない。
@@ -163,24 +168,21 @@ func sentRevocationRequest(t *testing.T) *http.Request {
 		sent = request
 		return &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody}, nil
 	})
-	if err := github.NewClient(github.WithTransport(transport)).Revoke(t.Context(), token); err != nil {
-		t.Fatalf("Revoke returned error: %v", err)
+	if reason, failed := github.NewClient(github.WithTransport(transport)).Revoke(t.Context(), token); failed {
+		t.Fatalf("Revoke failed: %s", reason)
 	}
 	return sent
 }
 
-// assertRevocationFailed は、失効のエラー文言が失効の失敗だと分かる形で始まり、トークンと応答本文を含まないことを確かめる。
-func assertRevocationFailed(t *testing.T, err error) {
+// assertRevocationFailed は、失効が失敗し、その理由がトークンと応答本文を含まないことを確かめる。
+func assertRevocationFailed(t *testing.T, reason failure.Reason, failed bool) {
 	t.Helper()
-	if err == nil {
-		t.Fatal("Revoke returned nil error")
-	}
-	if !strings.HasPrefix(err.Error(), "revocation ") {
-		t.Errorf("error message %q does not start with %q", err.Error(), "revocation ")
+	if !failed {
+		t.Fatal("Revoke did not fail")
 	}
 	for _, value := range []string{tokenMarker, responseMarker} {
-		if strings.Contains(err.Error(), value) {
-			t.Errorf("error message %q contains %q", err.Error(), value)
+		if strings.Contains(reason.String(), value) {
+			t.Errorf("reason %q contains %q", reason, value)
 		}
 	}
 }

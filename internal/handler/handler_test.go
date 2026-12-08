@@ -14,11 +14,9 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
 //trace:checks AC-ISSUANCE-001 AC-OPS-004 AC-OPS-009
@@ -229,11 +227,11 @@ func TestHandle_GrantRejectionKeepsResolvedInstallation(t *testing.T) {
 	}
 }
 
-// 失敗の種別とエラーコードの対応は classify が決めるため、ここでは写したエラーコードが応答と監査記録の両方に出て、拒否の理由が部品の文言であることだけを確かめる。
+// 失敗の種別とエラーコードの対応は classify が決めるため、ここでは写したエラーコードが応答と監査記録の両方に出て、拒否の理由が失敗の値の表記であることだけを確かめる。
 //
 //trace:checks AC-QUALITY-001
 func TestHandle_TokenIssuerFailureWritesErrorCodeAndReason(t *testing.T) {
-	err := fmt.Errorf("%w: secondary rate limit", github.ErrTransientFailure)
+	err := failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("secondary rate limit")))
 
 	inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, &tokenIssuerStub{err: err}, validPayload(t))
 
@@ -256,23 +254,27 @@ func TestHandle_FailureWritesItsOwnNotationAsReason(t *testing.T) {
 	}
 }
 
-// 複数の種別に当たる失敗は、失敗の値の表記に絞らずエラーの文言を書く。
-func TestHandle_FailureOfMultipleKindsWritesErrorText(t *testing.T) {
-	f := failure.InstallationUnavailable(failure.NewReason(failure.NewCondition("installation is suspended")))
+// ちょうど一つの種別に当たらない失敗も、型で限った失敗の値の表記だけを書き、包んだ文言と失敗の値でないエラーの文言を書かない。
+func TestHandle_FailureNotOfExactlyOneKindWritesOnlyFailureNotations(t *testing.T) {
+	installation := failure.InstallationUnavailable(failure.NewReason(failure.NewCondition("installation is suspended")))
+	transient := failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("request failed")))
+	bothNotations := "installation unavailable: installation is suspended\ntransient failure: request failed"
 	tests := []struct {
 		name string
 		err  error
+		want string
 	}{
-		{name: "failure with a sentinel error", err: fmt.Errorf("%w: %w", github.ErrTransientFailure, f)},
-		{name: "two failures", err: errors.Join(f, failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("request failed"))))},
+		{name: "error without a failure writes the fixed reason", err: errors.New("unexpected failure " + tokenMarker), want: "error without a failure value"},
+		{name: "two failures write both notations", err: errors.Join(installation, transient), want: bothNotations},
+		{name: "two wrapped failures write both notations without the wrapping text", err: fmt.Errorf("outer text %s: %w", tokenMarker, errors.Join(installation, transient)), want: bothNotations},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, &tokenIssuerStub{err: tt.err}, validPayload(t))
 
 			record := inv.assertFailed(t, "internal_error")
-			if record["reason"] != tt.err.Error() {
-				t.Errorf("reason = %v, want %q", record["reason"], tt.err.Error())
+			if record["reason"] != tt.want {
+				t.Errorf("reason = %v, want %q", record["reason"], tt.want)
 			}
 		})
 	}
@@ -294,7 +296,7 @@ func TestHandle_VerificationFailureWritesRevocationOutcome(t *testing.T) {
 
 // 失効の結果を持たない照合失敗は Token Issuer の誤りで、試みなかったとも試みたとも記録できないため、internal_error で終える。
 func TestHandle_VerificationFailureWithoutRevocationOutcomeReturnsInternalError(t *testing.T) {
-	err := fmt.Errorf("%w: effective repositories do not match", tokenissuer.ErrVerificationFailure)
+	err := failure.VerificationFailure(failure.NewReason(failure.NewCondition("effective repositories do not match")))
 
 	inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, &tokenIssuerStub{err: err}, validPayload(t))
 

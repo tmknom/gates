@@ -56,9 +56,9 @@ func TestReturnableIssuanceResult_EffectiveRepositoriesCopiesValue(t *testing.T)
 
 func returnableResult(t *testing.T) ReturnableIssuanceResult {
 	t.Helper()
-	got, err := verifyResult(t, issue(t, marshal(t, recordedIssuance())), contentsRead)
-	if err != nil {
-		t.Fatalf("Verify returned error: %v", err)
+	got, reason, denied := verifyResult(t, issue(t, marshal(t, recordedIssuance())), contentsRead)
+	if denied {
+		t.Fatalf("Verify denied: %s", reason)
 	}
 	return got
 }

@@ -2,7 +2,6 @@ package github
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/permission"
@@ -24,6 +24,7 @@ const (
 
 // Issue は、発行許可の対象と権限を明示して Installation Access Token を発行させ、発行応答を発行結果にする。
 // 201 の応答は、項目を読み取れたかどうかにかかわらず発行結果にし、照合を Token Issuer に任せる。
+// error は失敗の値で、種別は GitHub 発行拒否、一時的な障害、Installation 利用不可のどれか一つである。
 func (c *Client) Issue(ctx context.Context, appJWT AppJWT, grant authz.TokenGrant) (IssuanceResult, error) {
 	// ゼロ値は対象も権限も持たず、そのまま送ると省略として Installation の全対象と App の全権限を継承するため、要求を送らない
 	nonzero.Require(grant)
@@ -52,7 +53,7 @@ func (c *Client) IssuePolicyReadToken(ctx context.Context, appJWT AppJWT, grant 
 
 // postIssuance は、発行応答のうち 201 の本文を、GitHub の request ID とともに返す。
 // 上限を超える本文は、どの項目も読まない発行結果にするため、error にせず空の本文として返す。
-func (c *Client) postIssuance(ctx context.Context, appJWT AppJWT, installationID githubid.InstallationID, body string) ([]byte, string, error) {
+func (c *Client) postIssuance(ctx context.Context, appJWT AppJWT, installationID githubid.InstallationID, body string) ([]byte, failure.GitHubRequestID, error) {
 	ctx, cancel := context.WithTimeout(ctx, issuanceTimeout)
 	defer cancel()
 
@@ -63,23 +64,22 @@ func (c *Client) postIssuance(ctx context.Context, appJWT AppJWT, installationID
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		// 通信の error は要求の URL（Installation ID を含む）を文言に含めるため包まない
-		return nil, "", fmt.Errorf("%w: request failed", ErrTransientFailure)
+		return nil, failure.GitHubRequestID{}, transientFailure(failure.NewReason(conditionRequestFailed))
 	}
 	// 読み取りの結果は本文の読み取りで確かめており、Close の失敗は結果に影響しない
 	defer func() { _ = response.Body.Close() }()
 
-	requestID := response.Header.Get("X-GitHub-Request-Id")
+	requestID := requestIDOf(response)
 	switch response.StatusCode {
 	case http.StatusCreated:
 	case http.StatusUnprocessableEntity:
-		return nil, "", fmt.Errorf("%w: status %d, github request id %q", ErrIssuanceRejected, response.StatusCode, requestID)
+		return nil, failure.GitHubRequestID{}, statusFailure(response, failure.GitHubIssuanceRejected)
 	default:
-		return nil, "", statusFailure(response, requestID, authz.ErrInstallationUnavailable)
+		return nil, failure.GitHubRequestID{}, statusFailure(response, failure.InstallationUnavailable)
 	}
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, issuanceSizeLimit+1))
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: response body cannot be read, github request id %q", ErrTransientFailure, requestID)
+		return nil, failure.GitHubRequestID{}, transientFailure(failure.NewReason(conditionBodyUnreadable).WithGitHubRequestID(requestID))
 	}
 	if len(responseBody) > issuanceSizeLimit {
 		return nil, requestID, nil

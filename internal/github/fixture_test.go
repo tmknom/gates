@@ -2,11 +2,13 @@ package github_test
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
@@ -32,6 +34,14 @@ var requestedRepositories = []string{allowedOwnerName + "/repo-b", allowedOwnerN
 
 // contentsRead は、調査記録の発行応答を得た要求の Permissions である。
 var contentsRead = map[string]string{"contents": "read"}
+
+// kindNotations は、GitHub Client が返す失敗の種別の表記である。拒否の理由の期待値と subtest 名に使う。
+var kindNotations = map[failure.Kind]string{
+	failure.KindInstallationUnavailable: "installation unavailable",
+	failure.KindGitHubIssuanceRejected:  "github issuance rejected",
+	failure.KindTransientFailure:        "transient failure",
+	failure.KindInternalFailure:         "internal failure",
+}
 
 // recordedInstallation は、調査記録の Installation の応答を、ケースごとに書き換えられる形で返す。
 func recordedInstallation() map[string]any {
@@ -229,4 +239,13 @@ func marshal(t *testing.T, value any) string {
 // padded は JSON の後ろに空白を足し、復号できる本文のまま大きさだけを size に揃える。
 func padded(body string, size int) string {
 	return body + strings.Repeat(" ", size-len(body))
+}
+
+// hasKind は、err が kind の種別の失敗の値かを返す。一時的な障害は、依存先が GitHub API であることも確かめる。
+func hasKind(err error, kind failure.Kind) bool {
+	f, ok := errors.AsType[failure.Failure](err)
+	if !ok || f.Kind() != kind {
+		return false
+	}
+	return kind != failure.KindTransientFailure || f.Dependency() == failure.GitHubAPI
 }

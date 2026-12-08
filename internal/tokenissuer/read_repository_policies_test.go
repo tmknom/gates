@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/repositorypolicy"
@@ -83,23 +84,24 @@ func TestReadRepositoryPolicies_ContinuesAfterNotFound(t *testing.T) {
 func TestReadRepositoryPolicies_IssuanceFailureDoesNotRevoke(t *testing.T) {
 	tests := []struct {
 		status int
-		want   error
+		want   failure.Kind
+		reason string
 	}{
-		{status: http.StatusUnprocessableEntity, want: github.ErrIssuanceRejected},
-		{status: http.StatusInternalServerError, want: github.ErrTransientFailure},
+		{status: http.StatusUnprocessableEntity, want: failure.KindGitHubIssuanceRejected, reason: "issue policy read token: github issuance rejected: status 422, " + labeledRequestID},
+		{status: http.StatusInternalServerError, want: failure.KindTransientFailure, reason: "issue policy read token: transient failure: status 500, " + labeledRequestID},
 	}
 	for _, tt := range tests {
-		t.Run(fmt.Sprintf("status %d returns %v", tt.status, tt.want), func(t *testing.T) {
+		t.Run(fmt.Sprintf("status %d returns %s", tt.status, tt.reason), func(t *testing.T) {
 			body := `{"token":"` + tokenMarker + `","message":"` + responseMarker + `"}`
 			stub := newGitHubStub(t, map[string]http.HandlerFunc{issuancePath: respond(tt.status, requestID, body)})
 
 			got, outcome, err := readPoliciesFrom(t.Context(), t, stub)
 
-			if !errors.Is(err, tt.want) {
+			if !hasKind(err, tt.want) {
 				t.Fatalf("readRepositoryPolicies error = %v, want %v", err, tt.want)
 			}
-			if !strings.HasPrefix(err.Error(), "issue policy read token: ") {
-				t.Errorf("error message %q does not name the stage", err)
+			if err.Error() != tt.reason {
+				t.Errorf("error message = %q, want %q", err.Error(), tt.reason)
 			}
 			if outcome != revocation.NotAttempted {
 				t.Errorf("outcome = %v, want %v", outcome, revocation.NotAttempted)
@@ -124,14 +126,14 @@ func TestReadRepositoryPolicies_VerificationFailureRevokesWithoutFetching(t *tes
 
 	got, outcome, err := readPoliciesFrom(t.Context(), t, stub)
 
-	if !errors.Is(err, ErrVerificationFailure) {
-		t.Fatalf("readRepositoryPolicies error = %v, want %v", err, ErrVerificationFailure)
+	if !hasKind(err, failure.KindVerificationFailure) {
+		t.Fatalf("readRepositoryPolicies error = %v, want %v", err, "verification failure")
 	}
 	if _, ok := errors.AsType[*VerificationFailure](err); ok {
 		t.Errorf("readRepositoryPolicies error = %v, want no *VerificationFailure", err)
 	}
-	if !strings.HasPrefix(err.Error(), "issue policy read token: ") {
-		t.Errorf("error message %q does not name the stage", err)
+	if want := "issue policy read token: verification failure: single_file_paths are not only the repository policy path, " + labeledRequestID; err.Error() != want {
+		t.Errorf("error message = %q, want %q", err.Error(), want)
 	}
 	if outcome != revocation.Succeeded {
 		t.Errorf("outcome = %v, want %v", outcome, revocation.Succeeded)
@@ -151,8 +153,8 @@ func TestReadRepositoryPolicies_UnreadableTokenIsNotRevoked(t *testing.T) {
 
 	_, outcome, err := readPoliciesFrom(t.Context(), t, stub)
 
-	if !errors.Is(err, ErrVerificationFailure) {
-		t.Fatalf("readRepositoryPolicies error = %v, want %v", err, ErrVerificationFailure)
+	if !hasKind(err, failure.KindVerificationFailure) {
+		t.Fatalf("readRepositoryPolicies error = %v, want %v", err, "verification failure")
 	}
 	if outcome != revocation.NotAttempted {
 		t.Errorf("outcome = %v, want %v", outcome, revocation.NotAttempted)
@@ -167,10 +169,11 @@ func TestReadRepositoryPolicies_FetchFailureStopsAndRevokes(t *testing.T) {
 	tests := []struct {
 		name     string
 		response http.HandlerFunc
-		want     error
+		want     failure.Kind
+		reason   string
 	}{
-		{name: "status 500 returns ErrTransientFailure", response: respond(http.StatusInternalServerError, requestID, responseMarker), want: github.ErrTransientFailure},
-		{name: "status 403 without rate limit returns ErrInternalFailure", response: respond(http.StatusForbidden, requestID, responseMarker), want: github.ErrInternalFailure},
+		{name: "status 500 returns transient failure", response: respond(http.StatusInternalServerError, requestID, responseMarker), want: failure.KindTransientFailure, reason: "fetch repository policy: repositories[0]: transient failure: status 500, " + labeledRequestID},
+		{name: "status 403 without rate limit returns internal failure", response: respond(http.StatusForbidden, requestID, responseMarker), want: failure.KindInternalFailure, reason: "fetch repository policy: repositories[0]: internal failure: status 403, " + labeledRequestID},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,11 +183,11 @@ func TestReadRepositoryPolicies_FetchFailureStopsAndRevokes(t *testing.T) {
 
 			got, outcome, err := readPoliciesFrom(t.Context(), t, stub)
 
-			if !errors.Is(err, tt.want) {
+			if !hasKind(err, tt.want) {
 				t.Fatalf("readRepositoryPolicies error = %v, want %v", err, tt.want)
 			}
-			if want := "fetch repository policy: repositories[0]: "; !strings.HasPrefix(err.Error(), want) {
-				t.Errorf("error message %q does not start with %q", err, want)
+			if err.Error() != tt.reason {
+				t.Errorf("error message = %q, want %q", err.Error(), tt.reason)
 			}
 			if outcome != revocation.Succeeded {
 				t.Errorf("outcome = %v, want %v", outcome, revocation.Succeeded)
@@ -228,14 +231,14 @@ func TestReadRepositoryPolicies_RevocationFailure(t *testing.T) {
 
 		_, outcome, err := readPoliciesFrom(t.Context(), t, newGitHubStub(t, handlers))
 
-		if !errors.Is(err, github.ErrTransientFailure) {
-			t.Fatalf("readRepositoryPolicies error = %v, want %v", err, github.ErrTransientFailure)
+		if !hasKind(err, failure.KindTransientFailure) {
+			t.Fatalf("readRepositoryPolicies error = %v, want %v", err, "transient failure")
 		}
 		if outcome != revocation.Failed {
 			t.Errorf("outcome = %v, want %v", outcome, revocation.Failed)
 		}
-		if !strings.Contains(err.Error(), "revocation returned status 500") || !strings.Contains(err.Error(), revocationRequestID) {
-			t.Errorf("error message %q does not contain the revocation reason", err)
+		if want := "fetch repository policy: repositories[0]: transient failure: status 500, " + labeledRequestID + `; revocation returned status 500, github request id "` + revocationRequestID + `"`; err.Error() != want {
+			t.Errorf("error message = %q, want %q", err.Error(), want)
 		}
 		assertHidesValues(t, err)
 	})
@@ -254,8 +257,8 @@ func TestReadRepositoryPolicies_RevokesAfterRequestCancellation(t *testing.T) {
 
 	_, outcome, err := readPoliciesFrom(ctx, t, stub)
 
-	if !errors.Is(err, github.ErrTransientFailure) {
-		t.Fatalf("readRepositoryPolicies error = %v, want %v", err, github.ErrTransientFailure)
+	if !hasKind(err, failure.KindTransientFailure) {
+		t.Fatalf("readRepositoryPolicies error = %v, want %v", err, "transient failure")
 	}
 	if outcome != revocation.Succeeded {
 		t.Errorf("outcome = %v, want %v", outcome, revocation.Succeeded)
@@ -345,11 +348,11 @@ func TestReadRepositoryPolicies_StopsWhenFetchBudgetIsExhausted(t *testing.T) {
 
 		_, _, err := tokenIssuer.readRepositoryPolicies(t.Context(), github.NewAppJWT(appJWTMarker), policyReadGrantOf(t, repositories))
 
-		if !errors.Is(err, github.ErrTransientFailure) {
-			t.Fatalf("readRepositoryPolicies error = %v, want %v", err, github.ErrTransientFailure)
+		if !hasKind(err, failure.KindTransientFailure) {
+			t.Fatalf("readRepositoryPolicies error = %v, want %v", err, "transient failure")
 		}
-		if want := "fetch repository policy: repositories[3]: "; !strings.HasPrefix(err.Error(), want) {
-			t.Errorf("error message %q does not start with %q", err, want)
+		if want := "fetch repository policy: repositories[3]: transient failure: request failed"; err.Error() != want {
+			t.Errorf("error message = %q, want %q", err.Error(), want)
 		}
 		want := []time.Time{start.Add(5 * time.Second), start.Add(9 * time.Second), start.Add(13 * time.Second), start.Add(15 * time.Second)}
 		if !reflect.DeepEqual(fetchDeadlines, want) {

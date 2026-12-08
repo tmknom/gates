@@ -61,6 +61,15 @@ func TestReason_Prefixed(t *testing.T) {
 	}
 }
 
+func TestReason_WithGitHubRequestID(t *testing.T) {
+	reason := failure.NewReason(failure.NewCondition("repositories[%d] id is a duplicate"), failure.Position(1)).
+		WithGitHubRequestID(failure.NewGitHubRequestID("C0DE:1"))
+
+	if got, want := reason.String(), `repositories[1] id is a duplicate, github request id "C0DE:1"`; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+}
+
 func TestReason_IsZero(t *testing.T) {
 	if !(failure.Reason{}).IsZero() {
 		t.Error("IsZero() = false for the zero value")
