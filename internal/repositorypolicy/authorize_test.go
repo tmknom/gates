@@ -2,20 +2,22 @@ package repositorypolicy
 
 import (
 	"testing"
+
+	"github.com/tmknom/gates/internal/allowedcaller"
 )
 
 //trace:checks AC-AUTHZ-014 AC-AUTHZ-018
-func TestFetchResult_Authorize(t *testing.T) {
+func TestState_Authorize(t *testing.T) {
 	tests := []struct {
 		name        string
-		document    string
+		emptyPolicy bool
 		claims      map[string]string
 		levels      map[string]string
 		wantMessage string
 	}{
 		{name: "claims matching all claim conditions within the permission limit are allowed", levels: map[string]string{"contents": "read", "pull_requests": "write"}},
 		{
-			name: "repository policy without allowed callers is denied", document: "version: v1alpha1\npolicy: []\n", levels: map[string]string{"contents": "read"},
+			name: "repository policy without allowed callers is denied", emptyPolicy: true, levels: map[string]string{"contents": "read"},
 			wantMessage: "repository policy lists no allowed callers",
 		},
 		{
@@ -41,11 +43,11 @@ func TestFetchResult_Authorize(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			document := tt.document
-			if document == "" {
-				document = validDocument
+			policy := validPolicy(t)
+			if tt.emptyPolicy {
+				policy = New(allowedcaller.Set{})
 			}
-			reason, denied := Document(document).Authorize(matchingClaims(tt.claims), mustNewPermissions(t, tt.levels))
+			reason, denied := ValidPolicy(policy).Authorize(matchingClaims(tt.claims), mustNewPermissions(t, tt.levels))
 			if wantDenied := tt.wantMessage != ""; denied != wantDenied {
 				t.Fatalf("Authorize denied = %v, want %v (reason %q)", denied, wantDenied, reason)
 			}
@@ -57,21 +59,21 @@ func TestFetchResult_Authorize(t *testing.T) {
 }
 
 //trace:checks AC-AUTHZ-015
-func TestFetchResult_Authorize_WithoutValidRepositoryPolicy(t *testing.T) {
+func TestState_Authorize_WithoutValidRepositoryPolicy(t *testing.T) {
 	tests := []struct {
 		name        string
-		result      FetchResult
+		state       State
 		wantMessage string
 	}{
-		{name: "missing file is denied", result: NotFound(), wantMessage: "repository policy is not found"},
-		{name: "path that is not a file is denied", result: NotFile(), wantMessage: "repository policy is not a file"},
-		{name: "file over the size limit is denied", result: TooLarge(), wantMessage: "repository policy is too large"},
-		{name: "document of the previous format is denied", result: Document("callers: []\n"), wantMessage: "repository policy is invalid"},
-		{name: "zero value is denied", result: FetchResult{}, wantMessage: "repository policy fetch result is not initialized"},
+		{name: "missing file is denied", state: PolicyNotFound(), wantMessage: "repository policy is not found"},
+		{name: "path that is not a file is denied", state: PolicyNotFile(), wantMessage: "repository policy is not a file"},
+		{name: "file over the size limit is denied", state: PolicyTooLarge(), wantMessage: "repository policy is too large"},
+		{name: "invalid document is denied", state: PolicyInvalid(), wantMessage: "repository policy is invalid"},
+		{name: "zero value is denied", state: State{}, wantMessage: "repository policy state is not initialized"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reason, denied := tt.result.Authorize(matchingClaims(nil), mustNewPermissions(t, map[string]string{"contents": "read"}))
+			reason, denied := tt.state.Authorize(matchingClaims(nil), mustNewPermissions(t, map[string]string{"contents": "read"}))
 			if !denied || reason.String() != tt.wantMessage {
 				t.Errorf("Authorize = (%q, %v), want (%q, true)", reason, denied, tt.wantMessage)
 			}

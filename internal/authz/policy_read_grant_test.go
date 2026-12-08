@@ -33,7 +33,7 @@ func TestGrantPolicyRead_Denied(t *testing.T) {
 		callerOwnerID int64
 		repository    string
 		permissions   map[string]string
-		protected     string
+		protected     bool
 		inst          func(t *testing.T) authz.Installation
 		want          failure.Kind
 		wantReason    string
@@ -70,7 +70,7 @@ func TestGrantPolicyRead_Denied(t *testing.T) {
 			callerOwnerID: allowedOwnerID,
 			repository:    "Example-Org/vault",
 			permissions:   contentsRead,
-			protected:     protectedRepositoriesDocument,
+			protected:     true,
 			inst:          func(t *testing.T) authz.Installation { return mustNewInstallation(t, allowedOwnerID, false) },
 			want:          failure.KindAuthorizationDenied,
 			wantReason:    "protected repositories",
@@ -81,8 +81,8 @@ func TestGrantPolicyRead_Denied(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			protectedRepositories := noProtectedRepositories(t)
-			if tt.protected != "" {
-				protectedRepositories = mustParseProtectedRepositories(t, tt.protected)
+			if tt.protected {
+				protectedRepositories = testProtectedRepositories(t)
 			}
 			req := mustTokenRequest(t, []string{tt.repository}, tt.permissions)
 			grant, err := authz.GrantPolicyRead(mustNewCaller(t, tt.callerOwnerID), callerClaims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced, tt.inst(t))

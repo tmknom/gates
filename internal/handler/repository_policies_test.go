@@ -125,7 +125,7 @@ func TestHandle_MissingRepositoryPolicyIssuesNoToken(t *testing.T) {
 //
 //trace:checks AC-AUTHZ-016
 func TestHandle_ProtectedRepositoryAllowedOnlyByProtectedRepositoriesIsDenied(t *testing.T) {
-	protectedRepositories := mustParseProtectedRepositories(t, "repositories:\n  - repository:\n      id: \"1234567891\"\n      name: repo-b\n    policy:\n      - claims:\n          repository_id: \"1234567890\"\n          repository: "+allowedOwnerName+"/example-repo\n        permissions:\n          contents: read\n")
+	protectedRepositories := mustReadProtectedRepositories(t, "repositories:\n  - repository:\n      id: \"1234567891\"\n      name: repo-b\n    policy:\n      - claims:\n          repository_id: \"1234567890\"\n          repository: "+allowedOwnerName+"/example-repo\n        permissions:\n          contents: read\n")
 	tokenIssuer, issuanceBody := newEnforcedTokenIssuer(t, protectedRepositories, enforcedGitHub{
 		policyReadIssuance: recordedPolicyReadIssuance(),
 		issuance:           recordedIssuance(),

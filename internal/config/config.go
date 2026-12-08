@@ -8,6 +8,7 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
 )
@@ -202,7 +203,7 @@ func (l *loader) protectedRepositories(raw envValue) protected.Repositories {
 	if !raw.ok {
 		return protected.Repositories{}
 	}
-	protectedRepositories, err := protected.Parse(raw.value)
+	protectedRepositories, err := policydocument.ReadProtectedRepositories(raw.value)
 	if err != nil {
 		l.fail(raw.key, err)
 	}

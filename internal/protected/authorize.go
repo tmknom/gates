@@ -22,7 +22,7 @@ var (
 
 // Authorize は、要求が RULE-015 を満たすかを、署名検証済みの Claims Set の文字列の Claim で判定し、満たさなければ要求の並びで最初に満たさなかった対象の理由を、denied を true にして返す。
 func (r Repositories) Authorize(claims stringclaims.StringClaims, requested []repository.FullName, permissions permission.Permissions) (reason failure.Reason, denied bool) {
-	if !r.parsed {
+	if !r.created {
 		return failure.NewReason(conditionUninitialized), true
 	}
 	for i, target := range requested {
@@ -39,7 +39,7 @@ func (r Repositories) Authorize(claims stringclaims.StringClaims, requested []re
 }
 
 // authorize は、許可 Caller の判定結果を拒否の理由に写す。許可 Caller の位置を示す判定結果を限る理由は Lambda Design の「Audit Record」に記述する。
-func (p protectedRepository) authorize(claims stringclaims.StringClaims, permissions permission.Permissions) (reason failure.Reason, denied bool) {
+func (p Repository) authorize(claims stringclaims.StringClaims, permissions permission.Permissions) (reason failure.Reason, denied bool) {
 	verdict, k := p.allowedCallers.Authorize(claims, permissions)
 	switch verdict {
 	case allowedcaller.VerdictAllowed:

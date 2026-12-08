@@ -19,6 +19,7 @@ import (
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/permission"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
@@ -199,11 +200,11 @@ func mustNewIssuablePermissions(t *testing.T, notations ...string) permission.Is
 	return p
 }
 
-func mustParseProtectedRepositories(t *testing.T, document string) protected.Repositories {
+func mustReadProtectedRepositories(t *testing.T, document string) protected.Repositories {
 	t.Helper()
-	r, err := protected.Parse(document)
+	r, err := policydocument.ReadProtectedRepositories(document)
 	if err != nil {
-		t.Fatalf("Parse returned error: %v", err)
+		t.Fatalf("ReadProtectedRepositories returned error: %v", err)
 	}
 	return r
 }
@@ -211,7 +212,7 @@ func mustParseProtectedRepositories(t *testing.T, document string) protected.Rep
 // noProtectedRepositories は、保護対象のない一覧である。保護対象のない一覧のデプロイで、既存の要求の結果が変わらないことを確かめるため、既定にする。
 func noProtectedRepositories(t *testing.T) protected.Repositories {
 	t.Helper()
-	return mustParseProtectedRepositories(t, "repositories: []\n")
+	return mustReadProtectedRepositories(t, "repositories: []\n")
 }
 
 func verifiedCaller(t *testing.T) caller.Caller {

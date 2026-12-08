@@ -7,25 +7,22 @@ import (
 	"github.com/tmknom/gates/internal/stringclaims"
 )
 
-// Authorize は、対象 1 件について、取得の結果が要求を許すか（RULE-016）を判定し、許さなければ理由を、denied を true にして返す。
-// 文書はここで読み取る。取得した文書を読むのは、取得する GitHub Client ではなく Authorization の側であるため（Lambda Design の「Logical Components」）。
-func (r FetchResult) Authorize(claims stringclaims.StringClaims, permissions permission.Permissions) (reason failure.Reason, denied bool) {
-	switch r.kind {
-	case fetchedDocument:
-		set, reason, rejected := parse(r.document)
-		if rejected {
-			return reason, true
-		}
-		return authorize(set, claims, permissions)
-	case notFound:
+// Authorize は、対象 1 件について、リポジトリポリシーの状態が要求を許すか（RULE-016）を判定し、許さなければ理由を、denied を true にして返す。
+func (s State) Authorize(claims stringclaims.StringClaims, permissions permission.Permissions) (reason failure.Reason, denied bool) {
+	switch s.kind {
+	case stateValid:
+		return authorize(s.policy.allowedCallers, claims, permissions)
+	case stateNotFound:
 		return failure.NewReason(conditionNotFound), true
-	case notFile:
+	case stateNotFile:
 		return failure.NewReason(conditionNotFile), true
-	case tooLarge:
+	case stateTooLarge:
 		return failure.NewReason(conditionTooLarge), true
-	default:
-		return failure.NewReason(conditionUninitialized), true
+	case stateInvalid:
+		return failure.NewReason(conditionInvalid), true
+	case stateUninitialized:
 	}
+	return failure.NewReason(conditionUninitialized), true
 }
 
 // authorize は、許可 Caller の判定結果を拒否の理由に写す。許可 Caller の位置は、リポジトリポリシーの拒否では示さないため捨てる。

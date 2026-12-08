@@ -29,7 +29,7 @@ const protectingRepoB = `repositories:
 //
 //trace:checks AC-AUTHZ-011
 func TestHandle_AllowedCallerIsIssuedAtRequestedLevelBelowPermissionLimit(t *testing.T) {
-	protectedRepositories := mustParseProtectedRepositories(t, protectingRepoB)
+	protectedRepositories := mustReadProtectedRepositories(t, protectingRepoB)
 	tokenIssuer, issuanceBody := newTokenIssuerRecordingIssuance(t, protectedRepositories, recordedIssuance(), http.StatusNoContent)
 
 	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:write"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
@@ -60,7 +60,7 @@ func TestHandle_ClaimsSetNotMatchingAllowedCallerRepositoryIsDeniedWithoutTokenI
 	claimsSet := claimsSetOf(t, `{"repository_id":"1234567890","repository":"`+allowedOwnerName+`/`+repositoryMarker+`","ref":"refs/heads/main"}`)
 	tokenIssuer := &tokenIssuerStub{}
 
-	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustParseProtectedRepositories(t, protectingRepoB), &verifierStub{caller: verifiedCaller(t), claimsSet: claimsSet}, tokenIssuer, validPayload(t))
+	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustReadProtectedRepositories(t, protectingRepoB), &verifierStub{caller: verifiedCaller(t), claimsSet: claimsSet}, tokenIssuer, validPayload(t))
 
 	record := inv.assertFailed(t, "authorization_denied")
 	if tokenIssuer.calls != 0 {
@@ -82,7 +82,7 @@ func TestHandle_ClaimConditionsOfProtectedRepositories(t *testing.T) {
 	document := strings.Replace(protectingRepoB, "          ref: refs/heads/main\n", "          ref: refs/heads/main\n          "+claimConditionNameMarker+": "+claimConditionValueMarker+"\n", 1)
 	tokenIssuer := &tokenIssuerStub{}
 
-	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustParseProtectedRepositories(t, document), &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustReadProtectedRepositories(t, document), &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
 
 	record := inv.assertFailed(t, "authorization_denied")
 	if tokenIssuer.calls != 0 {
@@ -140,7 +140,7 @@ func TestHandle_ProtectedRepositoryMismatchFailsVerificationAndRevokes(t *testin
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			protectedRepositories := mustParseProtectedRepositories(t, tt.document)
+			protectedRepositories := mustReadProtectedRepositories(t, tt.document)
 			tokenIssuer, _ := newTokenIssuerRecordingIssuance(t, protectedRepositories, recordedIssuance(), tt.revocationStatus)
 
 			inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))

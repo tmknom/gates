@@ -27,9 +27,9 @@ func Grant(c caller.Caller, claims stringclaims.StringClaims, req request.TokenR
 }
 
 // GrantWithRepositoryPolicies は、リポジトリポリシーを適用するデプロイで、Grant の条件に加えて各対象のリポジトリポリシーの条件（RULE-016）を満たすときだけ TokenGrant を確定する。
-// fetchResults は要求の対象と同じ順に並べる。件数が違えば、判定していない対象が残るか、どの対象の結果かが分からないため、内部障害で拒否する。
+// policyStates は、各対象のリポジトリポリシーの状態を要求の対象と同じ順に並べる。件数が違えば、判定していない対象が残るか、どの対象の状態かが分からないため、内部障害で拒否する。
 // 要求の対象の順で最初に満たさない対象の位置を返すのは、監査記録がその対象を示すためである（Lambda Design の「Processing Flow」）。
-func GrantWithRepositoryPolicies(c caller.Caller, claims stringclaims.StringClaims, req request.TokenRequest, allowedOwner AllowedOwner, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, enforcement RepositoryPolicyEnforcement, inst Installation, fetchResults []repositorypolicy.FetchResult) (TokenGrant, error) {
+func GrantWithRepositoryPolicies(c caller.Caller, claims stringclaims.StringClaims, req request.TokenRequest, allowedOwner AllowedOwner, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, enforcement RepositoryPolicyEnforcement, inst Installation, policyStates []repositorypolicy.State) (TokenGrant, error) {
 	if err := Authorize(c, claims, req, allowedOwner, issuablePermissions, protectedRepositories, enforcement); err != nil {
 		return TokenGrant{}, err
 	}
@@ -39,14 +39,14 @@ func GrantWithRepositoryPolicies(c caller.Caller, claims stringclaims.StringClai
 	if err := inst.verifyUsableBy(allowedOwner); err != nil {
 		return TokenGrant{}, err
 	}
-	if len(fetchResults) != len(req.Repositories()) {
-		return TokenGrant{}, misused(conditionFetchResultsCount)
+	if len(policyStates) != len(req.Repositories()) {
+		return TokenGrant{}, misused(conditionPolicyStatesCount)
 	}
-	for i, fetchResult := range fetchResults {
-		if reason, isDenied := fetchResult.Authorize(claims, req.Permissions()); isDenied {
+	for i, state := range policyStates {
+		if reason, isDenied := state.Authorize(claims, req.Permissions()); isDenied {
 			reason = reason.Prefixed(conditionRepositoryAt, failure.Position(i))
-			// ゼロ値の取得の結果での拒否を内部障害にする理由は Lambda Design の「Failure Handling」に記述する
-			if fetchResult.IsZero() {
+			// ゼロ値の状態での拒否を内部障害にする理由は Lambda Design の「Failure Handling」に記述する
+			if state.IsZero() {
 				return TokenGrant{}, failure.InternalFailure(reason)
 			}
 			return TokenGrant{}, failure.AuthorizationDenied(reason)

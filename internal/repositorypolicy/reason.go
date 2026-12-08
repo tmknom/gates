@@ -5,8 +5,8 @@ import "github.com/tmknom/gates/internal/failure"
 // リポジトリポリシーの条件の拒否の理由の条件である。どれを返すかの区別は Lambda Design の「Audit Record」に記述する。
 // 文言は固定で、Claim の条件の名前と値、どの許可 Caller に当たったかも示さない。理由は Lambda Design の「応答とエラー文言に出す情報」に記述する。
 var (
-	// conditionUninitialized は、構築関数を経ていないゼロ値の取得の結果で判定したことを表す
-	conditionUninitialized          = failure.NewCondition("repository policy fetch result is not initialized")
+	// conditionUninitialized は、構築関数と取得の結果の翻訳を経ていないゼロ値の状態で判定したことを表す
+	conditionUninitialized          = failure.NewCondition("repository policy state is not initialized")
 	conditionNotFound               = failure.NewCondition("repository policy is not found")
 	conditionNotFile                = failure.NewCondition("repository policy is not a file")
 	conditionTooLarge               = failure.NewCondition("repository policy is too large")

@@ -150,7 +150,7 @@ linters:
           deny:
             - pkg: go.yaml.in/yaml
               desc: only internal/strictyaml may use the YAML library
-        # 文書の読み取りは通信せず、外部ライブラリは YAML のライブラリだけを使い、ドメインの値の package だけを参照する。
+        # 文書の読み取りは通信せず、外部ライブラリは YAML のライブラリだけを使う。YAML の受理範囲と、節から文字列と構造を読むことだけを持ち、ドメインの値の package を参照しない。
         # no-communication に加えないのは、その規則が外部ライブラリを持たない package の規則で、YAML のライブラリを許すと食い違うため
         strictyaml-dependencies:
           list-mode: strict
@@ -159,8 +159,6 @@ linters:
             - "!**/actions/issue-token/**"
           allow:
             - $gostd
-            - github.com/tmknom/gates/internal/githubid$
-            - github.com/tmknom/gates/internal/repository$
             - go.yaml.in/yaml/v3$
           deny:
             - pkg: net
@@ -183,8 +181,9 @@ linters:
               desc: internal/allowedcaller must not communicate
             - pkg: crypto/tls
               desc: internal/allowedcaller must not communicate
-        # 文書の構文木から値を作る読み取りは通信せず、文書の読み取り、許可 Caller の集合、ドメインの値の package だけを参照する。
-        # テストは、読んだ集合を判定で確かめるため、文字列の Claim の集合を参照する
+        # 書式の読み取りは通信せず、文書の読み取りと、読んで作る値の package（許可 Caller の集合、保護対象の一覧、リポジトリポリシー、ドメインの値）と、構築関数を経ていない値を止める internal/nonzero だけを参照する。
+        # 値の package は書式の読み取りを参照しないため、依存は書式の読み取りから値への一方向になる。
+        # テストは、読んだ値を判定で確かめるため、文字列の Claim の集合を参照する
         policydocument-dependencies:
           list-mode: strict
           files:
@@ -193,7 +192,12 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/allowedcaller$
+            - github.com/tmknom/gates/internal/githubid$
+            - github.com/tmknom/gates/internal/nonzero$
             - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/protected$
+            - github.com/tmknom/gates/internal/repository$
+            - github.com/tmknom/gates/internal/repositorypolicy$
             - github.com/tmknom/gates/internal/stringclaims$
             - github.com/tmknom/gates/internal/strictyaml$
           deny:
@@ -201,7 +205,7 @@ linters:
               desc: internal/policydocument must not communicate
             - pkg: crypto/tls
               desc: internal/policydocument must not communicate
-        # 保護対象の一覧は通信せず、文書の読み取り、許可 Caller の集合、ドメインの値の package だけを参照する
+        # 保護対象の一覧は通信せず、許可 Caller の集合とドメインの値の package だけを参照する。文書の書式を知らずに値を作れるよう、文書の読み取りと書式の読み取りを参照しない
         protected-dependencies:
           list-mode: strict
           files:
@@ -213,16 +217,14 @@ linters:
             - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/githubid$
             - github.com/tmknom/gates/internal/permission$
-            - github.com/tmknom/gates/internal/policydocument$
             - github.com/tmknom/gates/internal/repository$
             - github.com/tmknom/gates/internal/stringclaims$
-            - github.com/tmknom/gates/internal/strictyaml$
           deny:
             - pkg: net
               desc: internal/protected must not communicate
             - pkg: crypto/tls
               desc: internal/protected must not communicate
-        # リポジトリポリシーの読み取りと判定は通信せず、文書の読み取り、許可 Caller の集合、ドメインの値の package だけを参照する。
+        # リポジトリポリシーの値と判定は通信せず、許可 Caller の集合とドメインの値の package だけを参照する。文書の書式を知らずに値を作れるよう、文書の読み取りと書式の読み取りを参照しない。
         # 保護対象の一覧と互いに参照しないため、internal/protected を許可しない
         repositorypolicy-dependencies:
           list-mode: strict
@@ -234,14 +236,23 @@ linters:
             - github.com/tmknom/gates/internal/allowedcaller$
             - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/permission$
-            - github.com/tmknom/gates/internal/policydocument$
             - github.com/tmknom/gates/internal/stringclaims$
-            - github.com/tmknom/gates/internal/strictyaml$
           deny:
             - pkg: net
               desc: internal/repositorypolicy must not communicate
             - pkg: crypto/tls
               desc: internal/repositorypolicy must not communicate
+        # 認可は、文書の書式を知らずに値で判定する。文書を読んで値を作るのは書式の読み取りで、認可はそれを呼ばない
+        authz-document-reading:
+          list-mode: lax
+          files:
+            - "**/internal/authz/**"
+            - "!**/actions/issue-token/**"
+          deny:
+            - pkg: github.com/tmknom/gates/internal/policydocument
+              desc: internal/authz must not read policy documents
+            - pkg: github.com/tmknom/gates/internal/strictyaml
+              desc: internal/authz must not read policy documents
         # 入力、固定設定、認可の処理と、ドメインの値の package は、通信と外部ライブラリを持たない。副作用をこれらの package に入れず、テストを通信なしで書けるようにするため
         no-communication:
           list-mode: lax
@@ -318,7 +329,8 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/credential
-        # GitHub Client は KMS Signer と Token Issuer に依存しない。AppJWT と発行結果を GitHub Client に置き、循環と AWS SDK の間接的な流入を防ぐため
+        # GitHub Client は KMS Signer と Token Issuer に依存しない。AppJWT と発行結果を GitHub Client に置き、循環と AWS SDK の間接的な流入を防ぐため。
+        # GitHub Client はリポジトリポリシーの取得の結果を返すだけで、文書を読まないため、書式の読み取りを参照しない
         github-client:
           list-mode: lax
           files:
@@ -328,6 +340,10 @@ linters:
               desc: internal/github must not depend on internal/signer
             - pkg: github.com/tmknom/gates/internal/tokenissuer
               desc: internal/github must not depend on internal/tokenissuer
+            - pkg: github.com/tmknom/gates/internal/policydocument
+              desc: internal/github returns the repository policy fetch result and must not read policy documents
+            - pkg: github.com/tmknom/gates/internal/strictyaml
+              desc: internal/github returns the repository policy fetch result and must not read policy documents
         # Docker Action：入力の検証、応答の判定、ワークフローコマンド、資格情報、親の package は通信と外部ライブラリを持たない。入力の検証、Payload、応答の判定の試験を通信なしで書けるようにし、資格情報を読まない親に通信を持ち込まないため
         action-no-communication:
           list-mode: lax

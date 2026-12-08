@@ -9,9 +9,11 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/tmknom/gates/internal/allowedcaller"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
@@ -27,7 +29,7 @@ const (
 const installationID = 5005
 
 // callerRepositoryID は、mustNewCaller が作る Caller のリポジトリの ID である。
-// callerRepository は、そのリポジトリの完全名である。どちらも callerClaims の値で、protectedRepositoriesDocument の許可 Caller に当たる。
+// callerRepository は、そのリポジトリの完全名である。どちらも callerClaims の値で、testProtectedRepositories の許可 Caller に当たる。
 const (
 	callerRepositoryID = 3003
 	callerRepository   = allowedOwnerName + "/deploy-tools"
@@ -35,26 +37,6 @@ const (
 
 // callerClaims は、mustNewCaller が作る Caller を確定した JWT の文字列の Claim の集合である。
 var callerClaims = callerClaimsWith(nil)
-
-// protectedRepositoriesDocument は、テストの保護対象の一覧である。
-// 許可 Caller のある保護対象 app と、許可 Caller のない保護対象 vault を持つ。
-// 許可 Caller の権限の上限は、発行上限より高い水準（pull_requests:write）を含み、発行上限が含む組（issues:write）を含まない。
-const protectedRepositoriesDocument = `repositories:
-  - repository:
-      id: "200"
-      name: app
-    policy:
-      - claims:
-          repository_id: "3003"
-          repository: Example-Org/deploy-tools
-        permissions:
-          contents: write
-          pull_requests: write
-  - repository:
-      id: "201"
-      name: vault
-    policy: []
-`
 
 var contentsRead = map[string]string{"contents": "read"}
 
@@ -96,19 +78,61 @@ func callerClaimsWith(overrides map[string]string) stringclaims.StringClaims {
 	return stringclaims.New(claims)
 }
 
-func mustParseProtectedRepositories(t *testing.T, document string) protected.Repositories {
+// testProtectedRepositories は、テストの保護対象の一覧である。
+// 許可 Caller のある保護対象 app と、許可 Caller のない保護対象 vault を持つ。
+// 許可 Caller の権限の上限は、発行上限より高い水準（pull_requests:write）を含み、発行上限が含む組（issues:write）を含まない。
+func testProtectedRepositories(t *testing.T) protected.Repositories {
 	t.Helper()
-	r, err := protected.Parse(document)
-	if err != nil {
-		t.Fatalf("Parse returned error: %v", err)
-	}
-	return r
+	return mustNewProtectedRepositories(t,
+		protected.NewRepository(mustRepositoryID(t, 200), "app", mustNewAllowedCallers(t, callerRepositoryID, callerRepository, map[string]string{"contents": "write", "pull_requests": "write"})),
+		protected.NewRepository(mustRepositoryID(t, 201), "vault", allowedcaller.Set{}),
+	)
 }
 
 // noProtectedRepositories は、保護対象のない一覧である。保護対象の条件の外の規則を確かめるテストが使う。
 func noProtectedRepositories(t *testing.T) protected.Repositories {
 	t.Helper()
-	return mustParseProtectedRepositories(t, "repositories: []\n")
+	return mustNewProtectedRepositories(t)
+}
+
+func mustNewProtectedRepositories(t *testing.T, repositories ...protected.Repository) protected.Repositories {
+	t.Helper()
+	r, invalid := protected.NewRepositories(repositories)
+	if invalid != nil {
+		t.Fatalf("NewRepositories returned %+v", invalid)
+	}
+	return r
+}
+
+// mustNewAllowedCallers は、repository_id と repository の Claim の条件だけを持つ許可 Caller を 1 つ持つ集合を作る。
+func mustNewAllowedCallers(t *testing.T, repositoryID int64, repository string, levels map[string]string) allowedcaller.Set {
+	t.Helper()
+	condition, invalid := allowedcaller.NewClaimCondition([]allowedcaller.ClaimConditionPair{{Name: "repository_id", Value: strconv.FormatInt(repositoryID, 10)}, {Name: "repository", Value: repository}})
+	if invalid != nil {
+		t.Fatalf("NewClaimCondition returned %+v", invalid)
+	}
+	entries := make([]permission.LimitEntry, 0, len(levels))
+	for name, level := range levels {
+		entries = append(entries, permission.LimitEntry{Name: name, Level: level})
+	}
+	limit, err := permission.NewLimit(entries)
+	if err != nil {
+		t.Fatalf("NewLimit(%v) returned error: %v", levels, err)
+	}
+	set, duplicate := allowedcaller.NewSet([]allowedcaller.AllowedCaller{allowedcaller.NewAllowedCaller(condition, limit)})
+	if duplicate != nil {
+		t.Fatalf("NewSet returned duplicates %v", duplicate.Indexes)
+	}
+	return set
+}
+
+func mustRepositoryID(t *testing.T, value int64) githubid.RepositoryID {
+	t.Helper()
+	id, err := githubid.NewRepositoryID(value)
+	if err != nil {
+		t.Fatalf("NewRepositoryID(%d) returned error: %v", value, err)
+	}
+	return id
 }
 
 // mustTokenRequest は、TokenRequest を Validate でしか作れないため、Payload を組み立てて形式検証を通す。
