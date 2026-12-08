@@ -24,7 +24,7 @@ const (
 )
 
 // Issue は、発行許可の対象と権限を明示して Installation Access Token を発行させ、発行応答を発行結果にする。
-// 201 の応答は、項目を読み取れたかどうかにかかわらず発行結果にし、照合を Token Issuer に任せる。
+// 201 の応答は、項目を読み取れたかどうかにかかわらず発行結果にし、照合を App セッションに任せる。
 // error は失敗の値で、種別は GitHub 発行拒否、一時的な障害、Installation 利用不可のどれか一つである。
 func (c *Client) Issue(ctx context.Context, appJWT issuance.AppJWT, grant authz.TokenGrant) (issuance.Result, error) {
 	// ゼロ値は対象も権限も持たず、そのまま送ると省略として Installation の全対象と App の全権限を継承するため、要求を送らない

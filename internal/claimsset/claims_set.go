@@ -1,5 +1,5 @@
 // Package claimsset は、OIDC Verifier が作り、監査記録が書き、許可 Caller の Claim の条件との照合に使う署名検証済みの Claims Set である。
-// import できる package を限り、Authorization が Claims Set の全体を受け取れないようにするため、Authorization も使う Caller の package と分ける。
+// import できる package を限り、認可が Claims Set の全体を受け取れないようにするため、認可も使う Caller の package と分ける。
 package claimsset
 
 import (

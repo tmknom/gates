@@ -1,4 +1,4 @@
-package tokenissuer
+package appsession
 
 import (
 	"context"
@@ -14,7 +14,7 @@ const responseReserve = time.Second
 
 // revokeAfterVerificationFailure は、照合を通らなかった発行結果にトークン文字列があれば失効を試み、照合失敗に失効の結果を添える。
 // 失効を試みて失敗した場合は、照合失敗の拒否の理由の後ろに、失効の失敗の理由を足す。
-func (s *appSession) revokeAfterVerificationFailure(ctx context.Context, result issuance.Result, reason failure.Reason) error {
+func (s *Session) revokeAfterVerificationFailure(ctx context.Context, result issuance.Result, reason failure.Reason) error {
 	verification := failure.VerificationFailure(reason)
 	token, ok := result.Token()
 	if !ok {
@@ -30,7 +30,7 @@ func (s *appSession) revokeAfterVerificationFailure(ctx context.Context, result 
 
 // revokePolicyReadToken は、ポリシー読み取りトークンの失効を試み、その結果と、段階の error を返す。
 // 失効を試みて失敗し、段階が失敗で終わる場合は、その失敗の値の後ろに失効の失敗の理由を足す。失効の失敗は失敗の種別ではないため、種別は段階の失敗のままである。
-func (s *appSession) revokePolicyReadToken(ctx context.Context, token issuance.PolicyReadToken, stageErr error) (revocation.Outcome, error) {
+func (s *Session) revokePolicyReadToken(ctx context.Context, token issuance.PolicyReadToken, stageErr error) (revocation.Outcome, error) {
 	ctx, cancel := revocationContext(ctx)
 	defer cancel()
 	revocationReason, failed := s.client.RevokePolicyReadToken(ctx, token)

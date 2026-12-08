@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// 保護対象の規則は protected、Authorization、Token Issuer が確かめる。
-// ここでは、Handler が保持する一覧を事前認可と Grant に渡すことと、照合の一覧を持つ Token Issuer と組み合わせた発行処理の結果が、応答と監査記録に写ることを確かめる。
+// 保護対象の規則は protected、認可、照合が確かめる。
+// ここでは、Handler が保持する一覧を事前認可と Grant と App セッションの照合に渡すことと、発行処理の結果が応答と監査記録に写ることを確かめる。
 
 // protectingRepoB は、記録した発行応答の repo-b（Repository ID 1234567891）を保護し、callerClaimsSet の example-repo（Repository ID 1234567890）に contents:write までを許す一覧である。
 const protectingRepoB = `repositories:
@@ -30,9 +30,9 @@ const protectingRepoB = `repositories:
 //trace:checks AC-AUTHZ-011
 func TestHandle_AllowedCallerIsIssuedAtRequestedLevelBelowPermissionLimit(t *testing.T) {
 	protectedRepositories := mustReadProtectedRepositories(t, protectingRepoB)
-	tokenIssuer, issuanceBody := newTokenIssuerRecordingIssuance(t, protectedRepositories, recordedIssuance(), http.StatusNoContent)
+	starter, issuanceBody := newSessionStarterRecordingIssuance(t, recordedIssuance(), http.StatusNoContent)
 
-	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:write"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:write"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, starter, validPayload(t))
 
 	if inv.response["ok"] != true {
 		t.Fatalf("response = %v, want the success response", inv.response)
@@ -51,20 +51,20 @@ func TestHandle_AllowedCallerIsIssuedAtRequestedLevelBelowPermissionLimit(t *tes
 	}
 }
 
-// Claims Set の repository だけが許可 Caller の条件と異なる要求を、Token Issuer を呼ばずに拒否することを確かめる。
-// Token Issuer は KMS Signer と GitHub Client を使う唯一の部品のため、呼ばれないことで両方が呼ばれないことを確かめる。
+// Claims Set の repository だけが許可 Caller の条件と異なる要求を、App セッションを作らずに拒否することを確かめる。
+// App セッションは KMS Signer と GitHub Client を使う唯一の部品のため、作らないことで両方が呼ばれないことを確かめる。
 //
 //trace:checks AC-AUTHZ-011
-func TestHandle_ClaimsSetNotMatchingAllowedCallerRepositoryIsDeniedWithoutTokenIssuer(t *testing.T) {
+func TestHandle_ClaimsSetNotMatchingAllowedCallerRepositoryIsDeniedWithoutAppSession(t *testing.T) {
 	const repositoryMarker = "renamed-repository-marker"
 	claimsSet := claimsSetOf(t, `{"repository_id":"1234567890","repository":"`+allowedOwnerName+`/`+repositoryMarker+`","ref":"refs/heads/main"}`)
-	tokenIssuer := &tokenIssuerStub{}
+	session := &appSessionStub{}
 
-	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustReadProtectedRepositories(t, protectingRepoB), &verifierStub{caller: verifiedCaller(t), claimsSet: claimsSet}, tokenIssuer, validPayload(t))
+	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustReadProtectedRepositories(t, protectingRepoB), &verifierStub{caller: verifiedCaller(t), claimsSet: claimsSet}, session, validPayload(t))
 
 	record := inv.assertFailed(t, "authorization_denied")
-	if tokenIssuer.calls != 0 {
-		t.Errorf("Token Issuer calls = %d, want 0", tokenIssuer.calls)
+	if len(session.calls) != 0 {
+		t.Errorf("App session calls = %q, want none", session.calls)
 	}
 	reason, _ := record["reason"].(string)
 	// 許可 Caller の改名を示す理由が、監査記録の reason で読めることを確かめる（Lambda Design の「Audit Record」）
@@ -80,13 +80,13 @@ func TestHandle_ClaimsSetNotMatchingAllowedCallerRepositoryIsDeniedWithoutTokenI
 //trace:checks AC-AUTHZ-018
 func TestHandle_ClaimConditionsOfProtectedRepositories(t *testing.T) {
 	document := strings.Replace(protectingRepoB, "          ref: refs/heads/main\n", "          ref: refs/heads/main\n          "+claimConditionNameMarker+": "+claimConditionValueMarker+"\n", 1)
-	tokenIssuer := &tokenIssuerStub{}
+	session := &appSessionStub{}
 
-	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustReadProtectedRepositories(t, document), &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), mustReadProtectedRepositories(t, document), &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, session, validPayload(t))
 
 	record := inv.assertFailed(t, "authorization_denied")
-	if tokenIssuer.calls != 0 {
-		t.Errorf("Token Issuer calls = %d, want 0", tokenIssuer.calls)
+	if len(session.calls) != 0 {
+		t.Errorf("App session calls = %q, want none", session.calls)
 	}
 	reason, _ := record["reason"].(string)
 	if want := "but none matches all claim conditions"; !strings.Contains(reason, want) {
@@ -141,9 +141,7 @@ func TestHandle_ProtectedRepositoryMismatchFailsVerificationAndRevokes(t *testin
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			protectedRepositories := mustReadProtectedRepositories(t, tt.document)
-			tokenIssuer, _ := newTokenIssuerRecordingIssuance(t, protectedRepositories, recordedIssuance(), tt.revocationStatus)
-
-			inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+			inv := handleWith(t, mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, newSessionStarter(t, recordedIssuance(), tt.revocationStatus), validPayload(t))
 
 			record := inv.assertFailed(t, "issuance_verification_failed")
 			if record["revocation"] != tt.wantRevocation {

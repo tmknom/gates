@@ -182,7 +182,7 @@ func newGrantInputs(t *testing.T, permissions map[string]string) grantInputs {
 	if err != nil {
 		t.Fatalf("NewIssuablePermissions returned error: %v", err)
 	}
-	// 保護対象のない一覧にする。保護対象の条件は Authorization と Token Issuer が確かめるため。照合する許可 Caller がないため、文字列の Claim の集合は Claim を持たない値で足りる
+	// 保護対象のない一覧にする。保護対象の条件は認可と照合が確かめるため。照合する許可 Caller がないため、文字列の Claim の集合は Claim を持たない値で足りる
 	noProtectedRepositories, invalid := protected.NewRepositories(nil)
 	if invalid != nil {
 		t.Fatalf("NewRepositories returned %+v", invalid)

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tmknom/gates/internal/appsession"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
@@ -23,7 +24,6 @@ import (
 	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/request"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
 const (
@@ -69,30 +69,25 @@ func recordedIssuance() map[string]any {
 	}
 }
 
-// issueInstallationAccessToken は、発行結果を作れるのが GitHub Client だけのため、GitHub API の代わりのサーバーに対して Token Issuer を呼び、照合を通った返却可能な発行結果を得る。
-func issueInstallationAccessToken(t *testing.T, response map[string]any, revocationStatus int) (issuance.ReturnableResult, error) {
+// issueAndVerify は、返却可能な発行結果を作れるのが照合だけで、照合する発行結果を作れるのが GitHub Client だけのため、
+// GitHub API の代わりのサーバーに対して App セッションの発行と照合を呼び、照合を通った返却可能な発行結果を得る。
+func issueAndVerify(t *testing.T, response map[string]any, revocationStatus int) (issuance.ReturnableResult, error) {
 	t.Helper()
-	returnable, _, err := newTokenIssuer(t, response, revocationStatus).IssueInstallationAccessToken(t.Context(), notEnforcedAuthorization{t: t})
-	return returnable, err
+	session, err := newSessionStarter(t, response, revocationStatus).Start(t.Context(), allowedOwner(t), noProtectedRepositories(t))
+	if err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	return session.IssueAndVerify(t.Context(), tokenGrant(t))
 }
 
-// notEnforcedAuthorization は、リポジトリポリシーを適用しないデプロイの Authorization で、Handler を通さずに Token Issuer を呼ぶテストが使う。
-type notEnforcedAuthorization struct {
-	t *testing.T
-}
-
-func (a notEnforcedAuthorization) GrantPolicyRead(authz.Installation) (authz.PolicyReadGrant, error) {
-	a.t.Error("GrantPolicyRead was called without repository policy enforcement")
-	return authz.PolicyReadGrant{}, nil
-}
-
-func (a notEnforcedAuthorization) GrantWithRepositoryPolicies(authz.Installation, []authz.RepositoryPolicyReading) (authz.TokenGrant, error) {
-	a.t.Error("GrantWithRepositoryPolicies was called without repository policy enforcement")
-	return authz.TokenGrant{}, nil
-}
-
-func (a notEnforcedAuthorization) Grant(installation authz.Installation) (authz.TokenGrant, error) {
-	return authz.Grant(authz.NewAuthenticatedTokenRequest(caller.NewAuthenticated(verifiedCaller(a.t), callerClaimsSet(a.t).StringClaims()), tokenRequest(a.t)), authz.NewConfig(allowedOwner(a.t), mustNewIssuablePermissions(a.t, "contents:read"), noProtectedRepositories(a.t), authz.RepositoryPolicyNotEnforced), installation)
+// tokenGrant は、リポジトリポリシーを適用しないデプロイで、validPayload の要求に確定した発行許可である。
+func tokenGrant(t *testing.T) authz.TokenGrant {
+	t.Helper()
+	grant, err := authz.Grant(authz.NewAuthenticatedTokenRequest(caller.NewAuthenticated(verifiedCaller(t), callerClaimsSet(t).StringClaims()), tokenRequest(t)), authz.NewConfig(allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced), *installation(t, allowedOwnerID, false))
+	if err != nil {
+		t.Fatalf("Grant returned error: %v", err)
+	}
+	return grant
 }
 
 // signerStub は KMS Signer のテストダブルである。
@@ -102,17 +97,17 @@ func (signerStub) Sign(context.Context) (issuance.AppJWT, error) {
 	return github.NewAppJWT("app-jwt"), nil
 }
 
-// newTokenIssuer は、GitHub API の代わりのサーバーに接続する Token Issuer を作る。
+// newSessionStarter は、GitHub API の代わりのサーバーに接続する App セッションを作る Starter を作る。
 // サーバーは許可オーナーの停止していない Installation を返し、issuance を発行応答として返し、失効の要求に revocationStatus で応答する。
-func newTokenIssuer(t *testing.T, issuance map[string]any, revocationStatus int) *tokenissuer.TokenIssuer {
+func newSessionStarter(t *testing.T, issuance map[string]any, revocationStatus int) *appsession.Starter {
 	t.Helper()
-	tokenIssuer, _ := newTokenIssuerRecordingIssuance(t, noProtectedRepositories(t), issuance, revocationStatus)
-	return tokenIssuer
+	starter, _ := newSessionStarterRecordingIssuance(t, issuance, revocationStatus)
+	return starter
 }
 
-// newTokenIssuerRecordingIssuance は、newTokenIssuer と同じ Token Issuer を、保護対象の一覧を指定して作り、発行 API が受け取った本文の記録を返す。
+// newSessionStarterRecordingIssuance は、newSessionStarter と同じ Starter を作り、発行 API が受け取った本文の記録を返す。
 // サーバーのハンドラは別の goroutine で動くため、記録を atomic.Pointer で持つ。
-func newTokenIssuerRecordingIssuance(t *testing.T, protectedRepositories protected.Repositories, issuance map[string]any, revocationStatus int) (*tokenissuer.TokenIssuer, *atomic.Pointer[[]byte]) {
+func newSessionStarterRecordingIssuance(t *testing.T, issuance map[string]any, revocationStatus int) (*appsession.Starter, *atomic.Pointer[[]byte]) {
 	t.Helper()
 	var issuanceBody atomic.Pointer[[]byte]
 	respondIssuance := respond(t, http.StatusCreated, issuance)
@@ -127,8 +122,7 @@ func newTokenIssuerRecordingIssuance(t *testing.T, protectedRepositories protect
 		respondIssuance(w, r)
 	})
 	mux.HandleFunc("DELETE /installation/token", respond(t, revocationStatus, nil))
-	client := newGitHubClient(t, mux)
-	return tokenissuer.NewTokenIssuer(signerStub{}, client, authz.NewConfig(allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, authz.RepositoryPolicyNotEnforced), func() time.Time { return now }), &issuanceBody
+	return appsession.NewStarter(signerStub{}, newGitHubClient(t, mux), func() time.Time { return now }), &issuanceBody
 }
 
 // callerClaimsSet は、verifiedCaller を確定した JWT の署名検証済みの Claims Set である。値が数値の exp を持つ。

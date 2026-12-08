@@ -4,11 +4,11 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/tmknom/gates/internal/appsession"
 	"github.com/tmknom/gates/internal/audit"
 	"github.com/tmknom/gates/internal/errorcode"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/revocation"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
 // reasonWithoutFailure は、失敗の値を持たない失敗の監査記録の拒否の理由である。
@@ -23,7 +23,7 @@ func failedResult(c classification, err error) audit.Result {
 	}
 	// 失効の結果を持たない照合失敗はゼロ値のまま渡し、audit.VerificationFailed の panic で止める
 	var outcome revocation.Outcome
-	if verification, ok := errors.AsType[*tokenissuer.VerificationFailure](err); ok {
+	if verification, ok := errors.AsType[*appsession.VerificationFailure](err); ok {
 		outcome = verification.RevocationOutcome()
 	}
 	return audit.VerificationFailed(c.code, reason, outcome)

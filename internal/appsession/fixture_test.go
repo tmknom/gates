@@ -1,4 +1,4 @@
-package tokenissuer
+package appsession
 
 import (
 	"context"
@@ -204,44 +204,26 @@ func protectedRepositoriesOf(t *testing.T, id, name string) protected.Repositori
 	return mustReadProtectedRepositories(t, "repositories:\n  - repository:\n      id: \""+id+"\"\n      name: "+name+"\n    policy: []\n")
 }
 
-// newTestTokenIssuer は、リポジトリポリシーを適用しないデプロイの Token Issuer を作る。
-func newTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *TokenIssuer {
+// newTestStarter は、stub に向けた Starter を作る。
+func newTestStarter(t *testing.T, signer *signerStub, stub *gitHubStub) *Starter {
 	t.Helper()
-	return NewTokenIssuer(signer, stub.client(t), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced), func() time.Time { return now })
+	return NewStarter(signer, stub.client(t), func() time.Time { return now })
 }
 
-// newEnforcedTestTokenIssuer は、リポジトリポリシーを適用するデプロイの Token Issuer を作る。
-func newEnforcedTestTokenIssuer(t *testing.T, signer *signerStub, stub *gitHubStub) *TokenIssuer {
+// startTestAppSession は、stub に向けた、保護対象のない一覧の App セッションを作る。
+func startTestAppSession(t *testing.T, stub *gitHubStub) *Session {
 	t.Helper()
-	return NewTokenIssuer(signer, stub.client(t), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), func() time.Time { return now })
+	return startAppSessionOf(t.Context(), t, newTestStarter(t, &signerStub{}, stub), noProtectedRepositories(t))
 }
 
-// startTestAppSession は、stub に向けた、リポジトリポリシーを適用しないデプロイの Token Issuer で App セッションを作る。
-// App セッションの操作は、リポジトリポリシーの適用を読まない。
-func startTestAppSession(t *testing.T, stub *gitHubStub) *appSession {
+// startAppSessionOf は、starter で、許可オーナーと protectedRepositories の App セッションを作る。
+func startAppSessionOf(ctx context.Context, t *testing.T, starter *Starter, protectedRepositories protected.Repositories) *Session {
 	t.Helper()
-	return startAppSessionOf(t.Context(), t, newTestTokenIssuer(t, &signerStub{}, stub))
-}
-
-// startAppSessionOf は、tokenIssuer で App セッションを作る。
-func startAppSessionOf(ctx context.Context, t *testing.T, tokenIssuer *TokenIssuer) *appSession {
-	t.Helper()
-	session, err := tokenIssuer.startAppSession(ctx)
+	session, err := starter.Start(ctx, allowedOwner(t), protectedRepositories)
 	if err != nil {
-		t.Fatalf("startAppSession returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 	return session
-}
-
-// authorizationConfig は、Token Issuer に渡す認可の固定設定を作る。
-// Token Issuer は発行上限を読まないため、発行上限は要求によらず contents:read にする。
-func authorizationConfig(t *testing.T, protectedRepositories protected.Repositories, enforcement authz.RepositoryPolicyEnforcement) authz.Config {
-	t.Helper()
-	issuablePermissions, err := permission.NewIssuablePermissions([]string{"contents:read"})
-	if err != nil {
-		t.Fatalf("NewIssuablePermissions returned error: %v", err)
-	}
-	return authz.NewConfig(allowedOwner(t), issuablePermissions, protectedRepositories, enforcement)
 }
 
 // hasKind は、err が kind の種別の失敗の値かを返す。一時的な障害は、依存先が GitHub API であることも確かめる。

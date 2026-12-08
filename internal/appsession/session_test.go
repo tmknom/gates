@@ -1,4 +1,4 @@
-package tokenissuer
+package appsession
 
 import (
 	"context"
@@ -15,37 +15,22 @@ import (
 	"github.com/tmknom/gates/internal/revocation"
 )
 
-//trace:checks AC-QUALITY-001
-func TestTokenIssuer_StartAppSession_SignFailureStartsNoSession(t *testing.T) {
-	want := errors.New("kms sign failed")
-	stub := newGitHubStub(t, nil)
-
-	session, err := newTestTokenIssuer(t, &signerStub{err: want}, stub).startAppSession(t.Context())
-
-	if err != want { //nolint:errorlint // 包まずに返すことを確かめるため、包んだ失敗を等しいとしない
-		t.Errorf("startAppSession error = %v, want %v", err, want)
-	}
-	if session != nil {
-		t.Errorf("startAppSession returned session %v with error, want nil", session)
-	}
-}
-
 // 操作は進行の順序によらず呼べ、どの順で呼んでも、セッションの作成で 1 回だけ作った GitHub App JWT を使う。
-func TestAppSession_OperationsInAnyOrderUseAppJWTSignedOnce(t *testing.T) {
+func TestSession_OperationsInAnyOrderUseAppJWTSignedOnce(t *testing.T) {
 	signer := &signerStub{}
 	stub := newGitHubStub(t, enforcedRoutes(t))
-	session := startAppSessionOf(t.Context(), t, newTestTokenIssuer(t, signer, stub))
+	session := startAppSessionOf(t.Context(), t, newTestStarter(t, signer, stub), noProtectedRepositories(t))
 
 	// 進行の順序（Installation の解決、リポジトリポリシーの読み取り、発行と照合）の逆に呼ぶ
-	if _, err := session.issueAndVerify(t.Context(), tokenGrant(t)); err != nil {
-		t.Fatalf("issueAndVerify returned error: %v", err)
+	if _, err := session.IssueAndVerify(t.Context(), tokenGrant(t)); err != nil {
+		t.Fatalf("IssueAndVerify returned error: %v", err)
 	}
-	_, outcome, err := session.readRepositoryPolicies(t.Context(), policyReadGrant(t))
+	_, outcome, err := session.ReadRepositoryPolicies(t.Context(), policyReadGrant(t))
 	if err != nil {
-		t.Fatalf("readRepositoryPolicies returned error: %v", err)
+		t.Fatalf("ReadRepositoryPolicies returned error: %v", err)
 	}
-	if _, err := session.resolveInstallation(t.Context()); err != nil {
-		t.Fatalf("resolveInstallation returned error: %v", err)
+	if _, err := session.ResolveInstallation(t.Context()); err != nil {
+		t.Fatalf("ResolveInstallation returned error: %v", err)
 	}
 
 	if signer.calls != 1 {
@@ -71,13 +56,35 @@ func TestAppSession_OperationsInAnyOrderUseAppJWTSignedOnce(t *testing.T) {
 	}
 }
 
-func TestAppSession_ResolveInstallation_NamesStageInError(t *testing.T) {
+// Start を経ていないセッションの操作は、GitHub API に要求を送らずに止まる。
+func TestSession_ZeroValueStopsOperations(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		operation func(*Session)
+	}{
+		{name: "ResolveInstallation panics", operation: func(s *Session) { _, _ = s.ResolveInstallation(t.Context()) }},
+		{name: "ReadRepositoryPolicies panics", operation: func(s *Session) { _, _, _ = s.ReadRepositoryPolicies(t.Context(), policyReadGrant(t)) }},
+		{name: "IssueAndVerify panics", operation: func(s *Session) { _, _ = s.IssueAndVerify(t.Context(), tokenGrant(t)) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("operation did not panic")
+				}
+			}()
+
+			tc.operation(&Session{})
+		})
+	}
+}
+
+func TestSession_ResolveInstallation_NamesStageInError(t *testing.T) {
 	stub := newGitHubStub(t, map[string]http.HandlerFunc{installationPath: respond(http.StatusNotFound, requestID, responseMarker)})
 
-	_, err := startTestAppSession(t, stub).resolveInstallation(t.Context())
+	_, err := startTestAppSession(t, stub).ResolveInstallation(t.Context())
 
 	if !hasKind(err, failure.KindInstallationUnavailable) {
-		t.Fatalf("resolveInstallation error = %v, want %v", err, "installation unavailable")
+		t.Fatalf("ResolveInstallation error = %v, want %v", err, "installation unavailable")
 	}
 	if want := "resolve installation: installation unavailable: status 404, " + labeledRequestID; err.Error() != want {
 		t.Errorf("error message = %q, want %q", err.Error(), want)
@@ -85,13 +92,13 @@ func TestAppSession_ResolveInstallation_NamesStageInError(t *testing.T) {
 	assertHidesValues(t, err)
 }
 
-func TestAppSession_IssueAndVerify_ReturnsReturnableIssuanceResult(t *testing.T) {
+func TestSession_IssueAndVerify_ReturnsReturnableIssuanceResult(t *testing.T) {
 	stub := newGitHubStub(t, nil)
 
-	got, err := startTestAppSession(t, stub).issueAndVerify(t.Context(), tokenGrant(t))
+	got, err := startTestAppSession(t, stub).IssueAndVerify(t.Context(), tokenGrant(t))
 
 	if err != nil {
-		t.Fatalf("issueAndVerify returned error: %v", err)
+		t.Fatalf("IssueAndVerify returned error: %v", err)
 	}
 	if want := time.Date(2026, 11, 3, 12, 18, 48, 0, time.UTC); !got.ExpiresAt().Equal(want) {
 		t.Errorf("ExpiresAt() = %v, want %v", got.ExpiresAt(), want)
@@ -103,7 +110,7 @@ func TestAppSession_IssueAndVerify_ReturnsReturnableIssuanceResult(t *testing.T)
 }
 
 //trace:checks AC-ISSUANCE-004
-func TestAppSession_IssueAndVerify_RevokesTokenAfterVerificationFailure(t *testing.T) {
+func TestSession_IssueAndVerify_RevokesTokenAfterVerificationFailure(t *testing.T) {
 	tests := []struct {
 		name       string
 		revocation http.HandlerFunc
@@ -130,20 +137,20 @@ func TestAppSession_IssueAndVerify_RevokesTokenAfterVerificationFailure(t *testi
 			handlers[revocationPath] = tt.revocation
 			stub := newGitHubStub(t, handlers)
 
-			got, err := startTestAppSession(t, stub).issueAndVerify(t.Context(), tokenGrant(t))
+			got, err := startTestAppSession(t, stub).IssueAndVerify(t.Context(), tokenGrant(t))
 
 			if !hasKind(err, failure.KindVerificationFailure) {
-				t.Fatalf("issueAndVerify error = %v, want %v", err, "verification failure")
+				t.Fatalf("IssueAndVerify error = %v, want %v", err, "verification failure")
 			}
 			verification, ok := errors.AsType[*VerificationFailure](err)
 			if !ok {
-				t.Fatalf("issueAndVerify error = %v, want *VerificationFailure", err)
+				t.Fatalf("IssueAndVerify error = %v, want *VerificationFailure", err)
 			}
 			if verification.RevocationOutcome() != tt.want {
 				t.Errorf("RevocationOutcome() = %v, want %v", verification.RevocationOutcome(), tt.want)
 			}
 			if !reflect.ValueOf(got).IsZero() {
-				t.Error("issueAndVerify returned non-zero ReturnableResult with error")
+				t.Error("IssueAndVerify returned non-zero ReturnableResult with error")
 			}
 			if got := stub.received(revocationPath); !reflect.DeepEqual(got, []string{"Bearer " + tokenMarker}) {
 				t.Errorf("revocation received Authorization %q, want [%q]", got, "Bearer "+tokenMarker)
@@ -157,7 +164,7 @@ func TestAppSession_IssueAndVerify_RevokesTokenAfterVerificationFailure(t *testi
 }
 
 //trace:checks AC-ISSUANCE-004 AC-OPS-008
-func TestAppSession_IssueAndVerify_DoesNotRevokeWithoutToken(t *testing.T) {
+func TestSession_IssueAndVerify_DoesNotRevokeWithoutToken(t *testing.T) {
 	tests := []struct {
 		name     string
 		issuance http.HandlerFunc
@@ -170,15 +177,15 @@ func TestAppSession_IssueAndVerify_DoesNotRevokeWithoutToken(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			stub := newGitHubStub(t, map[string]http.HandlerFunc{issuancePath: tt.issuance})
 
-			_, err := startTestAppSession(t, stub).issueAndVerify(t.Context(), tokenGrant(t))
+			_, err := startTestAppSession(t, stub).IssueAndVerify(t.Context(), tokenGrant(t))
 
 			if !hasKind(err, tt.want) {
-				t.Fatalf("issueAndVerify error = %v, want %v", err, tt.want)
+				t.Fatalf("IssueAndVerify error = %v, want %v", err, tt.want)
 			}
 			// 照合失敗は失効を試みなかったことを持ち、ほかの種別は失効の結果を持たない
 			verification, ok := errors.AsType[*VerificationFailure](err)
 			if want := tt.want == failure.KindVerificationFailure; ok != want {
-				t.Errorf("issueAndVerify error is *VerificationFailure = %v, want %v", ok, want)
+				t.Errorf("IssueAndVerify error is *VerificationFailure = %v, want %v", ok, want)
 			}
 			if ok && verification.RevocationOutcome() != revocation.NotAttempted {
 				t.Errorf("RevocationOutcome() = %v, want %v", verification.RevocationOutcome(), revocation.NotAttempted)
@@ -189,28 +196,28 @@ func TestAppSession_IssueAndVerify_DoesNotRevokeWithoutToken(t *testing.T) {
 	}
 }
 
-func TestAppSession_IssueAndVerify_NamesStageInError(t *testing.T) {
+func TestSession_IssueAndVerify_NamesStageInError(t *testing.T) {
 	stub := newGitHubStub(t, map[string]http.HandlerFunc{issuancePath: respond(http.StatusNotFound, requestID, "")})
 
-	_, err := startTestAppSession(t, stub).issueAndVerify(t.Context(), tokenGrant(t))
+	_, err := startTestAppSession(t, stub).IssueAndVerify(t.Context(), tokenGrant(t))
 
 	if want := "issue: installation unavailable: status 404, " + labeledRequestID; err == nil || err.Error() != want {
-		t.Errorf("issueAndVerify error = %v, want %q", err, want)
+		t.Errorf("IssueAndVerify error = %v, want %q", err, want)
 	}
 }
 
 // 関数の残り時間は要求の ctx の期限から読み、失効は応答を書くための 1 秒を残して打ち切る（Lambda Design の Call Time Budget）。
-func TestAppSession_IssueAndVerify_RevocationEndsOneSecondBeforeRequestDeadline(t *testing.T) {
+func TestSession_IssueAndVerify_RevocationEndsOneSecondBeforeRequestDeadline(t *testing.T) {
 	stub := newGitHubStub(t, unverifiedIssuance(t))
 	session := startTestAppSession(t, stub)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	requestDeadline, _ := ctx.Deadline()
 
-	_, err := session.issueAndVerify(ctx, tokenGrant(t))
+	_, err := session.IssueAndVerify(ctx, tokenGrant(t))
 
 	if !hasKind(err, failure.KindVerificationFailure) {
-		t.Fatalf("issueAndVerify error = %v, want %v", err, "verification failure")
+		t.Fatalf("IssueAndVerify error = %v, want %v", err, "verification failure")
 	}
 	got, ok := stub.revocationContext(t).Deadline()
 	if want := requestDeadline.Add(-time.Second); !ok || !got.Equal(want) {
@@ -221,7 +228,7 @@ func TestAppSession_IssueAndVerify_RevocationEndsOneSecondBeforeRequestDeadline(
 // 発行の要求を送った後に要求の ctx の期限が来ると、応答を受け取れずトークン文字列がないため失効を試みない。
 //
 //trace:checks AC-ISSUANCE-006
-func TestAppSession_IssueAndVerify_DoesNotRevokeAfterIssuanceDeadline(t *testing.T) {
+func TestSession_IssueAndVerify_DoesNotRevokeAfterIssuanceDeadline(t *testing.T) {
 	waitForCancel := func(_ http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		<-r.Context().Done()
@@ -231,13 +238,13 @@ func TestAppSession_IssueAndVerify_DoesNotRevokeAfterIssuanceDeadline(t *testing
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 
-	_, err := session.issueAndVerify(ctx, tokenGrant(t))
+	_, err := session.IssueAndVerify(ctx, tokenGrant(t))
 
 	if !hasKind(err, failure.KindTransientFailure) {
-		t.Fatalf("issueAndVerify error = %v, want %v", err, "transient failure")
+		t.Fatalf("IssueAndVerify error = %v, want %v", err, "transient failure")
 	}
 	if _, ok := errors.AsType[*VerificationFailure](err); ok {
-		t.Errorf("issueAndVerify error = %v, want no *VerificationFailure", err)
+		t.Errorf("IssueAndVerify error = %v, want no *VerificationFailure", err)
 	}
 	assertNoRequests(t, stub, revocationPath)
 }
@@ -245,22 +252,21 @@ func TestAppSession_IssueAndVerify_DoesNotRevokeAfterIssuanceDeadline(t *testing
 // 保護対象との食い違いも、ほかの照合失敗と同じ経路で失効を試みることを確かめる。失効の結果の読み方は、ほかの照合失敗のテストで確かめる
 //
 //trace:checks AC-AUTHZ-012 AC-ISSUANCE-004
-func TestAppSession_IssueAndVerify_RevokesTokenAfterProtectedRepositoryMismatch(t *testing.T) {
+func TestSession_IssueAndVerify_RevokesTokenAfterProtectedRepositoryMismatch(t *testing.T) {
 	stub := newGitHubStub(t, nil)
-	tokenIssuer := NewTokenIssuer(&signerStub{}, stub.client(t), authorizationConfig(t, protectedRepositoriesOf(t, strconv.Itoa(repositoryIDB), "old-name"), authz.RepositoryPolicyNotEnforced), func() time.Time { return now })
-	session := startAppSessionOf(t.Context(), t, tokenIssuer)
+	session := startAppSessionOf(t.Context(), t, newTestStarter(t, &signerStub{}, stub), protectedRepositoriesOf(t, strconv.Itoa(repositoryIDB), "old-name"))
 
-	got, err := session.issueAndVerify(t.Context(), tokenGrant(t))
+	got, err := session.IssueAndVerify(t.Context(), tokenGrant(t))
 
 	verification, ok := errors.AsType[*VerificationFailure](err)
 	if !ok {
-		t.Fatalf("issueAndVerify error = %v, want *VerificationFailure", err)
+		t.Fatalf("IssueAndVerify error = %v, want *VerificationFailure", err)
 	}
 	if verification.RevocationOutcome() != revocation.Succeeded {
 		t.Errorf("RevocationOutcome() = %v, want %v", verification.RevocationOutcome(), revocation.Succeeded)
 	}
 	if !reflect.ValueOf(got).IsZero() {
-		t.Error("issueAndVerify returned non-zero ReturnableResult with error")
+		t.Error("IssueAndVerify returned non-zero ReturnableResult with error")
 	}
 	if want := "verification failure: repositories[1]: protected repositories[0] matches the repository id but not the repository name, " + labeledRequestID; err.Error() != want {
 		t.Errorf("error message = %q, want %q", err.Error(), want)

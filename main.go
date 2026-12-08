@@ -14,12 +14,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 
+	"github.com/tmknom/gates/internal/appsession"
 	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/config"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/handler"
 	"github.com/tmknom/gates/internal/signer"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
 // oidcIssuer は固定設定の Issuer である。値の理由は Lambda Design の「OIDC Validation」に記述する。
@@ -40,7 +40,7 @@ func main() {
 
 // runtimeEntry は、Lambda Runtime から Payload と相関 ID を受け取り、Lambda Handler に渡す。
 type runtimeEntry struct {
-	handler *handler.Handler
+	handler *handler.Handler[*appsession.Session]
 }
 
 // lambda.Start は型で Handler を見分けて Payload をバイト列のまま渡すため、満たしていることを静的に確かめる。
@@ -69,9 +69,8 @@ func assembleRuntimeEntry(cfg config.Config, issuer string, kmsConfig aws.Config
 	if err != nil {
 		return runtimeEntry{}, err
 	}
-	authorizationConfig := cfg.AuthorizationConfig()
-	tokenIssuer := tokenissuer.NewTokenIssuer(kmsSigner, githubClient, authorizationConfig, now)
-	return runtimeEntry{handler: handler.NewHandler(verifier, tokenIssuer, authorizationConfig, log)}, nil
+	sessionStarter := appsession.NewStarter(kmsSigner, githubClient, now)
+	return runtimeEntry{handler: handler.NewHandler(verifier, sessionStarter, cfg.AuthorizationConfig(), log)}, nil
 }
 
 // Invoke は、Lambda Handler の応答を返す。error を返すのは、相関 ID が UTF-8 として正しくなく、発行処理を始めない場合だけである。

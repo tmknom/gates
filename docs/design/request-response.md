@@ -49,13 +49,13 @@ Lambda Invoke には HTTP の `Authorization` ヘッダーに相当するアプ�
 ### 2.2 Validation
 
 形式検証は、値を GATES が解釈できるかだけを判定します。
-値が許可条件に合うかは、認証後に Authorization が判定します。
+値が許可条件に合うかは、認証後に認可が判定します。
 この順序の理由は [Security Design](security.md#31-authorization-rule) に記述します。
 
 #### 入力不正と認可拒否の境界
 
 各フィールドの値の形を、入力不正（`invalid_request`）と認可拒否（`authorization_denied`）に次のように分けます。
-入力不正の形に当たらない要求だけが、Authorization の判定に進みます。
+入力不正の形に当たらない要求だけが、認可の判定に進みます。
 
 | フィールド | 入力不正にする形 | 認可拒否にする形 |
 |---|---|---|

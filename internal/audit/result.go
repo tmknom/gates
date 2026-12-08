@@ -35,7 +35,7 @@ func Failed(code errorcode.Code, reason string) Result {
 
 // VerificationFailed は、照合失敗の結果を、失効の結果とともに返す。
 func VerificationFailed(code errorcode.Code, reason string, outcome revocation.Outcome) Result {
-	// ゼロ値は Token Issuer が失効の結果を決めていない値で、どの失効の結果として記録しても事実と食い違う
+	// ゼロ値は App セッションが失効の結果を決めていない値で、どの失効の結果として記録しても事実と食い違う
 	nonzero.Require(outcome)
 	result := Failed(code, reason)
 	result.revocation = outcome
