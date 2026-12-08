@@ -3,8 +3,6 @@ package strictyaml
 import (
 	"slices"
 	"testing"
-
-	"github.com/tmknom/gates/internal/permission"
 )
 
 func TestReadRepositoryID(t *testing.T) {
@@ -68,105 +66,33 @@ func TestReadRepositoryName_Invalid(t *testing.T) {
 	}
 }
 
-func TestReadLimit(t *testing.T) {
-	var c Conditions
-	limit := ReadLimit(value(t, "v: {contents: write, 'pull_requests': \"read\"}\n"), "p", &c)
-	if len(c.List()) != 0 {
-		t.Fatalf("conditions = %q, want none", c.List())
-	}
-	if !permission.UnionContains([]permission.Limit{limit}, mustNewPermissions(t, map[string]string{"contents": "write", "pull_requests": "read"})) {
-		t.Error("limit does not contain contents:write and pull_requests:read")
-	}
-	if permission.UnionContains([]permission.Limit{limit}, mustNewPermissions(t, map[string]string{"pull_requests": "write"})) {
-		t.Error("limit contains pull_requests:write")
-	}
-}
-
-// 権限の上限は書かれた順の組の位置で誤りを示すため、YAML として読めない組があれば作らず、残りの組の誤りを報告しない
-func TestReadLimit_Invalid(t *testing.T) {
+func TestReadStringPairs(t *testing.T) {
 	tests := []struct {
 		name     string
 		document string
-		want     []string
+		want     []StringPair
 	}{
-		{name: "sequence is not a mapping", document: "v: []\n", want: []string{"p must be a mapping"}},
-		{name: "empty permissions", document: "v: {}\n", want: []string{"p: invalid permission limit: must have at least one permission entry"}},
-		{name: "duplicate permission name differing only in quotes", document: "v: {contents: read, \"contents\": write}\n", want: []string{"p: invalid permission limit: entries[1] is a duplicate permission name"}},
-		{name: "value that is not a string", document: "v: {contents: 1, issues: write, pull_requests: READ}\n", want: []string{"p: entries[0] has a value that is not a string"}},
-		{name: "alias value", document: "a: &l write\nv: {contents: *l, issues: write}\n", want: []string{"line 2: must not be an alias"}},
-		{name: "key that is not a string", document: "v: {1: write, issues: write}\n", want: []string{"p has a key that is not a string"}},
+		{name: "unquoted and quoted values are read in written order", document: "v: {repository_id: \"100\", repository: tmknom/deploy-tools, 'ref': \"refs/heads/main\"}\n", want: []StringPair{{Key: "repository_id", Value: "100"}, {Key: "repository", Value: "tmknom/deploy-tools"}, {Key: "ref", Value: "refs/heads/main"}}},
+		{name: "empty string value is read", document: "v: {environment: \"\"}\n", want: []StringPair{{Key: "environment", Value: ""}}},
+		{name: "upper case, symbols, and non-ASCII are read", document: "v: {Ref/Ä-é: \"Ünïcode/値 *\"}\n", want: []StringPair{{Key: "Ref/Ä-é", Value: "Ünïcode/値 *"}}},
+		{name: "duplicate keys differing only in quotes are read as written", document: "v: {ref: main, \"ref\": dev}\n", want: []StringPair{{Key: "ref", Value: "main"}, {Key: "ref", Value: "dev"}}},
+		{name: "empty mapping is read as no pairs", document: "v: {}\n", want: []StringPair{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var c Conditions
-			limit := ReadLimit(value(t, tt.document), "p", &c)
-			if !slices.Equal(c.List(), tt.want) {
-				t.Errorf("conditions = %q, want %q", c.List(), tt.want)
-			}
-			if permission.UnionContains([]permission.Limit{limit}, mustNewPermissions(t, map[string]string{"issues": "write"})) {
-				t.Error("limit was built from the readable pairs")
-			}
-		})
-	}
-}
-
-func TestReadLimit_MissingValueHasNoCondition(t *testing.T) {
-	var c Conditions
-	ReadLimit(Node{}, "p", &c)
-	if len(c.List()) != 0 {
-		t.Errorf("conditions = %q, want none", c.List())
-	}
-}
-
-func TestReadClaimCondition(t *testing.T) {
-	tests := []struct {
-		name     string
-		document string
-		want     []ClaimConditionPair
-	}{
-		{name: "unquoted and quoted values are read in written order", document: "v: {repository_id: \"100\", repository: tmknom/deploy-tools, 'ref': \"refs/heads/main\"}\n", want: []ClaimConditionPair{{Name: "repository_id", Value: "100"}, {Name: "repository", Value: "tmknom/deploy-tools"}, {Name: "ref", Value: "refs/heads/main"}}},
-		{name: "empty string value is read", document: "v: {environment: \"\"}\n", want: []ClaimConditionPair{{Name: "environment", Value: ""}}},
-		{name: "upper case, symbols, and non-ASCII are read", document: "v: {Ref/Ä-é: \"Ünïcode/値 *\"}\n", want: []ClaimConditionPair{{Name: "Ref/Ä-é", Value: "Ünïcode/値 *"}}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var c Conditions
-			got, ok := ReadClaimCondition(value(t, tt.document), "p", &c)
+			got, ok := ReadStringPairs(value(t, tt.document), "p", &c)
 			if !ok || !slices.Equal(got, tt.want) || len(c.List()) != 0 {
-				t.Errorf("ReadClaimCondition = %q, %v with conditions %q, want %q", got, ok, c.List(), tt.want)
+				t.Errorf("ReadStringPairs = %q, %v with conditions %q, want %q", got, ok, c.List(), tt.want)
 			}
 		})
 	}
 }
 
-func TestReadClaimCondition_Invalid(t *testing.T) {
-	tests := []struct {
-		name     string
-		document string
-		want     []string
-	}{
-		{name: "value that is not a string hides the empty claims", document: "v: {ref: true}\n", want: []string{"p: entries[0] has a value that is not a string"}},
-		{name: "empty claims", document: "v: {}\n", want: []string{"p must have at least one claim"}},
-		{name: "duplicate name differing only in quotes", document: "v: {ref: main, x: a, \"ref\": dev}\n", want: []string{"p: entries[2] is a duplicate claim name"}},
-		{name: "key that is not a string hides the duplicate", document: "v: {1: a, ref: main, ref: dev}\n", want: []string{"p has a key that is not a string"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var c Conditions
-			if _, ok := ReadClaimCondition(value(t, tt.document), "p", &c); ok {
-				t.Error("ReadClaimCondition ok = true, want false")
-			}
-			if !slices.Equal(c.List(), tt.want) {
-				t.Errorf("conditions = %q, want %q", c.List(), tt.want)
-			}
-		})
-	}
-}
-
-func TestReadClaimCondition_MissingValueHasNoCondition(t *testing.T) {
+func TestReadStringPairs_MissingValueHasNoCondition(t *testing.T) {
 	var c Conditions
-	if _, ok := ReadClaimCondition(Node{}, "p", &c); ok {
-		t.Error("ReadClaimCondition ok = true, want false")
+	if _, ok := ReadStringPairs(Node{}, "p", &c); ok {
+		t.Error("ReadStringPairs ok = true, want false")
 	}
 	if len(c.List()) != 0 {
 		t.Errorf("conditions = %q, want none", c.List())
@@ -190,8 +116,8 @@ func TestReadStringPairs_NotRead(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var c Conditions
-			if _, ok := readStringPairs(value(t, tt.document), "p", &c); ok {
-				t.Error("readStringPairs ok = true, want false")
+			if _, ok := ReadStringPairs(value(t, tt.document), "p", &c); ok {
+				t.Error("ReadStringPairs ok = true, want false")
 			}
 			if !slices.Equal(c.List(), tt.want) {
 				t.Errorf("conditions = %q, want %q", c.List(), tt.want)

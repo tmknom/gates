@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/tmknom/gates/internal/allowedcaller"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/repository"
 	"github.com/tmknom/gates/internal/strictyaml"
 )
@@ -38,7 +38,7 @@ func readDocument(root strictyaml.Node, c *strictyaml.Conditions) []protectedRep
 		if nameOK && slices.ContainsFunc(repositories, func(p protectedRepository) bool { return repository.EqualFoldASCII(p.name, name) }) {
 			c.Add("%s.name is a duplicate", repositoryPath)
 		}
-		allowedCallers := allowedcaller.Read(fields["policy"], path+".policy", c)
+		allowedCallers := policydocument.ReadAllowedCallers(fields["policy"], path+".policy", c)
 		repositories = append(repositories, protectedRepository{id: id, name: name, allowedCallers: allowedCallers})
 	}
 	return repositories
