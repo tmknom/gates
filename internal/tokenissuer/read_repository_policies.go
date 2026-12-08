@@ -6,7 +6,6 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/repositorypolicy"
@@ -31,7 +30,7 @@ type fetchedRepositoryPolicy struct {
 // readRepositoryPolicies は、ポリシー読み取りトークンで各対象のリポジトリポリシーを取得し、ポリシー読み取り許可の対象の順に、各対象のリポジトリポリシーの読み取り結果を返す。
 // 取得の結果の文書は、失効を試みた後に読む。ポリシー読み取りトークンが GitHub 側に残る時間を、文書の解析で延ばさないためである。
 // outcome はポリシー読み取りトークンの失効の結果で、error を返すときも返す。トークン文字列を読めなかった場合は試みなかったことを返す。
-func (i *TokenIssuer) readRepositoryPolicies(ctx context.Context, appJWT github.AppJWT, grant authz.PolicyReadGrant) ([]authz.RepositoryPolicyReading, revocation.Outcome, error) {
+func (i *TokenIssuer) readRepositoryPolicies(ctx context.Context, appJWT issuance.AppJWT, grant authz.PolicyReadGrant) ([]authz.RepositoryPolicyReading, revocation.Outcome, error) {
 	fetched, outcome, err := i.fetchWithPolicyReadToken(ctx, appJWT, grant)
 	if err != nil {
 		return nil, outcome, err
@@ -46,7 +45,7 @@ func (i *TokenIssuer) readRepositoryPolicies(ctx context.Context, appJWT github.
 // fetchWithPolicyReadToken は、ポリシー読み取りトークンの発行、照合、各対象のリポジトリポリシーの取得、失効を行い、
 // ポリシー読み取り許可の対象の順に、各対象の取得の結果と照合済みの Repository ID を返す。
 // ポリシー読み取りトークンは戻り値にもエラーにも出さない。
-func (i *TokenIssuer) fetchWithPolicyReadToken(ctx context.Context, appJWT github.AppJWT, grant authz.PolicyReadGrant) (fetched []fetchedRepositoryPolicy, outcome revocation.Outcome, err error) {
+func (i *TokenIssuer) fetchWithPolicyReadToken(ctx context.Context, appJWT issuance.AppJWT, grant authz.PolicyReadGrant) (fetched []fetchedRepositoryPolicy, outcome revocation.Outcome, err error) {
 	result, err := i.client.IssuePolicyReadToken(ctx, appJWT, grant)
 	if err != nil {
 		// 発行 API の失敗は発行結果を持たず、トークン文字列がないため失効を試みない

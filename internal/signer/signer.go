@@ -16,7 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/issuance"
 )
 
 // Signer は、固定した GitHub App と KMS Key で GitHub App JWT を作る KMS Signer である。
@@ -25,7 +25,9 @@ type Signer struct {
 	encodedClientID jsontext.Value
 	kmsKeyARN       string
 	client          kmsClient
-	now             func() time.Time
+	// newAppJWT は、署名した値を GitHub App JWT の型に包む。KMS Signer が型を直接作らない理由は Lambda Design の「Logical Components」にある
+	newAppJWT func(compact string) issuance.AppJWT
+	now       func() time.Time
 }
 
 // signTimeout は、KMS の署名 1 回を待つ上限である。値の理由は Lambda Design の Call Time Budget にある。
@@ -47,7 +49,7 @@ type kmsClient interface {
 
 // NewSigner は、署名の固定設定の不変条件（INV-006）を満たさなければ作らない。
 // Client ID を作る時点で JSON の文字列にしておき、署名のたびに JSON にできない Client ID で失敗する分岐をなくす。
-func NewSigner(clientID, kmsKeyARN string, client kmsClient, now func() time.Time) (*Signer, error) {
+func NewSigner(clientID, kmsKeyARN string, client kmsClient, newAppJWT func(compact string) issuance.AppJWT, now func() time.Time) (*Signer, error) {
 	if clientID == "" {
 		return nil, fmt.Errorf("%w: must not be empty", ErrInvalidClientID)
 	}
@@ -59,7 +61,7 @@ func NewSigner(clientID, kmsKeyARN string, client kmsClient, now func() time.Tim
 	if kmsKeyARN == "" {
 		return nil, fmt.Errorf("%w: must not be empty", ErrInvalidKMSKeyARN)
 	}
-	return &Signer{encodedClientID: encodedClientID, kmsKeyARN: kmsKeyARN, client: client, now: now}, nil
+	return &Signer{encodedClientID: encodedClientID, kmsKeyARN: kmsKeyARN, client: client, newAppJWT: newAppJWT, now: now}, nil
 }
 
 // Sign は、GitHub App JWT を作る。
@@ -67,17 +69,7 @@ func NewSigner(clientID, kmsKeyARN string, client kmsClient, now func() time.Tim
 // error は失敗の値で、種別は KMS の一時的な障害か内部障害のどちらか一つである。
 // 拒否の理由に KMS の応答本文と AWS SDK の文言を入れない。AWS SDK の文言には、要求の内容と KMS が返した message が入り得るため。
 // AWS のエラーコード、HTTP ステータス、request ID は、調査のために入れる。
-func (s *Signer) Sign(ctx context.Context) (github.AppJWT, error) {
-	compact, err := s.sign(ctx)
-	if err != nil {
-		return github.AppJWT{}, err
-	}
-	return github.NewAppJWT(compact), nil
-}
-
-// sign は、GitHub App JWT を JWS Compact Serialization の文字列で返す。
-// Sign から分けるのは、AppJWT の値をこの package から取り出せず、署名の結果をこの関数の戻り値で検証するためである。
-func (s *Signer) sign(ctx context.Context) (string, error) {
+func (s *Signer) Sign(ctx context.Context) (issuance.AppJWT, error) {
 	input := signingInput(s.encodedClientID, s.now())
 	// 計算済みのダイジェストを MessageType の DIGEST で渡し、KMS に署名入力をもう一度ハッシュさせない
 	digest := sha256.Sum256([]byte(input))
@@ -91,13 +83,13 @@ func (s *Signer) sign(ctx context.Context) (string, error) {
 		SigningAlgorithm: types.SigningAlgorithmSpecRsassaPkcs1V15Sha256,
 	}, withoutRetry)
 	if err != nil {
-		return "", classifyKMSFailure(err)
+		return nil, classifyKMSFailure(err)
 	}
 	if len(out.Signature) == 0 {
 		// AWS SDK は 200 の応答に署名がなくてもエラーにしない
-		return "", failure.InternalFailure(failure.NewReason(failure.NewCondition("kms returned an empty signature")))
+		return nil, failure.InternalFailure(failure.NewReason(failure.NewCondition("kms returned an empty signature")))
 	}
-	return input + "." + base64.RawURLEncoding.EncodeToString(out.Signature), nil
+	return s.newAppJWT(input + "." + base64.RawURLEncoding.EncodeToString(out.Signature)), nil
 }
 
 // NewKMSClient は、KMS Signer に渡す KMS のクライアントを、要求ごとに接続を張るように作る。理由は Lambda Design の Call Time Budget にある。

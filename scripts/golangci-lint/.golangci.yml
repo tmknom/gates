@@ -79,10 +79,6 @@ linters:
         linters:
           - forbidigo
         text: "use of `authz\\.NewRepositoryPolicyReading`"
-      - path: ^internal/signer/
-        linters:
-          - forbidigo
-        text: "use of `github\\.NewAppJWT`"
       - path: ^internal/claimsset/
         linters:
           - forbidigo
@@ -378,7 +374,16 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/credential
-        # GitHub Client は KMS Signer と Token Issuer に依存しない。AppJWT を GitHub Client に置いて循環を避け、AWS SDK の間接的な流入を防ぐため。
+        # KMS Signer は GitHub Client に依存しない。AppJWT の型は GitHub Client に置き、KMS Signer は Runtime Entry が渡す構築関数で作る。
+        # 依存すると、KMS Signer の中で GitHub Client の通信と資格情報の型を使える。テストも対象にし、署名の結果を GitHub Client を経ずに確かめる
+        signer-no-github-client:
+          list-mode: lax
+          files:
+            - "**/internal/signer/**"
+          deny:
+            - pkg: github.com/tmknom/gates/internal/github$
+              desc: internal/signer must not depend on internal/github; main passes github.NewAppJWT to it
+        # GitHub Client は KMS Signer と Token Issuer に依存しない。Token Issuer との循環を避け、AWS SDK の間接的な流入を防ぐため。
         # GitHub Client はリポジトリポリシーの取得の結果を返すだけで、文書を読まないため、書式の読み取りを参照しない
         github-client:
           list-mode: lax
@@ -543,10 +548,11 @@ linters:
         - pattern: ^stringclaims\.New$
           pkg: ^github\.com/tmknom/gates/internal/stringclaims$
           msg: only internal/claimsset may create String Claims
-        # AppJWT は KMS Signer だけが作る。NewAppJWT は公開関数で、呼び出せる package を型で限定できないため
+        # AppJWT は KMS Signer だけが作る。KMS Signer は GitHub Client を参照せず、Runtime Entry（main.go）が渡す NewAppJWT で作る。
+        # main.go は forbidigo の対象外のため、ほかの package で NewAppJWT を参照すると止まる。NewAppJWT は公開関数で、参照できる package を型で限定できないため
         - pattern: ^github\.NewAppJWT$
           pkg: ^github\.com/tmknom/gates/internal/github$
-          msg: only internal/signer may create an AppJWT
+          msg: only main may pass NewAppJWT to internal/signer
         # 拒否の理由に入る文字列の値は、Caller、要求、資格情報の値を入れないよう、その値を応答から取得する package だけが作る（Domain Model の Failure Kinds）。構築関数は公開関数で、呼び出せる package を型で限定できないため
         - pattern: ^failure\.(NewGitHubRequestID|NewRevocationRequestFailure)$
           pkg: ^github\.com/tmknom/gates/internal/failure$

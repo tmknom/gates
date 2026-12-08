@@ -19,9 +19,6 @@ import (
 	"github.com/tmknom/gates/internal/authn"
 	"github.com/tmknom/gates/internal/config"
 	"github.com/tmknom/gates/internal/github"
-	"github.com/tmknom/gates/internal/handler"
-	"github.com/tmknom/gates/internal/signer"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
 const (
@@ -196,11 +193,10 @@ func invoke(t *testing.T, env map[string]string, s scene) (response, log string)
 	return string(got), strings.ReplaceAll(logs.String(), issuer.url(), issuerPlaceholder)
 }
 
-// newTestRuntimeEntry は、環境変数 env の固定設定で、newRuntimeEntry と同じ順で実際の部品を組み立て、Issuer、KMS、GitHub API の接続先と、時計と、ログの出力先だけを差し替える。
+// newTestRuntimeEntry は、環境変数 env の固定設定で、newRuntimeEntry と同じ組み立てを通り、Issuer、KMS、GitHub API の接続先と、時計と、ログの出力先だけを差し替える。
 // Issuer はテスト用のサーバーの URL で、固定設定の Issuer と異なる。
 func newTestRuntimeEntry(t *testing.T, env map[string]string, issuer *issuerStub, kmsConfig aws.Config, githubClient *github.Client, log *slog.Logger) runtimeEntry {
 	t.Helper()
-	clock := func() time.Time { return now }
 	cfg, err := config.Load(func(key string) (string, bool) {
 		value, ok := env[key]
 		return value, ok
@@ -208,17 +204,11 @@ func newTestRuntimeEntry(t *testing.T, env map[string]string, issuer *issuerStub
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	verifier, err := authn.NewVerifier(issuer.url(), cfg.Audience(), clock, log, authn.WithRootCAs(issuer.rootCAs()))
+	entry, err := assembleRuntimeEntry(cfg, issuer.url(), kmsConfig, githubClient, func() time.Time { return now }, log, authn.WithRootCAs(issuer.rootCAs()))
 	if err != nil {
-		t.Fatalf("NewVerifier returned error: %v", err)
+		t.Fatalf("assembleRuntimeEntry returned error: %v", err)
 	}
-	kmsSigner, err := signer.NewSigner(cfg.ClientID(), cfg.KMSKeyARN(), signer.NewKMSClient(kmsConfig), clock)
-	if err != nil {
-		t.Fatalf("NewSigner returned error: %v", err)
-	}
-	authorizationConfig := cfg.AuthorizationConfig()
-	tokenIssuer := tokenissuer.NewTokenIssuer(kmsSigner, githubClient, authorizationConfig, clock)
-	return runtimeEntry{handler: handler.NewHandler(verifier, tokenIssuer, authorizationConfig, log)}
+	return entry
 }
 
 // newKMSConfig は、respond で応答する KMS の代わりの TLS のテスト用サーバーに接続する AWS SDK の設定を作る。
