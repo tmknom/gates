@@ -76,9 +76,9 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PassesI
 		t.Fatalf("IssueInstallationAccessToken returned error: %v", err)
 	}
 
-	installation, err := authz.NewInstallation(installationID, allowedOwnerID, false)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	if want := []authz.Installation{installation}; !reflect.DeepEqual(recorder.policyReadInstallations, want) {
 		t.Errorf("GrantPolicyRead received %+v, want %+v", recorder.policyReadInstallations, want)
@@ -395,7 +395,7 @@ func (g *repositoryPolicyGrantRecorder) GrantPolicyRead(installation authz.Insta
 		return authz.PolicyReadGrant{}, g.policyReadErr
 	}
 	inputs := newGrantInputs(g.t, contentsRead)
-	return authz.GrantPolicyRead(inputs.caller, callerClaims, inputs.request, allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced, installation)
+	return authz.GrantPolicyRead(inputs.request, authz.NewConfig(allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced), installation)
 }
 
 func (g *repositoryPolicyGrantRecorder) GrantWithRepositoryPolicies(installation authz.Installation, fetchResults []repositorypolicy.FetchResult) (authz.TokenGrant, error) {
@@ -409,7 +409,7 @@ func (g *repositoryPolicyGrantRecorder) GrantWithRepositoryPolicies(installation
 		policyStates[j] = policydocument.ReadRepositoryPolicy(fetchResult)
 	}
 	inputs := newGrantInputs(g.t, contentsRead)
-	return authz.GrantWithRepositoryPolicies(inputs.caller, callerClaims, inputs.request, allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced, installation, policyStates)
+	return authz.GrantWithRepositoryPolicies(inputs.request, authz.NewConfig(allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced), installation, policyStates)
 }
 
 func (g *repositoryPolicyGrantRecorder) Grant(authz.Installation) (authz.TokenGrant, error) {

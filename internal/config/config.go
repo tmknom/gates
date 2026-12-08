@@ -17,13 +17,10 @@ import (
 // Client ID、Audience、KMS Key ARN を文字列のまま持つのは、それらの条件を OIDC Verifier と KMS Signer が作る時点の不変条件として持ち、規則を 2 か所に分けないため。
 // フィールドを非公開にし、ゼロ値以外は Load でしか作れないようにする。
 type Config struct {
-	allowedOwner                authz.AllowedOwner
-	clientID                    string
-	audience                    string
-	kmsKeyARN                   string
-	issuablePermissions         permission.IssuablePermissions
-	protectedRepositories       protected.Repositories
-	repositoryPolicyEnforcement authz.RepositoryPolicyEnforcement
+	authorizationConfig authz.Config
+	clientID            string
+	audience            string
+	kmsKeyARN           string
 }
 
 // 環境変数の名前は、AWS Infrastructure Design が定める Lambda と Terraform の間の契約である。
@@ -76,19 +73,16 @@ func Load(lookupEnv func(key string) (string, bool)) (Config, error) {
 		return Config{}, fmt.Errorf("%w: %w", ErrInvalidConfig, errors.Join(l.errs...))
 	}
 	return Config{
-		allowedOwner:                allowedOwner,
-		clientID:                    clientID.value,
-		audience:                    audience.value,
-		kmsKeyARN:                   kmsKeyARN.value,
-		issuablePermissions:         issuablePermissions,
-		protectedRepositories:       protectedRepositories,
-		repositoryPolicyEnforcement: repositoryPolicyEnforcement,
+		authorizationConfig: authz.NewConfig(allowedOwner, issuablePermissions, protectedRepositories, repositoryPolicyEnforcement),
+		clientID:            clientID.value,
+		audience:            audience.value,
+		kmsKeyARN:           kmsKeyARN.value,
 	}, nil
 }
 
-// AllowedOwner は、許可オーナーを返す。
-func (c Config) AllowedOwner() authz.AllowedOwner {
-	return c.allowedOwner
+// AuthorizationConfig は、認可の固定設定を返す。
+func (c Config) AuthorizationConfig() authz.Config {
+	return c.authorizationConfig
 }
 
 // ClientID は、GitHub App の Client ID を返す。
@@ -104,21 +98,6 @@ func (c Config) Audience() string {
 // KMSKeyARN は、署名鍵の KMS Key ARN を返す。
 func (c Config) KMSKeyARN() string {
 	return c.kmsKeyARN
-}
-
-// IssuablePermissions は、発行上限を返す。
-func (c Config) IssuablePermissions() permission.IssuablePermissions {
-	return c.issuablePermissions
-}
-
-// ProtectedRepositories は、保護対象の一覧を返す。
-func (c Config) ProtectedRepositories() protected.Repositories {
-	return c.protectedRepositories
-}
-
-// RepositoryPolicyEnforcement は、リポジトリポリシーの適用を返す。
-func (c Config) RepositoryPolicyEnforcement() authz.RepositoryPolicyEnforcement {
-	return c.repositoryPolicyEnforcement
 }
 
 // read は、欠落と空を分けて報告する。欠落は Terraform との契約の名前の不一致、空は値の誤りと、直す箇所が異なるため。

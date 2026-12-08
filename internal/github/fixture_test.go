@@ -113,9 +113,9 @@ func allowedOwner(t *testing.T, ownerType authz.OwnerType) authz.AllowedOwner {
 
 func newInstallation(t *testing.T, suspended bool) authz.Installation {
 	t.Helper()
-	installation, err := authz.NewInstallation(recordedInstallationID, recordedAccountID, suspended)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	installation, unmet, ok := authz.NewInstallation(recordedInstallationID, recordedAccountID, suspended)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	return installation
 }
@@ -129,7 +129,7 @@ func resolve(t *testing.T, client *github.Client) (authz.Installation, error) {
 func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 	t.Helper()
 	inputs := newGrantInputs(t, permissions)
-	grant, err := authz.Grant(inputs.caller, stringclaims.StringClaims{}, inputs.request, allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyNotEnforced, newInstallation(t, false))
+	grant, err := authz.Grant(authz.NewAuthenticatedTokenRequest(caller.NewAuthenticated(inputs.caller, stringclaims.StringClaims{}), inputs.request), authz.NewConfig(allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyNotEnforced), newInstallation(t, false))
 	if err != nil {
 		t.Fatalf("Grant returned error: %v", err)
 	}
@@ -140,7 +140,7 @@ func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 func policyReadGrant(t *testing.T) authz.PolicyReadGrant {
 	t.Helper()
 	inputs := newGrantInputs(t, contentsRead)
-	grant, err := authz.GrantPolicyRead(inputs.caller, stringclaims.StringClaims{}, inputs.request, allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyEnforced, newInstallation(t, false))
+	grant, err := authz.GrantPolicyRead(authz.NewAuthenticatedTokenRequest(caller.NewAuthenticated(inputs.caller, stringclaims.StringClaims{}), inputs.request), authz.NewConfig(allowedOwner(t, authz.OwnerTypeUser), inputs.issuablePermissions, inputs.protectedRepositories, authz.RepositoryPolicyEnforced), newInstallation(t, false))
 	if err != nil {
 		t.Fatalf("GrantPolicyRead returned error: %v", err)
 	}

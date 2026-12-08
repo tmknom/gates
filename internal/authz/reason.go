@@ -14,15 +14,19 @@ var (
 
 	conditionInstallationOwnerID = failure.NewCondition("installation owner id does not match allowed owner id")
 	conditionSuspended           = failure.NewCondition("installation is suspended")
+
+	conditionInvalidInstallationID      = failure.NewCondition("invalid installation: installation id must be a positive integer")
+	conditionInvalidInstallationOwnerID = failure.NewCondition("invalid installation: installation owner id must be a positive integer")
 )
 
 // 呼び出し側の誤りの拒否の理由の条件である。内部障害にする理由は Lambda Design の「Failure Handling」に記述する。
 var (
-	conditionEnforcementUnknown    = failure.NewCondition("repository policy enforcement is not initialized")
-	conditionPolicyReadEnforcement = failure.NewCondition("policy read grant requires repository policy enforcement")
-	conditionGrantEnforcement      = failure.NewCondition("token grant requires repository policies under repository policy enforcement")
-	conditionPoliciesNotEnforced   = failure.NewCondition("repository policies are not used without repository policy enforcement")
-	conditionPolicyStatesCount     = failure.NewCondition("repository policy states count does not match repositories")
+	conditionConfigNotInitialized       = failure.NewCondition("authorization config is not initialized")
+	conditionTokenRequestNotInitialized = failure.NewCondition("authenticated token request is not initialized")
+	conditionPolicyReadEnforcement      = failure.NewCondition("policy read grant requires repository policy enforcement")
+	conditionGrantEnforcement           = failure.NewCondition("token grant requires repository policies under repository policy enforcement")
+	conditionPoliciesNotEnforced        = failure.NewCondition("repository policies are not used without repository policy enforcement")
+	conditionPolicyStatesCount          = failure.NewCondition("repository policy states count does not match repositories")
 )
 
 // denied は、条件 c で拒否した認可拒否の失敗を作る。

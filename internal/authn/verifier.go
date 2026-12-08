@@ -92,32 +92,35 @@ func (r *keySetRecorder) VerifySignature(ctx context.Context, jwt string) ([]byt
 	return payload, nil
 }
 
-// Authenticate は、未検証の GATES 用 OIDC JWT から Caller を確定する。
+// Authenticate は、未検証の GATES 用 OIDC JWT から Caller を確定し、同じ Payload の文字列の Claim の集合と組にした認証済みの Caller を返す。
 // 署名検証済みの Claims Set は、署名検証の後の判定で error を返すときにも返す。署名を検証しなかったときはゼロ値を返す。
 //
 // error は失敗の値で、種別は認証失敗、Issuer の一時的な障害、内部障害のどれか一つである。
 // 拒否の理由は、条件の固定の文言と、Issuer の応答のステータスだけから作る。
 // 認証前の Claim の値と、JWT とその断片は未検証の主体の情報で、検証ライブラリ、通信、復号の文言と、Issuer の応答本文や本文から読んだ値には、それらや Issuer が返した任意の内容が入り得るため、拒否の理由に入れない。
-func (v *Verifier) Authenticate(ctx context.Context, unverifiedOIDCJWT request.UnverifiedOIDCJWT) (caller.Caller, claimsset.SignatureVerified, error) {
+func (v *Verifier) Authenticate(ctx context.Context, unverifiedOIDCJWT request.UnverifiedOIDCJWT) (caller.Authenticated, claimsset.SignatureVerified, error) {
 	jwt := unverifiedOIDCJWT.Expose()
 
 	// Lambda Design の「取得前の拒否」に当たる条件を、公開鍵を取得する前に判定する
 	signature, err := parseCompact(jwt)
 	if err != nil {
-		return caller.Caller{}, claimsset.SignatureVerified{}, err
+		return caller.Authenticated{}, claimsset.SignatureVerified{}, err
 	}
 	if err := checkJOSEHeader(jwt); err != nil {
-		return caller.Caller{}, claimsset.SignatureVerified{}, err
+		return caller.Authenticated{}, claimsset.SignatureVerified{}, err
 	}
 	// 署名を検証する前の Payload は拒否の判定だけに使い、Caller と署名検証済みの Claims Set は検証済みの Payload から作る
 	if err := checkClaimsSet(signature.UnsafePayloadWithoutVerification()); err != nil {
-		return caller.Caller{}, claimsset.SignatureVerified{}, err
+		return caller.Authenticated{}, claimsset.SignatureVerified{}, err
 	}
 
 	// 記録先を呼び出しごとに分けるため、呼び出しごとに組み立てる。go-oidc の検証器は値を持つだけで、組み立ては軽い
 	recorder := &keySetRecorder{keys: v.keys}
 	verified, err := v.verify(ctx, jwt, recorder)
-	return verified, recorder.claimsSet, err
+	if err != nil {
+		return caller.Authenticated{}, recorder.claimsSet, err
+	}
+	return caller.NewAuthenticated(verified, recorder.claimsSet.StringClaims()), recorder.claimsSet, nil
 }
 
 func (v *Verifier) verify(ctx context.Context, jwt string, recorder *keySetRecorder) (caller.Caller, error) {

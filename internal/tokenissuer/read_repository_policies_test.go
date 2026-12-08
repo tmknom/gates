@@ -302,7 +302,7 @@ func TestReadRepositoryPolicies_RevokesWhenFetchPanics(t *testing.T) {
 		}
 		return base.RoundTrip(request)
 	})
-	tokenIssuer := NewTokenIssuer(&signerStub{}, github.NewClient(github.WithAPIHost(apiHost), github.WithTransport(transport)), allowedOwner(t), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, func() time.Time { return now })
+	tokenIssuer := NewTokenIssuer(&signerStub{}, github.NewClient(github.WithAPIHost(apiHost), github.WithTransport(transport)), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), func() time.Time { return now })
 	defer func() {
 		if recover() == nil {
 			t.Error("readRepositoryPolicies did not panic")
@@ -344,7 +344,7 @@ func TestReadRepositoryPolicies_StopsWhenFetchBudgetIsExhausted(t *testing.T) {
 		for _, name := range names {
 			repositories = append(repositories, allowedOwnerName+"/"+name)
 		}
-		tokenIssuer := NewTokenIssuer(&signerStub{}, github.NewClient(github.WithTransport(transport)), allowedOwner(t), noProtectedRepositories(t), authz.RepositoryPolicyEnforced, func() time.Time { return now })
+		tokenIssuer := NewTokenIssuer(&signerStub{}, github.NewClient(github.WithTransport(transport)), authorizationConfig(t, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), func() time.Time { return now })
 
 		_, _, err := tokenIssuer.readRepositoryPolicies(t.Context(), github.NewAppJWT(appJWTMarker), policyReadGrantOf(t, repositories))
 

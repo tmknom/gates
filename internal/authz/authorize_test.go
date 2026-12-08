@@ -8,8 +8,8 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repositorypolicy"
+	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/stringclaims"
 )
 
@@ -33,7 +33,7 @@ func TestAuthorize(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			if err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced); err != nil {
+			if err := authz.Authorize(authenticatedTokenRequest(caller, callerClaims, req), authz.NewConfig(owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)); err != nil {
 				t.Errorf("Authorize() returned error: %v", err)
 			}
 		})
@@ -62,7 +62,7 @@ func TestAuthorize_Denied(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			caller := mustNewCaller(t, tt.callerOwnerID)
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
+			err := authz.Authorize(authenticatedTokenRequest(caller, callerClaims, req), authz.NewConfig(owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced))
 			if !hasKind(err, failure.KindAuthorizationDenied) {
 				t.Fatalf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 			}
@@ -70,15 +70,6 @@ func TestAuthorize_Denied(t *testing.T) {
 				t.Errorf("Authorize() error = %q, want it to contain %q", err, tt.wantReason)
 			}
 		})
-	}
-}
-
-// ゼロ値どうしは Owner ID が一致してしまうため、形式検証を通った要求がほかの条件で拒否されることを確かめる。
-func TestAuthorize_ZeroValueOwnerAndCallerAreDenied(t *testing.T) {
-	req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
-	err := authz.Authorize(caller.Caller{}, callerClaims, req, authz.AllowedOwner{}, mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
-	if !hasKind(err, failure.KindAuthorizationDenied) {
-		t.Errorf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 	}
 }
 
@@ -99,7 +90,7 @@ func TestAuthorize_ProtectedRepositories(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			if err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced); err != nil {
+			if err := authz.Authorize(authenticatedTokenRequest(caller, callerClaims, req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced)); err != nil {
 				t.Errorf("Authorize() returned error: %v", err)
 			}
 		})
@@ -159,7 +150,7 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			err := authz.Authorize(caller, callerClaimsWith(tt.claims), req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced)
+			err := authz.Authorize(authenticatedTokenRequest(caller, callerClaimsWith(tt.claims), req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced))
 			if !hasKind(err, failure.KindAuthorizationDenied) {
 				t.Fatalf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 			}
@@ -167,18 +158,6 @@ func TestAuthorize_ProtectedRepositoriesDenied(t *testing.T) {
 				t.Errorf("Authorize() error = %q, want it to contain %q", err, tt.wantReason)
 			}
 		})
-	}
-}
-
-// ゼロ値の一覧を保護対象なしと読むと、初期化の漏れで保護が外れるため、保護対象を含まない要求も拒否されることを確かめる。
-func TestAuthorize_ZeroProtectedRepositoriesAreInternalFailure(t *testing.T) {
-	req := mustTokenRequest(t, []string{"Example-Org/lib"}, contentsRead)
-	err := authz.Authorize(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), protected.Repositories{}, authz.RepositoryPolicyNotEnforced)
-	if !hasKind(err, failure.KindInternalFailure) {
-		t.Fatalf("Authorize() error = %v, want %v", err, failure.KindInternalFailure)
-	}
-	if want := "internal failure: protected repositories are not initialized"; err.Error() != want {
-		t.Errorf("Authorize() error = %q, want %q", err, want)
 	}
 }
 
@@ -198,7 +177,7 @@ func TestAuthorize_RepositoryCountLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, contentsRead)
-			if err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement); err != nil {
+			if err := authz.Authorize(authenticatedTokenRequest(caller, callerClaims, req), authz.NewConfig(owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement)); err != nil {
 				t.Errorf("Authorize() returned error: %v", err)
 			}
 		})
@@ -225,12 +204,6 @@ func TestAuthorize_RepositoryCountLimitDenied(t *testing.T) {
 			repositories: append(repositoriesOf(10), "other-org/app"),
 			wantReason:   "repositories[10] owner name",
 		},
-		{
-			name:         "zero repository policy enforcement with a different owner name is denied by the owner name",
-			enforcement:  authz.RepositoryPolicyEnforcement{},
-			repositories: []string{"other-org/app"},
-			wantReason:   "repositories[0] owner name",
-		},
 	}
 	owner := mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName)
 	caller := mustNewCaller(t, allowedOwnerID)
@@ -238,7 +211,7 @@ func TestAuthorize_RepositoryCountLimitDenied(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, tt.repositories, contentsRead)
-			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement)
+			err := authz.Authorize(authenticatedTokenRequest(caller, callerClaims, req), authz.NewConfig(owner, issuablePermissions, noProtectedRepositories(t), tt.enforcement))
 			if !hasKind(err, failure.KindAuthorizationDenied) {
 				t.Fatalf("Authorize() error = %v, want %v", err, failure.KindAuthorizationDenied)
 			}
@@ -246,18 +219,6 @@ func TestAuthorize_RepositoryCountLimitDenied(t *testing.T) {
 				t.Errorf("Authorize() error = %q, want it to contain %q", err, tt.wantReason)
 			}
 		})
-	}
-}
-
-//trace:checks AC-AUTHZ-017
-func TestAuthorize_ZeroRepositoryPolicyEnforcementIsInternalFailure(t *testing.T) {
-	req := mustTokenRequest(t, repositoriesOf(1), contentsRead)
-	err := authz.Authorize(mustNewCaller(t, allowedOwnerID), callerClaims, req, mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforcement{})
-	if !hasKind(err, failure.KindInternalFailure) {
-		t.Fatalf("Authorize() error = %v, want %v", err, failure.KindInternalFailure)
-	}
-	if want := "internal failure: repository policy enforcement is not initialized"; err.Error() != want {
-		t.Errorf("Authorize() error = %q, want %q", err, want)
 	}
 }
 
@@ -279,7 +240,7 @@ func TestAuthorize_ErrorDoesNotContainValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			caller := mustNewCaller(t, tt.callerOwnerID)
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			err := authz.Authorize(caller, callerClaims, req, owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced)
+			err := authz.Authorize(authenticatedTokenRequest(caller, callerClaims, req), authz.NewConfig(owner, issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyNotEnforced))
 			if err == nil {
 				t.Fatal("Authorize() returned no error")
 			}
@@ -308,15 +269,15 @@ func TestAuthorizations_JudgeProtectedRepositoriesWithTheGivenClaims(t *testing.
 		authorize func(c caller.Caller, claims stringclaims.StringClaims) error
 	}{
 		{name: "GrantPolicyRead", authorize: func(c caller.Caller, claims stringclaims.StringClaims) error {
-			_, err := authz.GrantPolicyRead(c, claims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced, installation)
+			_, err := authz.GrantPolicyRead(authenticatedTokenRequest(c, claims, req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced), installation)
 			return err
 		}},
 		{name: "Grant", authorize: func(c caller.Caller, claims stringclaims.StringClaims) error {
-			_, err := authz.Grant(c, claims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced, installation)
+			_, err := authz.Grant(authenticatedTokenRequest(c, claims, req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyNotEnforced), installation)
 			return err
 		}},
 		{name: "GrantWithRepositoryPolicies", authorize: func(c caller.Caller, claims stringclaims.StringClaims) error {
-			_, err := authz.GrantWithRepositoryPolicies(c, claims, req, owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced, installation, allowing)
+			_, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(c, claims, req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, authz.RepositoryPolicyEnforced), installation, allowing)
 			return err
 		}},
 	}
@@ -331,6 +292,49 @@ func TestAuthorizations_JudgeProtectedRepositoriesWithTheGivenClaims(t *testing.
 			err := a.authorize(c, callerClaimsWith(map[string]string{"repository": allowedOwnerName + "/renamed-tools"}))
 			if !hasKind(err, failure.KindAuthorizationDenied) || !strings.Contains(err.Error(), "matches protected repositories[") {
 				t.Errorf("%s error = %v, want a protected repository denial", a.name, err)
+			}
+		})
+	}
+}
+
+// 認可の固定設定と認証済みの発行要求のゼロ値は、構築関数を経ていない呼び出し側の誤りで、ゼロ値の許可オーナーとゼロ値の Caller の Owner ID 0 が一致し得るため、
+// どの認可条件よりも先に内部障害で拒否することを確かめる。もう一方の入力は認可条件をすべて満たす値にし、条件の判定に進まないことを示す。
+// ポリシー読み取り許可と発行許可の確定は Authorize を先に呼ぶため、Authorize で確かめる。
+func TestAuthorize_ZeroInputIsInternalFailure(t *testing.T) {
+	validRequest := authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead))
+	validConfig := testConfig(t, authz.RepositoryPolicyNotEnforced)
+	tests := []struct {
+		name       string
+		req        authz.AuthenticatedTokenRequest
+		cfg        authz.Config
+		wantReason string
+	}{
+		{
+			name:       "zero config is an internal failure as not initialized",
+			req:        validRequest,
+			wantReason: "internal failure: authorization config is not initialized",
+		},
+		{
+			name:       "authenticated token request of the zero authenticated caller is an internal failure as not initialized",
+			req:        authenticatedTokenRequest(caller.Caller{}, callerClaims, mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)),
+			cfg:        validConfig,
+			wantReason: "internal failure: authenticated token request is not initialized",
+		},
+		{
+			name:       "authenticated token request of the zero token request is an internal failure as not initialized",
+			req:        authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, request.TokenRequest{}),
+			cfg:        validConfig,
+			wantReason: "internal failure: authenticated token request is not initialized",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := authz.Authorize(tt.req, tt.cfg)
+			if !hasKind(err, failure.KindInternalFailure) {
+				t.Fatalf("Authorize() error = %v, want %v", err, failure.KindInternalFailure)
+			}
+			if err.Error() != tt.wantReason {
+				t.Errorf("Authorize() error = %q, want %q", err, tt.wantReason)
 			}
 		})
 	}

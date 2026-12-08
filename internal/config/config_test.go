@@ -41,15 +41,15 @@ func TestLoad(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load returned error: %v", err)
 			}
-			owner := got.AllowedOwner()
+			owner := got.AuthorizationConfig().AllowedOwner()
 			if owner.ID().Int64() != tt.wantOwnerID {
-				t.Errorf("AllowedOwner().ID() = %d, want %d", owner.ID().Int64(), tt.wantOwnerID)
+				t.Errorf("AuthorizationConfig().AllowedOwner().ID() = %d, want %d", owner.ID().Int64(), tt.wantOwnerID)
 			}
 			if owner.Name().String() != "Example-Org" {
-				t.Errorf("AllowedOwner().Name() = %q, want %q", owner.Name(), "Example-Org")
+				t.Errorf("AuthorizationConfig().AllowedOwner().Name() = %q, want %q", owner.Name(), "Example-Org")
 			}
 			if owner.Type() != tt.wantOwnerType {
-				t.Errorf("AllowedOwner().Type() = %q, want %q", owner.Type(), tt.wantOwnerType)
+				t.Errorf("AuthorizationConfig().AllowedOwner().Type() = %q, want %q", owner.Type(), tt.wantOwnerType)
 			}
 			if got.ClientID() != "Iv23liExample" {
 				t.Errorf("ClientID() = %q, want %q", got.ClientID(), "Iv23liExample")
@@ -86,8 +86,8 @@ func TestLoad_IssuablePermissions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewPermissions returned error: %v", err)
 			}
-			if c := got.IssuablePermissions().Contains(p); c != tt.contains {
-				t.Errorf("IssuablePermissions().Contains(%v) = %v, want %v", tt.levels, c, tt.contains)
+			if c := got.AuthorizationConfig().IssuablePermissions().Contains(p); c != tt.contains {
+				t.Errorf("AuthorizationConfig().IssuablePermissions().Contains(%v) = %v, want %v", tt.levels, c, tt.contains)
 			}
 		})
 	}
@@ -123,9 +123,9 @@ func TestLoad_ProtectedRepositories(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseFullName returned error: %v", err)
 			}
-			reason, denied := got.ProtectedRepositories().Authorize(stringclaims.New(map[string]string{"repository_id": "100", "repository": "Example-Org/deploy-tools"}), []repository.FullName{target}, permissions)
+			reason, denied := got.AuthorizationConfig().ProtectedRepositories().Authorize(stringclaims.New(map[string]string{"repository_id": "100", "repository": "Example-Org/deploy-tools"}), []repository.FullName{target}, permissions)
 			if denied == tt.allowed {
-				t.Errorf("ProtectedRepositories().Authorize() = (%q, %v), want allowed %v", reason, denied, tt.allowed)
+				t.Errorf("AuthorizationConfig().ProtectedRepositories().Authorize() = (%q, %v), want allowed %v", reason, denied, tt.allowed)
 			}
 		})
 	}
@@ -136,8 +136,8 @@ func TestLoad_NoProtectedRepositoriesIsNotZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if got.ProtectedRepositories().IsZero() {
-		t.Error("ProtectedRepositories().IsZero() = true, want false for repositories: []")
+	if got.AuthorizationConfig().ProtectedRepositories().IsZero() {
+		t.Error("AuthorizationConfig().ProtectedRepositories().IsZero() = true, want false for repositories: []")
 	}
 }
 
@@ -248,8 +248,8 @@ func TestLoad_RepositoryPolicyEnforcement(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load returned error: %v", err)
 			}
-			if got.RepositoryPolicyEnforcement() != tt.want {
-				t.Errorf("RepositoryPolicyEnforcement() = %v, want %v", got.RepositoryPolicyEnforcement(), tt.want)
+			if got.AuthorizationConfig().RepositoryPolicyEnforcement() != tt.want {
+				t.Errorf("AuthorizationConfig().RepositoryPolicyEnforcement() = %v, want %v", got.AuthorizationConfig().RepositoryPolicyEnforcement(), tt.want)
 			}
 		})
 	}

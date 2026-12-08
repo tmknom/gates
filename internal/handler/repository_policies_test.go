@@ -321,7 +321,7 @@ func newEnforcedTokenIssuer(t *testing.T, protectedRepositories protected.Reposi
 	})
 	mux.HandleFunc("DELETE /installation/token", respond(t, http.StatusNoContent, nil))
 	client := newGitHubClient(t, mux)
-	return tokenissuer.NewTokenIssuer(signerStub{}, client, allowedOwner(t), protectedRepositories, authz.RepositoryPolicyEnforced, func() time.Time { return now }), &issuanceBody
+	return tokenissuer.NewTokenIssuer(signerStub{}, client, authz.NewConfig(allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, authz.RepositoryPolicyEnforced), func() time.Time { return now }), &issuanceBody
 }
 
 // recordedPolicyReadIssuance は、ポリシー読み取りトークンの発行応答の形で、実効対象を recordedIssuance と同じにする。

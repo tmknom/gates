@@ -1527,13 +1527,13 @@ func padded(body string, size int) string {
 }
 
 // assertRejected は失敗の種別と、どの拒否でも JWT の断片、応答本文、ライブラリの文言がエラー文言に入らないことを確かめる。
-func assertRejected(t *testing.T, got caller.Caller, err error, want failure.Kind, token string) {
+func assertRejected(t *testing.T, got caller.Authenticated, err error, want failure.Kind, token string) {
 	t.Helper()
 	if !hasKind(err, want) {
 		t.Fatalf("Authenticate error = %v, want %v", err, want)
 	}
-	if got != (caller.Caller{}) {
-		t.Errorf("Authenticate = %+v, want zero Caller", got)
+	if got.Caller() != (caller.Caller{}) {
+		t.Errorf("Authenticate = %+v, want zero Caller", got.Caller())
 	}
 	forbidden := append(strings.Split(token, "."), responseMarker, "oidc:", "go-jose")
 	for _, value := range forbidden {
@@ -1549,8 +1549,8 @@ func assertAuthenticated(t *testing.T, verifier *Verifier, token string) {
 	if err != nil {
 		t.Fatalf("Authenticate returned error: %v", err)
 	}
-	if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got != want {
-		t.Errorf("Authenticate = %+v, want %+v", got, want)
+	if want := newCaller(t, 11, 22, 33, 2, validAttributes()); got.Caller() != want {
+		t.Errorf("Authenticate = %+v, want %+v", got.Caller(), want)
 	}
 }
 

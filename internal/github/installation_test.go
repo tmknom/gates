@@ -148,32 +148,6 @@ func TestResolveInstallation_UnreadableInstallationReturnsInstallationUnavailabl
 	}
 }
 
-// Installation の不変条件の違反の条件は authz.NewInstallation の誤りの文言を写しているため、写し元と一致することを確かめる。
-func TestResolveInstallation_InvalidInstallationReasonMatchesNewInstallationError(t *testing.T) {
-	tests := []struct {
-		name                string
-		id                  int64
-		installationOwnerID int64
-	}{
-		{name: "invalid installation id", id: 0, installationOwnerID: recordedAccountID},
-		{name: "invalid installation owner id", id: recordedInstallationID, installationOwnerID: 0},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, want := authz.NewInstallation(tt.id, tt.installationOwnerID, false)
-			body := recordedInstallation()
-			body["id"] = tt.id
-			body["account"] = map[string]any{"id": tt.installationOwnerID}
-
-			_, err := resolve(t, newAPIStub(t, respondBody(marshal(t, body))).client(t))
-
-			if wantReason := "installation unavailable: " + want.Error() + ", " + labeledRequestID; err == nil || err.Error() != wantReason {
-				t.Errorf("ResolveInstallation error = %v, want %q", err, wantReason)
-			}
-		})
-	}
-}
-
 func TestResolveInstallation_StatusFailure(t *testing.T) {
 	tests := []struct {
 		name   string

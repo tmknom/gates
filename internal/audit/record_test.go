@@ -428,9 +428,9 @@ func signatureVerifiedClaimsSet(t *testing.T, payload string) claimsset.Signatur
 
 func installation(t *testing.T) authz.Installation {
 	t.Helper()
-	i, err := authz.NewInstallation(installationID, installationOwnerID, false)
-	if err != nil {
-		t.Fatalf("NewInstallation returned error: %v", err)
+	i, unmet, ok := authz.NewInstallation(installationID, installationOwnerID, false)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	return i
 }
