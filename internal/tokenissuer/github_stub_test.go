@@ -184,3 +184,30 @@ func issuanceByKind(policyRead, token http.HandlerFunc) http.HandlerFunc {
 		token(w, r)
 	}
 }
+
+// unverifiedIssuance は、トークン文字列を持ち、repository_selection が all のため照合に失敗する発行応答を返す経路である。
+func unverifiedIssuance(t *testing.T) map[string]http.HandlerFunc {
+	t.Helper()
+	response := recordedIssuance()
+	response["repository_selection"] = "all"
+	return map[string]http.HandlerFunc{issuancePath: respond(http.StatusCreated, requestID, marshal(t, response))}
+}
+
+// enforcedRoutes は、リポジトリポリシーを適用するデプロイの発行処理が成功する経路である。
+// 発行の経路は、ポリシー読み取りトークンと利用者に返すトークンの発行応答を出し分け、取得の経路は、Caller を許す対象ごとの文書を返す。
+func enforcedRoutes(t *testing.T) map[string]http.HandlerFunc {
+	t.Helper()
+	return map[string]http.HandlerFunc{
+		issuancePath: issuanceByKind(respond(http.StatusCreated, requestID, marshal(t, policyReadIssuanceWithMarker())), respond(http.StatusCreated, requestID, marshal(t, recordedIssuance()))),
+		repositoryPolicyPath: func(w http.ResponseWriter, r *http.Request) {
+			respond(http.StatusOK, requestID, repositoryPolicyFileOf(t, allowingDocumentOf(r.PathValue("repo"))))(w, r)
+		},
+	}
+}
+
+// policyReadIssuanceWithMarker は、トークンを利用者に返すトークンと見分けられる目印にした、ポリシー読み取りトークンの発行応答の形である。
+func policyReadIssuanceWithMarker() map[string]any {
+	response := recordedPolicyReadIssuance()
+	response["token"] = policyReadTokenMarker
+	return response
+}
