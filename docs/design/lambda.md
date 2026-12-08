@@ -14,27 +14,35 @@ Invoke の入出力の契約は [Request and Response](request-response.md) に�
 flowchart LR
   E[Runtime Entry] --> H[Lambda Handler]
   H --> V[OIDC Verifier]
-  H --> A[Authorization]
-  H --> I[Token Issuer]
-  I --> K[KMS Signer]
-  I --> G[GitHub Client]
+  H --> A[認可]
+  H --> S[App セッション]
+  H --> C[照合]
+  S --> C
+  S --> K[KMS Signer]
+  S --> G[GitHub Client]
 ```
 
-| Component | 責務 |
-|---|---|
-| Runtime Entry | 起動時の固定設定の読み込みと各コンポーネントの組み立て、初期化の失敗の記録と異常終了、Lambda Runtime からの Payload と相関 ID の受け取りと、Lambda Handler の応答か相関 ID を確かめた結果のエラーの返却。Lambda Runtime のライブラリと AWS SDK の設定の読み込みを使う唯一のコンポーネントで、失敗の分類や値の検証の判断を持たない |
-| Lambda Handler | 相関 ID の検証、Payload の形式検証、認証済みの Caller と発行要求からの認証済みの発行要求の作成、各コンポーネントの呼び出し順序の制御、監査記録の出力、応答形式 |
-| OIDC Verifier | GitHub OIDC JWT の署名・Issuer・Audience・時間・Claim 検証と Caller（Owner ID、Repository ID と、監査のためだけに添えるワークフロー実行 ID と試行番号、ワークフロー起動属性）の確定、署名検証済みの Claims Set の作成、Caller と文字列の Claim の集合を組にした認証済みの Caller の作成、Issuer の Discovery / JWKS の取得と保持 |
-| Authorization | 認証済みの発行要求（Caller の Owner ID、文字列の Claim の集合、要求の対象と権限）と、認可の固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）と、取得済み Installation から発行可否を判定し、ポリシー読み取り許可と発行許可を確定。リポジトリポリシーを適用するデプロイでは、各対象のリポジトリポリシーの読み取り結果が要求の対象と同じ順と件数であることを確かめ、その状態からリポジトリポリシーの条件を判定し、読んだリポジトリの Repository ID を発行許可に持たせる。文書を読まず、ネットワーク通信を行わない |
-| Token Issuer | KMS Signer による App JWT の作成、GitHub Client を使った Installation の取得とトークン発行、GitHub 応答の発行許可と保護対象の一覧への照合、照合に失敗したトークンの失効。リポジトリポリシーを適用するデプロイでは、ポリシー読み取りトークンの発行、ポリシー読み取り許可への照合、リポジトリポリシーの取得、取得の結果を文書の書式の読み取りでリポジトリポリシーの状態に翻訳したリポジトリポリシーの読み取り結果の作成、ポリシー読み取りトークンの失効も行う |
-| KMS Signer | 固定設定の Client ID と現在時刻から GitHub App JWT を組み立て、固定された非対称 KMS Key とアルゴリズムで署名 |
-| GitHub Client | GitHub API（Installation の取得、トークン発行、リポジトリポリシーの取得、トークンの失効）に対する HTTP 通信と応答の復号。発行応答は発行結果に翻訳する |
+| 領域 | Component | 責務 |
+|---|---|---|
+| 起動と組み立て | Runtime Entry | 起動時の固定設定の読み込みと各コンポーネントの組み立て、初期化の失敗の記録と異常終了、Lambda Runtime からの Payload と相関 ID の受け取りと、Lambda Handler の応答か相関 ID を確かめた結果のエラーの返却。Lambda Runtime のライブラリと AWS SDK の設定の読み込みを使う唯一のコンポーネントで、失敗の分類や値の検証の判断を持たない |
+| 進行と記録 | Lambda Handler | 相関 ID の検証、Payload の形式検証、認証済みの Caller と発行要求からの認証済みの発行要求の作成、[Processing Flow](#3-processing-flow) の段階の順序（リポジトリポリシーの適用による段階の選択を含む）、各段階で確定した値の監査記録への記録と監査記録の出力、失敗の種別からエラーコードへの対応、応答形式。認可と照合の判定を持たない |
+| 認証 | OIDC Verifier | GitHub OIDC JWT の署名・Issuer・Audience・時間・Claim 検証と Caller（Owner ID、Repository ID と、監査のためだけに添えるワークフロー実行 ID と試行番号、ワークフロー起動属性）の確定、署名検証済みの Claims Set の作成、Caller と文字列の Claim の集合を組にした認証済みの Caller の作成、Issuer の Discovery / JWKS の取得と保持 |
+| 発行 | 権限 | Permission Entry、Permissions、許可権限、発行上限、権限の上限、水準の包含、付随権限 |
+| 発行 | 許可 Caller | Claim の条件、許可 Caller とその集合、Claim の条件の照合（[Domain Model](domain.md) の RULE-017）。文書の中の位置を知らない |
+| 発行 | 認可 | 認証済みの発行要求（Caller の Owner ID、文字列の Claim の集合、要求の対象と権限）と、認可の固定設定（許可オーナー、発行上限、保護対象の一覧、リポジトリポリシーの適用）と、取得済み Installation から発行可否を判定し、ポリシー読み取り許可と発行許可を確定。リポジトリポリシーを適用するデプロイでは、各対象のリポジトリポリシーの読み取り結果が要求の対象と同じ順と件数であることを確かめ、その状態からリポジトリポリシーの条件を判定し、読んだリポジトリの Repository ID を発行許可に持たせる。文書を読まず、ネットワーク通信を行わず、段階の順序を持たない |
+| 発行 | 照合 | 発行結果、返却可能な発行結果、照合済みのポリシー読み取りトークン、Installation Access Token の型と、発行結果の発行許可とポリシー読み取り許可への照合（[Domain Model](domain.md) の INV-012、INV-019）。GitHub の応答の表現を知らず、ネットワーク通信を行わない |
+| 発行 | App セッション | 一回の発行処理の GitHub への操作のまとめ。KMS Signer による GitHub App JWT の作成（セッションの作成）、GitHub Client を使った Installation の解決、トークンの発行と照合と、照合に失敗したトークンの失効。リポジトリポリシーの読み取りとして、ポリシー読み取りトークンの発行、ポリシー読み取り許可への照合、リポジトリポリシーの取得、ポリシー読み取りトークンの失効、取得の結果を文書の書式の読み取りでリポジトリポリシーの状態に翻訳したリポジトリポリシーの読み取り結果の作成も行う。認可条件を判定せず、Caller、発行要求、リポジトリポリシーの適用を知らない |
+| 境界 | KMS Signer | 固定設定の Client ID と現在時刻から GitHub App JWT を組み立て、固定された非対称 KMS Key とアルゴリズムで署名 |
+| 境界 | GitHub Client | GitHub API（Installation の取得、トークン発行、リポジトリポリシーの取得、トークンの失効）に対する HTTP 通信と応答の復号。発行応答は発行結果に翻訳する |
+| 境界 | 書式の読み取り、固定設定の読み込み | 保護対象の一覧とリポジトリポリシーの文書（[YAML Formats](yaml-formats.md)）と、環境変数の値を、発行のモデルの値に翻訳 |
+
+図は呼び出しと値の受け渡しの向きを示し、認可の中で使う権限と許可 Caller、Runtime Entry が使う書式の読み取りと固定設定の読み込みを省きます。
+領域は、[Domain Model](domain.md#bounded-contexts-and-ubiquitous-language) の二つの Bounded Context（認証、発行）と、その上で発行処理を進めて記録する層（進行と記録）と、外部の表現を翻訳する境界です。
 
 このコンポーネント区分は責務のモデルであり、Go パッケージへの一対一の対応を要求しません。
 
-発行結果、返却可能な発行結果、照合済みのポリシー読み取りトークン、Installation Access Token の型と、照合の規則（[Domain Model](domain.md) の INV-012、INV-019）は、GitHub の応答の表現を知らず通信しない一つのモジュールに置きます。
-GitHub Client は発行応答をこのモジュールの発行結果に翻訳し、Token Issuer は照合を呼びます。
-照合の規則を、発行応答を経ずに発行結果を値として作るテストで確かめ、発行応答の読み取りの規則を GitHub Client のテストで別に確かめるためです。
+GitHub Client は発行応答を照合の発行結果に翻訳し、App セッションは照合を呼びます。
+照合が GitHub の応答の表現を知らないのは、照合の規則を、発行応答を経ずに発行結果を値として作るテストで確かめ、発行応答の読み取りの規則を GitHub Client のテストで別に確かめるためです。
 発行結果と、その中の Installation Access Token を作れるのは、発行応答を読む GitHub Client だけで、静的な検査で限ります。
 ほかのコンポーネントが作れると、GitHub が発行していない値を照合に通し、返却可能な発行結果にできるためです。
 
@@ -46,8 +54,11 @@ KMS Signer が GitHub Client を参照すると、署名の部品の中で GitHu
 構築関数を参照できるのは Runtime Entry だけで、静的な検査で限ります。
 Installation Access Token は、成功応答を書く Lambda Handler が値を取り出すため、取り出す口を公開し、静的な検査で限ります。
 
-Token Issuer は認可の固定設定を受け取り、Installation の解決と発行結果の照合に許可オーナーと保護対象の一覧を、リポジトリポリシーを読むかの判断にリポジトリポリシーの適用を使います。
-Caller、署名検証済みの Claims Set、発行要求、認証済みの発行要求は受け取りません。
+認可の固定設定を持つのは Lambda Handler だけで、Runtime Entry は一度だけ渡します。
+二つのコンポーネントが別々に持つと、組み立ての誤りで、段階を選ぶ値と認可条件を選ぶ値が食い違い得るためです。
+リポジトリポリシーの適用による分岐は、どの認可条件を課すかを選ぶ認可と、どの段階を行うかを選ぶ Lambda Handler の二か所だけにあり、どちらも認可の固定設定の同じ値から決まります。
+App セッションは、作るときに Lambda Handler から認可の固定設定の許可オーナーと保護対象の一覧を受け取り、Installation の解決と発行結果の照合に使います。
+リポジトリポリシーの適用、Caller、署名検証済みの Claims Set、発行要求、認証済みの発行要求は受け取りません。
 発行結果の照合に要るのは、次のものだけです。
 
 - 発行許可かポリシー読み取り許可。リポジトリポリシーを適用するデプロイの発行許可は、各対象のリポジトリポリシーを読んだリポジトリの Repository ID を持つ
@@ -57,9 +68,9 @@ Caller、署名検証済みの Claims Set、発行要求、認証済みの発行
 利用者に返すトークンの照合は、発行許可がリポジトリポリシーを読んだリポジトリの Repository ID を持つかどうかで比べるものが決まり、リポジトリポリシーの適用を見ません。
 照合の相手を発行許可に集めると、適用の有無で照合の入口が分かれず、適用するデプロイで読んだ Repository ID を比べ忘れる経路ができないためです。
 
-Caller と署名検証済みの Claims Set を見る条件は、Token Issuer が関数として受け取るポリシー読み取り許可の確定と Grant（[§4.2](#42-github-app-jwt)）が判定します。
-読む対象を Authorization から受け取り、リポジトリポリシーの読み取り結果を Authorization に渡すのも、この二つの関数を通してだけです。
-リポジトリポリシーの読み取り結果を作れるのは Token Issuer だけで、静的な検査で限ります。
+Caller と署名検証済みの Claims Set を見る条件は、認可のポリシー読み取り許可の確定と Grant が判定します。
+App セッションは読む対象をポリシー読み取り許可として受け取り、リポジトリポリシーの読み取り結果を Lambda Handler に返し、Lambda Handler がそれを Grant に渡します。
+リポジトリポリシーの読み取り結果を作れるのは App セッションだけで、静的な検査で限ります。
 読んだリポジトリの Repository ID は照合済みのポリシー読み取りトークンの実効対象からだけ得られ、ほかのコンポーネントが作れると、読んでいないリポジトリの ID を発行許可に持たせられるためです。
 
 資格情報の値を取り出せるコンポーネントは、次のとおりに限ります。
@@ -71,15 +82,15 @@ Caller と署名検証済みの Claims Set を見る条件は、Token Issuer が
 | 資格情報 | 値を取り出せるコンポーネント |
 |---|---|
 | 未検証の GATES 用 OIDC JWT | OIDC Verifier |
-| GitHub App JWT | GitHub Client。GitHub App JWT を Token Issuer の外に出さない |
+| GitHub App JWT | GitHub Client。GitHub App JWT を App セッションの外に出さない |
 | Installation Access Token | 成功応答を書く Lambda Handler と、失効を要求する GitHub Client |
-| ポリシー読み取りトークン | GitHub Client だけ。リポジトリポリシーの取得と失効の要求に使い、ポリシー読み取りトークンを Token Issuer の外に出さない |
+| ポリシー読み取りトークン | GitHub Client だけ。リポジトリポリシーの取得と失効の要求に使い、ポリシー読み取りトークンを App セッションの外に出さない |
 
 検証済みの GATES 用 OIDC JWT は、OIDC Verifier が Caller を確定する間だけ存在し、OIDC Verifier の外に出しません。
 OIDC Verifier の外に出すのは、認証済みの Caller と、署名を含まない [Domain Model](domain.md#audit-record) の署名検証済みの Claims Set だけです。
-署名検証済みの Claims Set を作れるのは OIDC Verifier だけで、使うのは監査記録を出力する Lambda Handler と Authorization だけです。
+署名検証済みの Claims Set を作れるのは OIDC Verifier だけで、使うのは監査記録を出力する Lambda Handler と認可だけです。
 
-Authorization が署名検証済みの Claims Set に対して使えるのは、Claim の名前から文字列の値を引く操作だけです。
+認可が署名検証済みの Claims Set に対して使えるのは、Claim の名前から文字列の値を引く操作だけです。
 照合に要るのはこの操作だけで、署名検証済みの Claims Set の全体や文字列以外の値を読める形にすると、許可 Caller の Claim の条件との照合（[OIDC JWT Claims](oidc-jwt-claims.md) の GOJ-CLAIM-CONDITION）のほかの判定に Claim を使える経路ができるためです。
 名前はエスケープを解いた後の名前の厳密一致で引き、値は JSON のエスケープを解いた後の文字列で返します。
 文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）は、この操作で値を返さず、照合に渡す値に含めません。
@@ -88,7 +99,7 @@ Authorization が署名検証済みの Claims Set に対して使えるのは、
 
 監査記録に残す値と照合に使う値は、署名を検証した同じ Payload から作ります。
 別々に作ると、二つの値の作り方の違いで、監査記録に残した Claim と照合した Claim が食い違い、記録から許可と拒否の理由を調べられなくなるためです。
-照合に使う文字列の Claim の集合は、OIDC Verifier が Caller と組にして認証済みの Caller として返し、Authorization は認証済みの発行要求を通してだけ受け取ります。
+照合に使う文字列の Claim の集合は、OIDC Verifier が Caller と組にして認証済みの Caller として返し、認可は認証済みの発行要求を通してだけ受け取ります。
 Lambda Handler が Caller と文字列の Claim の集合を別々に受け取って組み合わせる形にすると、別の JWT に由来する Caller と Claim で認可できる形になるためです。
 認証済みの Caller を作れるのは OIDC Verifier だけ、認証済みの発行要求を作れるのは Lambda Handler だけで、どちらも静的な検査で限ります。
 
@@ -136,13 +147,13 @@ AWS SDK の失敗も、SDK の文言を含めず、設定を読めなかった�
 「（適用時）」を付けた手順は、リポジトリポリシーを適用するデプロイでだけ行います。
 
 1. Lambda Handler が Payload を形式検証し、GATES 用 OIDC JWT と発行要求を取り出す。
-2. OIDC Verifier が GATES 用 OIDC JWT を認証し、認証済みの Caller と署名検証済みの Claims Set を確定する。Lambda Handler は、認証済みの Caller と発行要求から認証済みの発行要求を作る。手順 3、5、7 の Authorization は、この値と認可の固定設定を入力にする。
-3. Authorization が、[Security Design](security.md#31-authorization-rule) の認可条件 1 から 4 を番号順に判定する（事前認可）。保護対象の条件は、要求した完全名のリポジトリ名が保護対象の名前と一致するすべての保護対象について、署名検証済みの Claims Set をその許可 Caller の Claim の条件と照合して判定する（[Domain Model](domain.md) の RULE-015、RULE-017）。リポジトリポリシーを適用するデプロイでは、続けて[対象の件数の上限](request-response.md#対象の件数の上限)を判定する。
-4. Token Issuer が KMS Signer で GitHub App JWT を作り、GitHub Client で許可オーナーの Installation を取得する。
-5. （適用時）Authorization が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直し、ポリシー読み取り許可を確定する（[Domain Model](domain.md) の INV-020）。
-6. （適用時）Token Issuer が、ポリシー読み取り許可の対象と `single_file:read` を明示してポリシー読み取りトークンを発行させ、発行応答をポリシー読み取り許可と照合する（[Domain Model](domain.md) の INV-019）。照合には、手順 8 と同じく、各実効対象とすべての保護対象の組の照合を含む。照合を通れば、各対象のリポジトリポリシーを要求の対象の順に一つずつ取得する。取得の後か照合の失敗の後に、ポリシー読み取りトークンの失効を試みる。失効を試みた後に、取得の結果を文書の書式の読み取りでリポジトリポリシーの状態にし、照合済みの実効対象の Repository ID と組にしたリポジトリポリシーの読み取り結果を作る。
-7. Authorization が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直す。リポジトリポリシーを適用するデプロイでは、手順 6 のリポジトリポリシーの読み取り結果が要求の対象と同じ順と件数であることを確かめ、各対象のリポジトリポリシーの条件（[Domain Model](domain.md) の RULE-016）も、手順 3 と同じく署名検証済みの Claims Set を許可 Caller の Claim の条件と照合して判定する。すべてを満たせば、発行許可を確定する（Grant）。適用するデプロイの発行許可は、読み取り結果から、各対象のリポジトリポリシーを読んだリポジトリの Repository ID を持つ。
-8. Token Issuer が発行許可の対象と Permissions を明示して GitHub API にトークンを発行させ、発行応答を発行許可と照合する。照合には、各実効対象とすべての保護対象の組について、リポジトリ名の一致と Repository ID の一致が両方成り立つか両方成り立たないことを含む。発行許可がリポジトリポリシーを読んだリポジトリの Repository ID を持てば、各実効対象の Repository ID が、完全名が同じ対象のその Repository ID と一致することも含む（[Domain Model](domain.md) の INV-012）。
+2. OIDC Verifier が GATES 用 OIDC JWT を認証し、認証済みの Caller と署名検証済みの Claims Set を確定する。Lambda Handler は、認証済みの Caller と発行要求から認証済みの発行要求を作る。手順 3、5、7 の認可は、この値と認可の固定設定を入力にする。
+3. 認可が、[Security Design](security.md#31-authorization-rule) の認可条件 1 から 4 を番号順に判定する（事前認可）。保護対象の条件は、要求した完全名のリポジトリ名が保護対象の名前と一致するすべての保護対象について、署名検証済みの Claims Set をその許可 Caller の Claim の条件と照合して判定する（[Domain Model](domain.md) の RULE-015、RULE-017）。リポジトリポリシーを適用するデプロイでは、続けて[対象の件数の上限](request-response.md#対象の件数の上限)を判定する。
+4. Lambda Handler が App セッションを作り、その Installation の解決を呼ぶ。App セッションは、作るときに KMS Signer で GitHub App JWT を作り、Installation の解決で GitHub Client に許可オーナーの Installation を取得させる。Lambda Handler は、取得した Installation を監査記録に詰める。
+5. （適用時）認可が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直し、ポリシー読み取り許可を確定する（[Domain Model](domain.md) の INV-020）。
+6. （適用時）App セッションが、ポリシー読み取り許可の対象と `single_file:read` を明示してポリシー読み取りトークンを発行させ、発行応答をポリシー読み取り許可と照合する（[Domain Model](domain.md) の INV-019）。照合には、手順 8 と同じく、各実効対象とすべての保護対象の組の照合を含む。照合を通れば、各対象のリポジトリポリシーを要求の対象の順に一つずつ取得する。取得の後か照合の失敗の後に、ポリシー読み取りトークンの失効を試みる。失効を試みた後に、取得の結果を文書の書式の読み取りでリポジトリポリシーの状態にし、照合済みの実効対象の Repository ID と組にしたリポジトリポリシーの読み取り結果を作る。
+7. 認可が取得した Installation の有効性を確かめ、手順 3 の条件を判定し直す。リポジトリポリシーを適用するデプロイでは、手順 6 のリポジトリポリシーの読み取り結果が要求の対象と同じ順と件数であることを確かめ、各対象のリポジトリポリシーの条件（[Domain Model](domain.md) の RULE-016）も、手順 3 と同じく署名検証済みの Claims Set を許可 Caller の Claim の条件と照合して判定する。すべてを満たせば、発行許可を確定する（Grant）。適用するデプロイの発行許可は、読み取り結果から、各対象のリポジトリポリシーを読んだリポジトリの Repository ID を持つ。
+8. App セッションが発行許可の対象と Permissions を明示して GitHub API にトークンを発行させ、発行応答を発行許可と照合する。照合には、各実効対象とすべての保護対象の組について、リポジトリ名の一致と Repository ID の一致が両方成り立つか両方成り立たないことを含む。発行許可がリポジトリポリシーを読んだリポジトリの Repository ID を持てば、各実効対象の Repository ID が、完全名が同じ対象のその Repository ID と一致することも含む（[Domain Model](domain.md) の INV-012）。
 9. Lambda Handler が監査記録を出力し、応答を返す。
 
 どの手順で失敗しても、エラーコードで終わり、以降の手順に進みません。
@@ -192,7 +203,7 @@ OIDC Verifier は、GATES 用 OIDC JWT を [OIDC JWT Claims](oidc-jwt-claims.md)
 Caller はリポジトリ名を持ちません。
 `sub` の名前部分は形式だけを確かめ、Caller の確定に使いません（[OIDC JWT Claims](oidc-jwt-claims.md) の GOJ-SUB-FORMAT）。
 `sub` の値も、ほかの Claim と同じく、許可 Caller の Claim の条件として照合され得ます。
-許可 Caller の `repository` の条件は、Authorization が署名検証済みの Claims Set の `repository` の Claim と照合します（[§2](#2-logical-components)）。
+許可 Caller の `repository` の条件は、認可が署名検証済みの Claims Set の `repository` の Claim と照合します（[§2](#2-logical-components)）。
 署名の検証そのものは暗号ライブラリに任せ、自作しません。
 本節は、OIDC JWT Signature がコンポーネント設計に委ねる Discovery / JWKS の取得、保持、再取得、除外した JWK の記録を定めます。
 
@@ -215,17 +226,18 @@ GitHub App JWT の GitHub 側の仕様は [GitHub App Constraints](../external/g
 - **JOSE Header**：`{"alg":"RS256","typ":"JWT"}` に固定し、JWS Compact Serialization で KMS に署名させる。`typ` は任意の Header Parameter だが置く。GitHub が Installation の取得を受け付けた[調査記録](../research/github/app-installation.md)の GitHub App JWT がこの Header であり、`typ` のない JWT を GitHub が受け付けるかは確かめていないためである。
 
 - GitHub App JWT は要求ごとに 1 回だけ作り、Installation の取得（[Processing Flow](#3-processing-flow) の手順 4）、ポリシー読み取りトークンの発行（手順 6）、発行（手順 8）に使う。要求をまたいで保持しない。保持すると、有効期限の管理と、期限の近い GitHub App JWT を使って GitHub に拒否される失敗が加わる。
-- Token Issuer は手順 4 から手順 8 までを、署名を含めて一つの操作として行い、その間の手順 5（ポリシー読み取り許可の確定）と手順 7（Grant）を Lambda Handler から関数として受け取る。GitHub App JWT とポリシー読み取りトークンを Lambda Handler に渡さないためである。渡すと、Lambda Handler のログやエラーに出し得る値が増え、手順の間で資格情報を持ち回る経路が Token Issuer の外にできる。この操作を Installation Access Token の発行（Issue Installation Access Token）と呼び、失敗した段階の種別をそのまま返し、照合失敗には失効の結果を添える。リポジトリポリシーを適用するデプロイでは、どの結果にもポリシー読み取りトークンの失効の結果を添える。
-- Token Issuer の中では、署名で作った GitHub App JWT を、一回の発行処理の GitHub への操作をまとめる App セッションに持たせる。App セッションは、Installation の解決（手順 4）、リポジトリポリシーの読み取り（手順 6）、発行と照合（手順 8）の三つの操作を持ち、GitHub App JWT を返す口を持たない。各操作は照合と失効の試行までを操作の中で終え、ポリシー読み取りトークンを操作の外に出さない。発行と照合は発行許可を、リポジトリポリシーの読み取りはポリシー読み取り許可を入力の型として要求する。どちらの許可も Authorization の確定だけが作り、ゼロ値は GitHub Client が要求を送らずに止める。照合と失効の試行を操作の単位に持たせるのは、操作を手順と異なる順に呼んでも、照合を通らないトークンを返す経路と、ポリシー読み取りトークンの失効を試みずに抜ける経路を作らないためである。
+- 署名で作った GitHub App JWT は、一回の発行処理の GitHub への操作をまとめる App セッションに持たせる。App セッションは、Installation の解決（手順 4）、リポジトリポリシーの読み取り（手順 6）、発行と照合（手順 8）の三つの操作を持ち、GitHub App JWT を返す口を持たない。各操作は照合と失効の試行までを操作の中で終え、ポリシー読み取りトークンを操作の外に出さない。Lambda Handler は App セッションを持ち、操作の間の手順 5（ポリシー読み取り許可の確定）と手順 7（Grant）で認可を呼ぶが、GitHub App JWT とポリシー読み取りトークンの値を取り出せない。取り出せると、Lambda Handler のログやエラーに出し得る値が増え、手順の間で資格情報を持ち回る経路が App セッションの外にできる。
+- 各操作は、失敗した段階の種別をそのまま返し、照合失敗には利用者に返すトークンの失効の結果を添える。リポジトリポリシーの読み取りは、どの結果にもポリシー読み取りトークンの失効の結果を添える。発行と照合は発行許可を、リポジトリポリシーの読み取りはポリシー読み取り許可を入力の型として要求する。どちらの許可も認可の確定だけが作り、ゼロ値は GitHub Client が要求を送らずに止める。照合と失効の試行を操作の単位に持たせるのは、操作を手順と異なる順に呼んでも、照合を通らないトークンを返す経路と、ポリシー読み取りトークンの失効を試みずに抜ける経路を作らないためである。
+- App セッションは、Lambda Handler が一回の発行処理の中で手順 3 の後に一つだけ作り、その発行処理の中だけで使い、要求をまたいで保持しない。同じ App セッションの操作は何度でも呼べるため、GitHub App JWT を要求ごとに 1 回だけ作り要求をまたいで使わないことは、App セッションの側ではなく、Lambda Handler が App セッションを一回の発行処理の中でだけ持つ形で守る。作成を経ていないゼロ値の App セッションは GitHub App JWT と GitHub Client を持たず、どの操作も GitHub API に要求を送る前に止まる。
 - Grant に渡すのは、対象ごとのリポジトリポリシーの読み取り結果（対象の完全名、読んだリポジトリの Repository ID、リポジトリポリシーの状態）だけで、ポリシー読み取りトークン、文書の文字列、HTTP の応答を渡さない。文書の書式が不正でも、それは有効なリポジトリポリシーがないという状態であり、取得の失敗ではない。取得できない対象があれば Grant を呼ばず、取得の失敗の種別で終わる。
-- ポリシー読み取りトークンの失効は、手順 6 でトークン文字列を取得できたときに必ず試みる。照合に失敗したら取得せずに試み、照合を通ったら取得を終えた後に、取得の成否にかかわらず試みる。手順 7 の前に試みるのは、GitHub 側に残る時間を短くするためで、取得の後にポリシー読み取りトークンを使う手順はない。Token Issuer は、トークン文字列を取得した後に、失効を試みずに操作を抜ける経路を持たない。panic で抜ける場合も、抜ける前に試みる。
+- ポリシー読み取りトークンの失効は、手順 6 でトークン文字列を取得できたときに必ず試みる。照合に失敗したら取得せずに試み、照合を通ったら取得を終えた後に、取得の成否にかかわらず試みる。手順 7 の前に試みるのは、GitHub 側に残る時間を短くするためで、取得の後にポリシー読み取りトークンを使う手順はない。リポジトリポリシーの読み取りは、トークン文字列を取得した後に、失効を試みずに操作を抜ける経路を持たない。panic で抜ける場合も、抜ける前に試みる。
 
 ### 4.3 GitHub Client
 
 Installation の取得、トークンの発行と失効、リポジトリポリシーの取得の GitHub API の仕様は、[GitHub App Constraints](../external/github/app.md) を参照します。
 本節は、GATES がどのエンドポイントをどう使うかを定めます。
 
-- **Installation の取得**：GitHub App JWT で、許可オーナーの種別が Organization なら `GET /orgs/{org}/installation`、ユーザーアカウントなら `GET /users/{username}/installation` を呼び出す。`GET /repos/{owner}/{repo}/installation` はどちらの種別にも使えるが、採用しない。要求されたリポジトリから Installation を引くことになり、固定した設定から Installation を導出する [Requirements](../spec/requirements.md) FR-OPS-001 から外れるためである。停止の判定は Authorization が行う。
+- **Installation の取得**：GitHub App JWT で、許可オーナーの種別が Organization なら `GET /orgs/{org}/installation`、ユーザーアカウントなら `GET /users/{username}/installation` を呼び出す。`GET /repos/{owner}/{repo}/installation` はどちらの種別にも使えるが、採用しない。要求されたリポジトリから Installation を引くことになり、固定した設定から Installation を導出する [Requirements](../spec/requirements.md) FR-OPS-001 から外れるためである。停止の判定は認可が行う。
 - **トークンの発行**：`POST /app/installations/{installation_id}/access_tokens` に、発行許可の対象と Permissions を必ず指定する。発行 API の `repositories` はリポジトリ名だけを受け取るため、発行許可の各完全名を一度だけ `/` で分割し、リポジトリ名の部分を渡す。分割前の完全名は、発行応答の `full_name` との照合に使う。
 - **ポリシー読み取りトークンの発行**：トークンの発行と同じエンドポイントに、ポリシー読み取り許可の対象のリポジトリ名と `{"single_file":"read"}` を指定する。発行応答は、トークンの発行と同じ規則で読み、読めるファイルのパスを加えて読む（下の表）。
 - **リポジトリポリシーの取得**：ポリシー読み取りトークンで、`GET /repos/{owner}/{repo}/contents/gates.yaml` を呼び出す。対象は、照合済みのポリシー読み取りトークンの実効対象に当たる、ポリシー読み取り許可の完全名だけとし、一度だけ `/` で分割したオーナー名とリポジトリ名を、それぞれパスの 1 区画としてエスケープして置く。パスはリポジトリポリシーのパスの定数で、`ref` は付けない。`ref` を省くと既定ブランチを読み（[GitHub App Constraints](../external/github/app.md) の GH-APP-CONTENTS-REF-DEFAULT）、呼び出し元が ref を選ぶ余地がない。応答は下の[リポジトリポリシーの取得の応答の分類](#リポジトリポリシーの取得の応答の分類)で読む。
@@ -245,7 +257,7 @@ Installation の取得、トークンの発行と失効、リポジトリポリ�
 | Domain Model の概念 | 応答 | フィールド | 補足 |
 |---|---|---|---|
 | Installation ID | Installation | `id` | |
-| インストール先 Owner ID | Installation | `account.id` | 許可オーナーの Owner ID との照合は Authorization が行う |
+| インストール先 Owner ID | Installation | `account.id` | 許可オーナーの Owner ID との照合は認可が行う |
 | 停止状態 | Installation | `suspended_at` | `null` なら停止していない。時刻なら停止している。キーの欠落と、`null` でも時刻でもない値は、停止状態を読み取れない応答として `installation_unavailable` にする |
 | 対象の選び方 | 発行応答 | `repository_selection` | `selected` が選択したリポジトリに限る、`all` が全リポジトリ。文字列でなければ読み取れない。ほかの文字列も読み取り、照合が `selected` 以外として拒否する |
 | Installation Access Token | 発行応答 | `token` | 空でない文字列だけを読み取る。空文字列は失効 API の認証に使えないため、読み取れないものとする |
@@ -275,7 +287,7 @@ Installation の取得、トークンの発行と失効、リポジトリポリ�
 
 | 応答 | 分類 |
 |---|---|
-| `200`、オブジェクト、`type` が `file`、`size` が 65,536 以下、`encoding` が `base64`、`content` の改行を除いて復号した長さが `size` と一致 | 文書を取得できた。復号した文書を Authorization に渡す。`size` が `0` の文書も渡し、文書が 1 件もない値として不正になる |
+| `200`、オブジェクト、`type` が `file`、`size` が 65,536 以下、`encoding` が `base64`、`content` の改行を除いて復号した長さが `size` と一致 | 文書を取得できた。復号した文書を、リポジトリポリシーの読み取り結果にして認可に渡す。`size` が `0` の文書も渡し、文書が 1 件もない値として不正になる |
 | `200`、オブジェクト、`type` が `file`、`size` が 65,536 を超える | 大きすぎる。`content` を復号しない。1 MB を超えて `encoding` が `none` の応答も含む |
 | `200`、配列（空の配列を含む） | ファイルでない（ディレクトリ） |
 | `200`、オブジェクト、`type` が `file` 以外の文字列 | ファイルでない（存在しない先を指すシンボリックリンクの `symlink` などの、ファイル以外を表す値） |
@@ -368,6 +380,8 @@ GitHub App JWT を作ってから発行の応答を受け取るまでは、署�
 ポリシー読み取りトークンの失効も同じ ctx の規則とタイムアウトの規則に従い、取得の合計を使い切った後や、要求の ctx が中断された後にも試みます。
 失効のタイムアウトは、5 秒と、関数の残り時間から応答を書くための 1 秒を除いた時間の短いほうとします。
 関数の残り時間を超えて待つと、失効を待つ間に関数がタイムアウトし、照合失敗の応答を書けなくなるためです。
+Lambda Handler は、要求の ctx を別の期限で包まずに、App セッションの作成と各操作に渡します。
+包むと、失効のタイムアウトが、関数の残り時間ではなく包んだ期限から決まるためです。
 残り時間が 1 秒以下でも失効は試み、すぐにタイムアウトした失効は失敗として監査記録に残します。
 試みなかったことにすると、照合に失敗してトークン文字列を取得できたのに失効を試みない経路が、中断のほかにできるためです（[Domain Model](domain.md) の INV-014 の発行処理の不変条件）。
 
@@ -384,7 +398,7 @@ panic の値は、応答にも監査記録にも運用者向けのログにも�
 監査記録の `msg` と同じく、運用者が監視でこの行を見分ける印になるためです。
 
 一時的な障害のエラーコードは失敗した依存先ごとに分かれるため、外部の依存を呼ぶコンポーネントは、失敗の種別を依存先が分かる形で返します。
-Token Issuer も、KMS Signer と GitHub Client の失敗を、依存先が分かる種別のまま返します。
+App セッションも、KMS Signer と GitHub Client の失敗を、依存先が分かる種別のまま返します。
 Lambda Handler は、その種別をエラーコードに写します。
 部品が返したエラーがどの失敗の種別にも当たらなければ、Lambda Handler は `internal_error` に写します。
 写像の漏れを、再実行を促すなどの利用者への誤った案内にしないためです。
@@ -392,13 +406,12 @@ Lambda Handler は、その種別をエラーコードに写します。
 [Domain Model](domain.md#failure-kinds) では操作が返して発行処理を終わらせる失敗は一つの種別に属するため、複数に当たるのは操作が種別を定め損ねた場合です。
 優先順位を置くと、操作が定めていない種別が、写像の順序によって応答と監査記録に残ります。
 
-Payload の形式検証、OIDC Verifier、Authorization（保護対象の一覧とリポジトリポリシーの判定を含む）、KMS Signer、GitHub Client は、失敗を [Domain Model](domain.md#failure-kinds) の失敗の値で返します。
+Payload の形式検証、OIDC Verifier、認可（保護対象の一覧とリポジトリポリシーの判定を含む）、KMS Signer、GitHub Client は、失敗を [Domain Model](domain.md#failure-kinds) の失敗の値で返します。
 GitHub Client の失効の失敗は失敗の種別ではないため、失敗の値にせず、拒否の理由に添える失効の失敗の理由だけを返します。
-Token Issuer は、Authorization と KMS Signer が返した失敗の値を包まずに返します。
-GitHub Client の失敗の値には失敗した段階の名前を、照合失敗とポリシー読み取りトークンの段階の失敗の値には失効の失敗の理由を、失敗の値の操作で足して返します（[§5.1](#51-応答とエラー文言に出す情報)）。
-GitHub Client が失敗の値だけを返すことは Token Issuer の前提で、失敗の値でないエラーを受け取ると、段階の名前を足せないため panic で止めます。
+App セッションは、KMS Signer が返した失敗の値を包まずに返し、GitHub Client の失敗の値には失敗した段階の名前を、照合失敗とポリシー読み取りトークンの段階の失敗の値には失効の失敗の理由を、失敗の値の操作で足して返します（[§5.1](#51-応答とエラー文言に出す情報)）。
+GitHub Client が失敗の値だけを返すことは App セッションの前提で、失敗の値でないエラーを受け取ると、段階の名前を足せないため panic で止めます。
 照合失敗は、失敗の値に、利用者に返すトークンの失効の結果を添えて返します。
-Lambda Handler は、失敗の値の種別と依存先からエラーコードを決めます。
+Lambda Handler は、認可と App セッションが返した失敗を包まずに扱い、失敗の値の種別と依存先からエラーコードを決めます。
 失敗の値を持たない失敗はどの種別にも当たらない失敗として、複数の失敗の値を持つ失敗は複数の種別に当たる失敗として、`internal_error` に写します。
 監査記録の拒否の理由には、失敗の値の表記だけを書き、失敗の値を包んだ部品の文言と、失敗の値でないエラーの文言を書きません。
 拒否の理由に入れてよい値を型で限っているのが失敗の値だけで、ほかの文言にはその限定が及ばないためです。
@@ -406,9 +419,9 @@ Lambda Handler は、失敗の値の種別と依存先からエラーコード�
 失敗の値を持たない失敗は、固定の文言 `error without a failure value` を書きます。
 写像の漏れは、この文言と `request_id` から見つけ、部品が失敗の値を返していない箇所をコードで調べます。
 
-Authorization は、次の拒否を、認可拒否ではなく内部障害で返します。
+認可は、次の拒否を、認可拒否ではなく内部障害で返します。
 リポジトリポリシーの適用の設定に合わない許可の確定を呼んだ場合、リポジトリポリシーの状態の件数が要求の対象の件数と合わない場合、認可の固定設定のゼロ値か、Caller か発行要求がゼロ値の認証済みの発行要求を渡した場合、リポジトリポリシーの状態のゼロ値で拒否した場合です。
-どれも利用者の要求ではなく、Authorization を呼ぶ部品の誤りで起き、認可拒否にすると、監査記録では利用者の要求が許可外だったように見えるためです。
+どれも利用者の要求ではなく、認可を呼ぶ部品の誤りで起き、認可拒否にすると、監査記録では利用者の要求が許可外だったように見えるためです。
 これらのゼロ値は panic にせず拒否の失敗で返します。
 認可の固定設定と認証済みの発行要求のゼロ値は、どの認可条件よりも先に判定します。
 ゼロ値の許可オーナーとゼロ値の Caller は、どちらも Owner ID がゼロ値で一致するため、認可条件の判定に進めると、照合先のない値で条件を満たし得るためです。
@@ -449,7 +462,7 @@ GitHub API の呼び出しの失敗と照合失敗のエラー文言には、Git
 失敗の原因を GitHub 側の記録と突き合わせて調べる手がかりになるためです。
 GitHub の request ID は、成功応答と失敗応答の相関 ID とは別の値で、資格情報でも、Caller、要求、許可オーナー、Installation の値でもありません。
 
-Token Issuer は、GitHub API の呼び出しの失敗の文言に、失敗した段階の名前（Installation の解決、ポリシー読み取りトークンの発行、リポジトリポリシーの取得、発行）を前置します。
+App セッションは、GitHub API の呼び出しの失敗の文言に、失敗した段階の名前（Installation の解決、ポリシー読み取りトークンの発行、リポジトリポリシーの取得、発行）を前置します。
 Installation の取得と発行 API の呼び出しの失敗は、同じ種別になり得て文言の形も同じため、段階の名前がないと監査記録から失敗した呼び出しを見分けられないからです。
 ポリシー読み取りトークンの照合失敗の文言にも、ポリシー読み取りトークンの発行の段階の名前を前置します。
 利用者に返すトークンの照合失敗と同じ `issuance_verification_failed` になり、どちらのトークンの照合かを見分けるためです。
@@ -505,7 +518,7 @@ KMS の署名、ポリシー読み取り許可の確定、Grant の失敗には�
 リポジトリポリシーを適用しないデプロイの監査記録には現れません。
 キーの名前を `revocation` と分けて `policy_read_` を前置するのは、一つの記録が両方を持ち得て、`revocation` が利用者に返すトークンの失効を指すことを変えないためです。
 Lambda Handler が panic を回復した記録には出しません。
-Token Issuer から結果を受け取れず、値が確定していないためです。
+panic で終わった発行処理では、どの段階で止まったかによって失効の結果を受け取っているかが変わり、値が確定していないためです。
 
 ポリシー読み取りトークンの照合失敗で終わった記録では、`revocation` は `not_attempted` です（[Domain Model](domain.md#audit-record)）。
 どちらのトークンの照合失敗かは、`reason` の段階の名前で見分けます。

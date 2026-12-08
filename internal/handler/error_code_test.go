@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/tmknom/gates/internal/appsession"
 	"github.com/tmknom/gates/internal/errorcode"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/revocation"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
 var reason = failure.NewReason(failure.NewCondition("condition"))
@@ -75,10 +75,10 @@ func TestClassify_ZeroFailurePanics(t *testing.T) {
 func TestClassify_VerificationFailureWithFailedRevocationMapsToIssuanceVerificationFailed(t *testing.T) {
 	issuance := recordedIssuance()
 	issuance["repository_selection"] = "all"
-	_, err := issueInstallationAccessToken(t, issuance, http.StatusServiceUnavailable)
-	verification, ok := errors.AsType[*tokenissuer.VerificationFailure](err)
+	_, err := issueAndVerify(t, issuance, http.StatusServiceUnavailable)
+	verification, ok := errors.AsType[*appsession.VerificationFailure](err)
 	if !ok || verification.RevocationOutcome() != revocation.Failed {
-		t.Fatalf("IssueInstallationAccessToken error = %v, want *tokenissuer.VerificationFailure with failed revocation", err)
+		t.Fatalf("IssueAndVerify error = %v, want *appsession.VerificationFailure with failed revocation", err)
 	}
 
 	if got := classify(err).code; got != errorcode.IssuanceVerificationFailed {

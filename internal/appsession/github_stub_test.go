@@ -1,4 +1,4 @@
-package tokenissuer
+package appsession
 
 import (
 	"bytes"
@@ -23,8 +23,6 @@ type gitHubStub struct {
 	mu     sync.Mutex
 	// authorizationHeaders は、経路ごとに受け取った Authorization ヘッダーを受け取った順に持つ
 	authorizationHeaders map[string][]string
-	// requests は、すべての経路が受け取った要求を、受け取った順に経路と Authorization の組で持つ
-	requests []string
 	// revocationContexts は、GitHub Client が失効の要求に付けた ctx を、送ろうとした順に持つ。サーバーに届かなかった要求も含む
 	revocationContexts []context.Context
 }
@@ -61,7 +59,6 @@ func newGitHubStub(t *testing.T, handlers map[string]http.HandlerFunc) *gitHubSt
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			stub.mu.Lock()
 			stub.authorizationHeaders[pattern] = append(stub.authorizationHeaders[pattern], r.Header.Get("Authorization"))
-			stub.requests = append(stub.requests, pattern+" "+r.Header.Get("Authorization"))
 			stub.mu.Unlock()
 			handler(w, r)
 		})
@@ -113,13 +110,6 @@ func (s *gitHubStub) received(pattern string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.authorizationHeaders[pattern]
-}
-
-// receivedInOrder は、すべての経路が受け取った要求を、受け取った順に経路と Authorization の組で返す。
-func (s *gitHubStub) receivedInOrder() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.requests
 }
 
 func assertNoRequests(t *testing.T, stub *gitHubStub, patterns ...string) {

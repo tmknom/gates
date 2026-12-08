@@ -130,7 +130,7 @@ Issuer、API Host、リポジトリポリシーのパスは GATES 自身が固�
 | **Caller** | Caller | 値 | 検証済み GATES 用 OIDC JWT から確定した呼び出し元。不変 Owner ID と Repository ID で識別する。ワークフロー実行 ID と試行番号、およびワークフロー起動属性を監査のためだけに添える | 事実：Requirements FR-AUTHN-001 |
 | **ワークフロー起動属性** | Workflow Trigger Attributes | 値 | ワークフロー実行の起動と、GATES 用 OIDC JWT を取得したジョブを示す属性の組。誰が起動したか（行為者の名前と ID）、どのイベントか、どの ref とコミットか、どのワークフロー定義か、どの environment か。どれも欠落し得る | 事実：GitHub Actions OIDC Constraints、OIDC JWT Claims の Claim Summary |
 | **署名検証済みの Claims Set** | Signature-Verified Claims Set | 値 | 署名検証を通った GATES 用 OIDC JWT の Claims Set の JSON オブジェクト全体。Claim の分類によらずすべての Claim を含み、署名を含まない。監査記録に調査用に残し、許可 Caller の Claim の条件との照合には、その文字列の Claim の集合を使う。Caller にもワークフロー起動属性にも含めない | 事実：Requirements FR-OPS-003、FR-AUTHZ-009、FR-AUTHZ-011 |
-| **文字列の Claim の集合** | String Claims | 値 | 署名検証済みの Claims Set のうち、値が JSON の文字列である Claim の、名前から値への対応。名前も値も JSON のエスケープを解いた後の文字列で、文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）を含まない。署名検証済みの Claims Set からだけ作る。許可 Caller の Claim の条件との照合で、Authorization が受け取る値。Claim を持たない集合は、どの許可 Caller にも当たらない | 事実：Lambda Design §2、OIDC JWT Claims の GOJ-CLAIM-CONDITION。Claim を持たない集合が当たらないのは推論：RULE-017 の照合は、Claims Set に同じ名前の Claim があることを求めるため |
+| **文字列の Claim の集合** | String Claims | 値 | 署名検証済みの Claims Set のうち、値が JSON の文字列である Claim の、名前から値への対応。名前も値も JSON のエスケープを解いた後の文字列で、文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）を含まない。署名検証済みの Claims Set からだけ作る。許可 Caller の Claim の条件との照合で、認可が受け取る値。Claim を持たない集合は、どの許可 Caller にも当たらない | 事実：Lambda Design §2、OIDC JWT Claims の GOJ-CLAIM-CONDITION。Claim を持たない集合が当たらないのは推論：RULE-017 の照合は、Claims Set に同じ名前の Claim があることを求めるため |
 | **認証済みの Caller** | Authenticated Caller | 値 | Caller と、その Caller を確定した GATES 用 OIDC JWT の署名検証済みの Claims Set の文字列の Claim の集合の組。認証だけが作る | 推論：Caller と文字列の Claim の集合を別々に運ぶと、別の JWT に由来する二つを組み合わせて認可できる形になるため。二つが同じ JWT の同じ Payload に由来することは認証が保つ（Lambda Design §2） |
 | **認証済みの発行要求** | Authenticated Token Request | 値 | 発行要求と、それを出した認証済みの Caller の組。一回の発行処理で、認証の直後に一つだけ作る | 推論：認可のどの判定も同じ Caller、文字列の Claim の集合、発行要求で行うため。発行要求と Caller が同じ Invoke Payload に由来することは、作る箇所を一つに限って保つ |
 | **発行許可** | Token Grant | 値 | Installation ID、対象の完全名の列、発行要求の Permissions。リポジトリポリシーを適用するデプロイでは、各対象について、リポジトリポリシーを読んだリポジトリの Repository ID も持ち、適用しないデプロイでは持たない。認可が成立した結果であり、利用者に返すトークンの発行 API の呼び出しの内容と、発行結果の照合の相手を定める | 事実：Security Design §3.1。読んだリポジトリの Repository ID は Security Design §3.7 |
@@ -744,7 +744,7 @@ Claim の条件の組を一つ加えた許可 Caller の集合が許す要求は
 
 **根拠**：事実：Security Design §3.1
 
-Installation に対象リポジトリが含まれることを、GATES は発行前に確認しません（事実：Security Design §2 の Authorization の行）。
+Installation に対象リポジトリが含まれることを、GATES は発行前に確認しません（事実：Security Design §2 の認可の行）。
 含まれない対象は、発行 API が呼び出しを受け付けないか、発行結果の対象一覧が要求と一致しないかのどちらかで検出します（推論）。
 失敗の種別は GitHub の応答で決まり、発行 API の `422` なら GitHub 発行拒否、一時的な障害を除くその他の失敗なら Installation 利用不可、発行応答が発行許可と一致しなければ照合失敗です。
 種別からは、対象が Installation に含まれなかったことを断定できません。
@@ -920,6 +920,10 @@ GitHub が発行した後に不整合を検出して失効に失敗した場合�
 | **認証** | Authentication | 未検証の GATES 用 OIDC JWT を、Issuer の公開鍵と固定設定の Issuer と Audience で検証し、Caller を確定する | JWT、JOSE Header、Claim、主体（`sub`）、Issuer、Audience、Issuer の公開鍵 |
 | **発行** | Issuance | 発行要求と Caller から発行許可を確定し、発行結果を照合して返す | 本ドキュメントの Concepts の概念のうち、Issuer と GATES 用 Audience を除くもの |
 
+一回の発行処理は認証と発行の両方をまたぐため、その進行と記録は、二つの Bounded Context の上の層に置きます。
+この層は、発行処理の段階の順序（[Lifecycle of an Issuance](#lifecycle-of-an-issuance)）、Invoke の契約、失敗の種別からエラーコードへの対応、監査記録の項目と記録する条件を持ち、認可と照合の判定を持ちません。
+段階の順序を誤っても範囲外のトークンを返さないことは、発行 Context の値の作り方で保ちます（事実：Lambda Design §4.2）。
+
 アプリケーションの外にある入口制御、利用者接点、鍵管理は、本ドキュメントのモデルに含めません。
 アプリケーションがそれらについて前提にすることと、境界で守る契約は、[Domain Strategy](domain-strategy.md#preconditions-and-contracts) の Preconditions and Contracts が定めます（鍵管理は、そこでは署名の提供に当たる）。
 
@@ -941,7 +945,7 @@ GitHub は、オーナー、リポジトリ、GitHub App、Installation を所�
 | トークン | GATES 用 OIDC JWT | GitHub App JWT、Installation Access Token、ポリシー読み取りトークン。GATES 用 OIDC JWT は認証へ渡すだけで読まない |
 | オーナー | GATES 用 OIDC JWT の主体と Claim に現れる不変 Owner ID | 不変 Owner ID で同定する実体。名前と種別は設定値 |
 | 主体 | GATES 用 OIDC JWT の `sub`。オーナー名と Owner ID、リポジトリ名と Repository ID を含む文字列 | 現れない。認証が確定した呼び出し元は Caller と呼ぶ |
-| Issuer | GitHub Actions の OIDC Provider。固定設定の値で、公開鍵の取得元 | 現れない。Lambda のコンポーネント名の Token Issuer は Installation Access Token の発行を担うもので、Issuer とは別の概念 |
+| Issuer | GitHub Actions の OIDC Provider。固定設定の値で、公開鍵の取得元 | 現れない |
 | 検証と照合 | 署名と Claim の検証（Verify） | 発行結果と発行許可の照合（Verify）。英語名が同じため、日本語では「検証」と「照合」で区別する |
 | 権限 / permissions | 現れない | GitHub App の Permissions（`contents:read` など） |
 | 応答 | 現れない | GitHub API の応答（発行応答など）と、GATES が書く成功応答と失敗応答 |

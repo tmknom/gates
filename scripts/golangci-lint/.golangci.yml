@@ -75,7 +75,7 @@ linters:
         linters:
           - forbidigo
         text: "use of `authz\\.NewAuthenticatedTokenRequest`"
-      - path: ^internal/tokenissuer/
+      - path: ^internal/appsession/
         linters:
           - forbidigo
         text: "use of `authz\\.NewRepositoryPolicyReading`"
@@ -320,17 +320,17 @@ linters:
               desc: internal/issuance must not communicate
             - pkg: github.com/tmknom/gates/internal/github$
               desc: internal/issuance must not depend on internal/github, which translates GitHub responses into issuance results
-        # Token Issuer は通信を GitHub Client と KMS Signer に任せ、自らは通信しない。テストは GitHub API を stub のサーバーで差し替えるため、対象から外す
-        tokenissuer-no-communication:
+        # App セッションは通信を GitHub Client と KMS Signer に任せ、自らは通信しない。テストは GitHub API を stub のサーバーで差し替えるため、対象から外す
+        appsession-no-communication:
           list-mode: lax
           files:
-            - "**/internal/tokenissuer/**"
+            - "**/internal/appsession/**"
             - "!$test"
           deny:
             - pkg: net
-              desc: internal/tokenissuer must leave communication to internal/github and internal/signer
+              desc: internal/appsession must leave communication to internal/github and internal/signer
             - pkg: crypto/tls
-              desc: internal/tokenissuer must leave communication to internal/github and internal/signer
+              desc: internal/appsession must leave communication to internal/github and internal/signer
         # Lambda Handler は通信を OIDC Verifier、KMS Signer、GitHub Client に任せ、自らは通信しない。テストは成功応答を GitHub Client の発行応答から作るため、対象から外す
         handler-no-communication:
           list-mode: lax
@@ -383,7 +383,7 @@ linters:
           deny:
             - pkg: github.com/tmknom/gates/internal/github$
               desc: internal/signer must not depend on internal/github; main passes github.NewAppJWT to it
-        # GitHub Client は KMS Signer と Token Issuer に依存しない。Token Issuer との循環を避け、AWS SDK の間接的な流入を防ぐため。
+        # GitHub Client は KMS Signer と App セッションに依存しない。App セッションとの循環を避け、AWS SDK の間接的な流入を防ぐため。
         # GitHub Client はリポジトリポリシーの取得の結果を返すだけで、文書を読まないため、書式の読み取りを参照しない
         github-client:
           list-mode: lax
@@ -392,8 +392,8 @@ linters:
           deny:
             - pkg: github.com/tmknom/gates/internal/signer
               desc: internal/github must not depend on internal/signer
-            - pkg: github.com/tmknom/gates/internal/tokenissuer
-              desc: internal/github must not depend on internal/tokenissuer
+            - pkg: github.com/tmknom/gates/internal/appsession
+              desc: internal/github must not depend on internal/appsession
             - pkg: github.com/tmknom/gates/internal/policydocument
               desc: internal/github returns the repository policy fetch result and must not read policy documents
             - pkg: github.com/tmknom/gates/internal/strictyaml
@@ -456,7 +456,7 @@ linters:
             - github.com/tmknom/gates/internal/failure$
         # 署名検証済みの Claims Set は、監査記録に書くことと許可 Caller の Claim の条件との照合にだけ使い、認証とワークフロー起動属性の判断に使わない（FR-OPS-003）。
         # 作る OIDC Verifier、運ぶ Lambda Handler、書く監査記録のほかは import できなくする。
-        # Authorization は import せず、照合に使う値を文字列の Claim の集合（internal/stringclaims）だけで受け取り、Claims Set の全体を受け取れないようにする
+        # 認可は import せず、照合に使う値を文字列の Claim の集合（internal/stringclaims）だけで受け取り、Claims Set の全体を受け取れないようにする
         claimsset-consumers:
           list-mode: lax
           files:
@@ -480,7 +480,7 @@ linters:
             - $gostd
             - github.com/tmknom/gates/internal/claimsset$
             - github.com/tmknom/gates/internal/stringclaims$
-        # 文字列の Claim の集合は、Authorization と署名検証済みの Claims Set の両方が使う値のため、標準ライブラリだけに依存する
+        # 文字列の Claim の集合は、認可と署名検証済みの Claims Set の両方が使う値のため、標準ライブラリだけに依存する
         stringclaims-standard-library-only:
           list-mode: strict
           files:
@@ -536,10 +536,10 @@ linters:
         - pattern: ^authz\.NewAuthenticatedTokenRequest$
           pkg: ^github\.com/tmknom/gates/internal/authz$
           msg: only internal/handler may create an authenticated token request
-        # リポジトリポリシーの読み取り結果は、Token Issuer が照合済みのポリシー読み取りトークンで読んだ対象だけから作る（Lambda Design の「Logical Components」）。NewRepositoryPolicyReading は公開関数で、呼び出せる package を型で限定できないため
+        # リポジトリポリシーの読み取り結果は、App セッションが照合済みのポリシー読み取りトークンで読んだ対象だけから作る（Lambda Design の「Logical Components」）。NewRepositoryPolicyReading は公開関数で、呼び出せる package を型で限定できないため
         - pattern: ^authz\.NewRepositoryPolicyReading$
           pkg: ^github\.com/tmknom/gates/internal/authz$
-          msg: only internal/tokenissuer may create a repository policy reading
+          msg: only internal/appsession may create a repository policy reading
         # 署名検証済みの Claims Set は、OIDC Verifier が署名を検証した Payload だけから作る。NewSignatureVerified は公開関数で、呼び出せる package を型で限定できないため
         - pattern: ^claimsset\.NewSignatureVerified$
           pkg: ^github\.com/tmknom/gates/internal/claimsset$

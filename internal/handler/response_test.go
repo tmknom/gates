@@ -35,9 +35,9 @@ func TestEncodeFailure_RequestIDThatIsNotUTF8ReturnsZeroResponse(t *testing.T) {
 
 //trace:checks AC-ISSUANCE-001 AC-ISSUANCE-002 AC-OPS-004
 func TestEncodeSuccess_WritesReturnableIssuanceResult(t *testing.T) {
-	result, err := issueInstallationAccessToken(t, recordedIssuance(), http.StatusNoContent)
+	result, err := issueAndVerify(t, recordedIssuance(), http.StatusNoContent)
 	if err != nil {
-		t.Fatalf("IssueInstallationAccessToken returned error: %v", err)
+		t.Fatalf("IssueAndVerify returned error: %v", err)
 	}
 
 	decoded := decodeResponse(t, encodeSuccess(lambdaRequestID, result))

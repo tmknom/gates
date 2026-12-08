@@ -6,19 +6,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/tmknom/gates/internal/appsession"
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/protected"
+	"github.com/tmknom/gates/internal/githubid"
+	"github.com/tmknom/gates/internal/policydocument"
+	"github.com/tmknom/gates/internal/repository"
+	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
-	"github.com/tmknom/gates/internal/tokenissuer"
 )
 
-// enforcedGitHub は、リポジトリポリシーを適用するデプロイの Token Issuer が呼ぶ GitHub API の代わりのサーバーの応答である。
+// enforcedGitHub は、リポジトリポリシーを適用するデプロイの App セッションが呼ぶ GitHub API の代わりのサーバーの応答である。
 // 発行の経路は、要求の本文が single_file の権限を含めばポリシー読み取りトークンの発行、含まなければ利用者に返すトークンの発行として応答する。
 type enforcedGitHub struct {
 	policyReadIssuance map[string]any
@@ -27,44 +31,102 @@ type enforcedGitHub struct {
 	policies map[string]http.HandlerFunc
 }
 
-// 事前認可が件数の上限で拒否し、KMS と GitHub API を呼ぶ Token Issuer に進まないことを確かめる。
+// 事前認可が件数の上限で拒否し、KMS と GitHub API を呼ぶ App セッションを作らないことを確かめる。
 //
 //trace:checks AC-AUTHZ-017 AC-ISSUANCE-011
-func TestHandle_RepositoryCountOverLimitUnderEnforcementDoesNotCallTokenIssuer(t *testing.T) {
-	tokenIssuer := &tokenIssuerStub{}
+func TestHandle_RepositoryCountOverLimitUnderEnforcementStartsNoAppSession(t *testing.T) {
+	session := &appSessionStub{}
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, payloadOfRepositories(t, 11))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, session, payloadOfRepositories(t, 11))
 
 	record := inv.assertFailed(t, "authorization_denied")
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller")...)
 	if reason, _ := record["reason"].(string); !strings.Contains(reason, "repositories count exceeds the limit under repository policy enforcement") {
 		t.Errorf("reason = %q, want the repository count limit", reason)
 	}
-	if tokenIssuer.calls != 0 {
-		t.Errorf("Token Issuer calls = %d, want 0", tokenIssuer.calls)
+	if len(session.calls) != 0 {
+		t.Errorf("App session calls = %q, want none", session.calls)
 	}
 }
 
-func TestHandle_RepositoryCountOverLimitWithoutEnforcementCallsTokenIssuer(t *testing.T) {
-	tokenIssuer := &tokenIssuerStub{err: failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("request failed")))}
+func TestHandle_RepositoryCountOverLimitWithoutEnforcementStartsAppSession(t *testing.T) {
+	session := &appSessionStub{startErr: failure.TransientFailure(failure.KMS, failure.NewReason(failure.NewCondition("request failed")))}
 
-	inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, payloadOfRepositories(t, 11))
+	inv := handle(t, &verifierStub{caller: verifiedCaller(t)}, session, payloadOfRepositories(t, 11))
 
-	inv.assertFailed(t, "github_api_unavailable")
-	if tokenIssuer.calls != 1 {
-		t.Errorf("Token Issuer calls = %d, want 1", tokenIssuer.calls)
+	inv.assertFailed(t, "signing_unavailable")
+	if want := []string{operationStart}; !reflect.DeepEqual(session.calls, want) {
+		t.Errorf("App session calls = %q, want %q", session.calls, want)
+	}
+}
+
+// 適用するデプロイでは、リポジトリポリシーの読み取りを発行と照合の前に呼び、適用しないデプロイでは呼ばない。
+// Start には認可の固定設定の許可オーナーと保護対象の一覧を、各操作には直前の操作で得た値から確定した許可を渡す。
+//
+//trace:checks AC-AUTHZ-017 AC-ISSUANCE-011
+func TestHandle_CallsAppSessionOperationsInStageOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		enforcement    authz.RepositoryPolicyEnforcement
+		want           []string
+		wantReadIDs    []githubid.RepositoryID
+		wantPolicyRead bool
+		wantPolicyKeys []string
+	}{
+		{name: "without enforcement reads no repository policy", enforcement: authz.RepositoryPolicyNotEnforced, want: []string{operationStart, operationResolveInstallation, operationIssueAndVerify}},
+		{
+			name:           "under enforcement reads repository policies before issuance",
+			enforcement:    authz.RepositoryPolicyEnforced,
+			want:           []string{operationStart, operationResolveInstallation, operationReadRepositoryPolicies, operationIssueAndVerify},
+			wantReadIDs:    []githubid.RepositoryID{mustRepositoryID(t, 1234567891), mustRepositoryID(t, 1234567890)},
+			wantPolicyRead: true,
+			wantPolicyKeys: []string{"policy_read_revocation"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			returnable, err := issueAndVerify(t, recordedIssuance(), http.StatusNoContent)
+			if err != nil {
+				t.Fatalf("IssueAndVerify returned error: %v", err)
+			}
+			session := &appSessionStub{installation: *installation(t, allowedOwnerID, false), readings: allowingReadings(t), readOutcome: revocation.Succeeded, returnable: returnable}
+
+			inv := handleUnder(t, tc.enforcement, mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, session, validPayload(t))
+
+			if inv.response["ok"] != true {
+				t.Fatalf("response = %v, want the success response", inv.response)
+			}
+			assertKeys(t, "audit record", inv.auditRecord(t), auditKeys(append([]string{"claims_set", "caller", "request", "installation"}, tc.wantPolicyKeys...)...)...)
+			if !reflect.DeepEqual(session.calls, tc.want) {
+				t.Errorf("App session calls = %q, want %q", session.calls, tc.want)
+			}
+			if !reflect.DeepEqual(session.allowedOwner, allowedOwner(t)) || !reflect.DeepEqual(session.protectedRepositories, noProtectedRepositories(t)) {
+				t.Errorf("Start received %+v and %+v, want the allowed owner and protected repositories of the authorization config", session.allowedOwner, session.protectedRepositories)
+			}
+			wantInstallationID := installation(t, allowedOwnerID, false).ID()
+			if tc.wantPolicyRead && session.policyReadGrant.InstallationID() != wantInstallationID {
+				t.Errorf("ReadRepositoryPolicies received installation ID %v, want %v of the resolved installation", session.policyReadGrant.InstallationID(), wantInstallationID)
+			}
+			if session.tokenGrant.InstallationID() != wantInstallationID {
+				t.Errorf("IssueAndVerify received installation ID %v, want %v of the resolved installation", session.tokenGrant.InstallationID(), wantInstallationID)
+			}
+			// 適用するデプロイの発行許可は、読み取り結果の Repository ID を持つ
+			gotReadIDs, _ := session.tokenGrant.ReadRepositoryIDs()
+			if !reflect.DeepEqual(gotReadIDs, tc.wantReadIDs) {
+				t.Errorf("IssueAndVerify received read repository IDs %v, want %v", gotReadIDs, tc.wantReadIDs)
+			}
+		})
 	}
 }
 
 //trace:checks AC-AUTHZ-014 AC-ISSUANCE-011
 func TestHandle_IssuesTokenAllowedByRepositoryPolicies(t *testing.T) {
-	tokenIssuer, _ := newEnforcedTokenIssuer(t, noProtectedRepositories(t), enforcedGitHub{
+	starter, _ := newEnforcedSessionStarter(t, enforcedGitHub{
 		policyReadIssuance: recordedPolicyReadIssuance(),
 		issuance:           recordedIssuance(),
 		policies:           map[string]http.HandlerFunc{"repo-b": repositoryPolicyFile(t, allowingRepositoryPolicy()), "example-repo": repositoryPolicyFile(t, allowingRepositoryPolicy())},
 	})
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, starter, validPayload(t))
 
 	if inv.response["ok"] != true || inv.response["token"] != tokenMarker {
 		t.Fatalf("response = %v, want the success response with the token to return", inv.response)
@@ -80,13 +142,13 @@ func TestHandle_IssuesTokenAllowedByRepositoryPolicies(t *testing.T) {
 //
 //trace:checks AC-AUTHZ-014 AC-ISSUANCE-011
 func TestHandle_RepositoryPolicyDenialIssuesNoToken(t *testing.T) {
-	tokenIssuer, issuanceBody := newEnforcedTokenIssuer(t, noProtectedRepositories(t), enforcedGitHub{
+	starter, issuanceBody := newEnforcedSessionStarter(t, enforcedGitHub{
 		policyReadIssuance: recordedPolicyReadIssuance(),
 		issuance:           recordedIssuance(),
 		policies:           map[string]http.HandlerFunc{"repo-b": repositoryPolicyFile(t, allowingRepositoryPolicy()), "example-repo": repositoryPolicyFile(t, denyingRepositoryPolicy())},
 	})
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, starter, validPayload(t))
 
 	record := inv.assertFailed(t, "authorization_denied")
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "claims_set", "caller", "installation", "policy_read_revocation")...)
@@ -104,13 +166,13 @@ func TestHandle_RepositoryPolicyDenialIssuesNoToken(t *testing.T) {
 
 //trace:checks AC-AUTHZ-015
 func TestHandle_MissingRepositoryPolicyIssuesNoToken(t *testing.T) {
-	tokenIssuer, issuanceBody := newEnforcedTokenIssuer(t, noProtectedRepositories(t), enforcedGitHub{
+	starter, issuanceBody := newEnforcedSessionStarter(t, enforcedGitHub{
 		policyReadIssuance: recordedPolicyReadIssuance(),
 		issuance:           recordedIssuance(),
 		policies:           map[string]http.HandlerFunc{"repo-b": respond(t, http.StatusNotFound, map[string]any{"message": "Not Found"}), "example-repo": repositoryPolicyFile(t, allowingRepositoryPolicy())},
 	})
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, starter, validPayload(t))
 
 	record := inv.assertFailed(t, "authorization_denied")
 	if reason, want := fmt.Sprint(record["reason"]), "authorization denied: repositories[0]: repository policy "; !strings.HasPrefix(reason, want) {
@@ -126,13 +188,13 @@ func TestHandle_MissingRepositoryPolicyIssuesNoToken(t *testing.T) {
 //trace:checks AC-AUTHZ-016
 func TestHandle_ProtectedRepositoryAllowedOnlyByProtectedRepositoriesIsDenied(t *testing.T) {
 	protectedRepositories := mustReadProtectedRepositories(t, "repositories:\n  - repository:\n      id: \"1234567891\"\n      name: repo-b\n    policy:\n      - claims:\n          repository_id: \"1234567890\"\n          repository: "+allowedOwnerName+"/example-repo\n        permissions:\n          contents: read\n")
-	tokenIssuer, issuanceBody := newEnforcedTokenIssuer(t, protectedRepositories, enforcedGitHub{
+	starter, issuanceBody := newEnforcedSessionStarter(t, enforcedGitHub{
 		policyReadIssuance: recordedPolicyReadIssuance(),
 		issuance:           recordedIssuance(),
 		policies:           map[string]http.HandlerFunc{"repo-b": repositoryPolicyFile(t, denyingRepositoryPolicy()), "example-repo": repositoryPolicyFile(t, allowingRepositoryPolicy())},
 	})
 
-	inv := handleUnder(t, authz.RepositoryPolicyEnforced, mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleUnder(t, authz.RepositoryPolicyEnforced, mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, starter, validPayload(t))
 
 	record := inv.assertFailed(t, "authorization_denied")
 	if reason, want := fmt.Sprint(record["reason"]), "authorization denied: repositories[0]: repository policy "; !strings.HasPrefix(reason, want) {
@@ -143,30 +205,35 @@ func TestHandle_ProtectedRepositoryAllowedOnlyByProtectedRepositoriesIsDenied(t 
 	}
 }
 
+// リポジトリポリシーの読み取りが失敗すれば、発行許可を確定せずにその失敗で終わり、ポリシー読み取りトークンの失効の結果を記録する。
+//
 //trace:checks AC-QUALITY-001 AC-ISSUANCE-011
 func TestHandle_RepositoryPolicyFetchFailureWritesPolicyReadRevocation(t *testing.T) {
 	err := failure.TransientFailure(failure.GitHubAPI, failure.NewReason(failure.NewCondition("request failed")))
-	tokenIssuer := &tokenIssuerStub{err: err, policyReadRevocation: revocation.Failed}
+	session := &appSessionStub{installation: *installation(t, allowedOwnerID, false), readErr: err, readOutcome: revocation.Failed}
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, session, validPayload(t))
 
 	record := inv.assertFailed(t, "github_api_unavailable")
-	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller", "policy_read_revocation")...)
+	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller", "installation", "policy_read_revocation")...)
 	if record["policy_read_revocation"] != "failed" {
 		t.Errorf("policy_read_revocation = %v, want failed", record["policy_read_revocation"])
 	}
+	if want := []string{operationStart, operationResolveInstallation, operationReadRepositoryPolicies}; !reflect.DeepEqual(session.calls, want) {
+		t.Errorf("App session calls = %q, want %q", session.calls, want)
+	}
 }
 
-// panic を回復した記録は Token Issuer の結果を受け取っていないため、ポリシー読み取りトークンの失効の結果を持たない。
+// panic を回復した記録は App セッションの結果を受け取っていないため、ポリシー読み取りトークンの失効の結果を持たない。
 func TestHandle_RecoveredPanicDoesNotWritePolicyReadRevocation(t *testing.T) {
 	// 失効の結果のない照合失敗は、監査記録の結果を作るときに panic する
 	err := failure.VerificationFailure(failure.NewReason(failure.NewCondition("repository_selection is not selected")))
-	tokenIssuer := &tokenIssuerStub{err: err, policyReadRevocation: revocation.Succeeded}
+	session := &appSessionStub{installation: *installation(t, allowedOwnerID, false), readErr: err, readOutcome: revocation.Succeeded}
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, session, validPayload(t))
 
 	record := inv.assertFailed(t, "internal_error")
-	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller")...)
+	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller", "installation")...)
 	if record["reason"] != reasonPanicRecovered {
 		t.Errorf("reason = %v, want %q", record["reason"], reasonPanicRecovered)
 	}
@@ -176,12 +243,12 @@ func TestHandle_RecoveredPanicDoesNotWritePolicyReadRevocation(t *testing.T) {
 func TestHandle_PolicyReadTokenVerificationFailureWritesBothRevocations(t *testing.T) {
 	policyReadIssuance := recordedPolicyReadIssuance()
 	policyReadIssuance["single_file_paths"] = []any{"README.md"}
-	tokenIssuer, issuanceBody := newEnforcedTokenIssuer(t, noProtectedRepositories(t), enforcedGitHub{
+	starter, issuanceBody := newEnforcedSessionStarter(t, enforcedGitHub{
 		policyReadIssuance: policyReadIssuance,
 		issuance:           recordedIssuance(),
 	})
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, starter, validPayload(t))
 
 	record := inv.assertFailed(t, "issuance_verification_failed")
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller", "installation", "revocation", "policy_read_revocation")...)
@@ -201,13 +268,13 @@ func TestHandle_RepositoryIDDifferentFromReadRepositoryFailsVerification(t *test
 	issuance := recordedIssuance()
 	repositories, _ := issuance["repositories"].([]any)
 	repositories[1] = map[string]any{"id": 1234567892, "full_name": allowedOwnerName + "/repo-b", "owner": map[string]any{"id": allowedOwnerID}}
-	tokenIssuer, _ := newEnforcedTokenIssuer(t, noProtectedRepositories(t), enforcedGitHub{
+	starter, _ := newEnforcedSessionStarter(t, enforcedGitHub{
 		policyReadIssuance: recordedPolicyReadIssuance(),
 		issuance:           issuance,
 		policies:           map[string]http.HandlerFunc{"repo-b": repositoryPolicyFile(t, allowingRepositoryPolicy()), "example-repo": repositoryPolicyFile(t, allowingRepositoryPolicy())},
 	})
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, starter, validPayload(t))
 
 	record := inv.assertFailed(t, "issuance_verification_failed")
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "claims_set", "caller", "installation", "revocation", "policy_read_revocation")...)
@@ -220,13 +287,19 @@ func TestHandle_RepositoryIDDifferentFromReadRepositoryFailsVerification(t *test
 }
 
 // ポリシー読み取り許可の確定で拒否しても、Installation の解決には成功しているため、Installation を記録する。
+// ポリシー読み取りトークンを発行しないため、リポジトリポリシーの読み取りと、その失効の結果の記録に進まない。
+//
+//trace:checks AC-ISSUANCE-011
 func TestHandle_PolicyReadGrantRejectionKeepsResolvedInstallation(t *testing.T) {
-	tokenIssuer := &tokenIssuerStub{installation: installation(t, allowedOwnerID, true), enforced: true}
+	session := &appSessionStub{installation: *installation(t, allowedOwnerID, true)}
 
-	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, tokenIssuer, validPayload(t))
+	inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t)}, session, validPayload(t))
 
 	record := inv.assertFailed(t, "installation_unavailable")
 	assertKeys(t, "audit record", record, auditKeys("reason", "request", "caller", "installation")...)
+	if want := []string{operationStart, operationResolveInstallation}; !reflect.DeepEqual(session.calls, want) {
+		t.Errorf("App session calls = %q, want %q", session.calls, want)
+	}
 }
 
 // Claim の条件の規則は allowedcaller が検証する。ここでは、OIDC Verifier が返した署名検証済みの Claims Set が照合に渡ることを確かめる。
@@ -249,13 +322,13 @@ func TestHandle_ClaimConditionsOfRepositoryPolicies(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tokenIssuer, issuanceBody := newEnforcedTokenIssuer(t, noProtectedRepositories(t), enforcedGitHub{
+			starter, issuanceBody := newEnforcedSessionStarter(t, enforcedGitHub{
 				policyReadIssuance: recordedPolicyReadIssuance(),
 				issuance:           recordedIssuance(),
 				policies:           map[string]http.HandlerFunc{"repo-b": repositoryPolicyFile(t, tt.policy), "example-repo": repositoryPolicyFile(t, allowingRepositoryPolicy())},
 			})
 
-			inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, tokenIssuer, validPayload(t))
+			inv := handleEnforced(t, &verifierStub{caller: verifiedCaller(t), claimsSet: callerClaimsSet(t)}, starter, validPayload(t))
 
 			if tt.wantIssue {
 				if inv.response["ok"] != true || inv.response["token"] != tokenMarker {
@@ -289,9 +362,9 @@ func payloadOfRepositories(t *testing.T, n int) []byte {
 	})
 }
 
-// newEnforcedTokenIssuer は、リポジトリポリシーを適用する Token Issuer を作り、利用者に返すトークンの発行 API が受け取った本文の記録を返す。
+// newEnforcedSessionStarter は、リポジトリポリシーを適用するデプロイの GitHub API の代わりのサーバーに接続する Starter を作り、利用者に返すトークンの発行 API が受け取った本文の記録を返す。
 // 失効の要求には、どちらのトークンにも 204 で応答する。
-func newEnforcedTokenIssuer(t *testing.T, protectedRepositories protected.Repositories, gitHub enforcedGitHub) (*tokenissuer.TokenIssuer, *atomic.Pointer[[]byte]) {
+func newEnforcedSessionStarter(t *testing.T, gitHub enforcedGitHub) (*appsession.Starter, *atomic.Pointer[[]byte]) {
 	t.Helper()
 	var issuanceBody atomic.Pointer[[]byte]
 	respondPolicyReadIssuance := respond(t, http.StatusCreated, gitHub.policyReadIssuance)
@@ -320,8 +393,36 @@ func newEnforcedTokenIssuer(t *testing.T, protectedRepositories protected.Reposi
 		policy(w, r)
 	})
 	mux.HandleFunc("DELETE /installation/token", respond(t, http.StatusNoContent, nil))
-	client := newGitHubClient(t, mux)
-	return tokenissuer.NewTokenIssuer(signerStub{}, client, authz.NewConfig(allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), protectedRepositories, authz.RepositoryPolicyEnforced), func() time.Time { return now }), &issuanceBody
+	return appsession.NewStarter(signerStub{}, newGitHubClient(t, mux), func() time.Time { return now }), &issuanceBody
+}
+
+// allowingReadings は、validPayload の対象の順に、callerClaimsSet の Claims Set に contents:read までを許すリポジトリポリシーを、
+// 記録した発行応答の実効対象と同じ Repository ID のリポジトリから読んだ読み取り結果である。
+func allowingReadings(t *testing.T) []authz.RepositoryPolicyReading {
+	t.Helper()
+	state := policydocument.ReadRepositoryPolicy(repositorypolicy.Document(allowingRepositoryPolicy()))
+	return []authz.RepositoryPolicyReading{
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/repo-b"), mustRepositoryID(t, 1234567891), state),
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/Example-Repo"), mustRepositoryID(t, 1234567890), state),
+	}
+}
+
+func mustParseFullName(t *testing.T, s string) repository.FullName {
+	t.Helper()
+	fullName, err := repository.ParseFullName(s)
+	if err != nil {
+		t.Fatalf("ParseFullName returned error: %v", err)
+	}
+	return fullName
+}
+
+func mustRepositoryID(t *testing.T, id int64) githubid.RepositoryID {
+	t.Helper()
+	repositoryID, err := githubid.NewRepositoryID(id)
+	if err != nil {
+		t.Fatalf("NewRepositoryID returned error: %v", err)
+	}
+	return repositoryID
 }
 
 // recordedPolicyReadIssuance は、ポリシー読み取りトークンの発行応答の形で、実効対象を recordedIssuance と同じにする。

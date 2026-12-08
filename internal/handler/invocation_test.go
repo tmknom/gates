@@ -19,35 +19,31 @@ type invocation struct {
 }
 
 // handle は、発行上限を `contents:read` にし、保護対象のない一覧を持つ Handler で handleWith を呼ぶ。
-func handle(t *testing.T, verifier oidcVerifier, tokenIssuer installationAccessTokenIssuer, payload []byte) invocation {
+func handle[S appSession](t *testing.T, verifier oidcVerifier, sessionStarter appSessionStarter[S], payload []byte) invocation {
 	t.Helper()
-	return handleWith(t, mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), verifier, tokenIssuer, payload)
+	return handleWith(t, mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), verifier, sessionStarter, payload)
 }
 
 // handleWith は、リポジトリポリシーを適用しない Handler で handleUnder を呼ぶ。
-func handleWith(t *testing.T, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, verifier oidcVerifier, tokenIssuer installationAccessTokenIssuer, payload []byte) invocation {
+func handleWith[S appSession](t *testing.T, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, verifier oidcVerifier, sessionStarter appSessionStarter[S], payload []byte) invocation {
 	t.Helper()
-	return handleUnder(t, authz.RepositoryPolicyNotEnforced, issuablePermissions, protectedRepositories, verifier, tokenIssuer, payload)
+	return handleUnder(t, authz.RepositoryPolicyNotEnforced, issuablePermissions, protectedRepositories, verifier, sessionStarter, payload)
 }
 
 // handleEnforced は、リポジトリポリシーを適用し、発行上限を `contents:read` にし、保護対象のない一覧を持つ Handler で handleUnder を呼ぶ。
-func handleEnforced(t *testing.T, verifier oidcVerifier, tokenIssuer installationAccessTokenIssuer, payload []byte) invocation {
+func handleEnforced[S appSession](t *testing.T, verifier oidcVerifier, sessionStarter appSessionStarter[S], payload []byte) invocation {
 	t.Helper()
-	return handleUnder(t, authz.RepositoryPolicyEnforced, mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), verifier, tokenIssuer, payload)
+	return handleUnder(t, authz.RepositoryPolicyEnforced, mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), verifier, sessionStarter, payload)
 }
 
 // handleUnder は Handle を呼び、応答とログの行を返す。
 // どのケースでも、資格情報、リポジトリポリシーの内容、panic の値が成功応答の token 以外に現れないことを確かめる。
-func handleUnder(t *testing.T, enforcement authz.RepositoryPolicyEnforcement, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, verifier oidcVerifier, tokenIssuer installationAccessTokenIssuer, payload []byte) invocation {
+func handleUnder[S appSession](t *testing.T, enforcement authz.RepositoryPolicyEnforcement, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, verifier oidcVerifier, sessionStarter appSessionStarter[S], payload []byte) invocation {
 	t.Helper()
 	var log bytes.Buffer
-	requestID, err := NewRequestID(lambdaRequestID)
-	if err != nil {
-		t.Fatalf("NewRequestID returned error: %v", err)
-	}
-	h := NewHandler(verifier, tokenIssuer, authz.NewConfig(allowedOwner(t), issuablePermissions, protectedRepositories, enforcement), slog.New(slog.NewJSONHandler(&log, nil)))
+	h := NewHandler(verifier, sessionStarter, authz.NewConfig(allowedOwner(t), issuablePermissions, protectedRepositories, enforcement), slog.New(slog.NewJSONHandler(&log, nil)))
 
-	b := h.Handle(t.Context(), requestID, payload)
+	b := h.Handle(t.Context(), testRequestID(t), payload)
 
 	decoded := decodeResponse(t, b)
 	withoutToken := map[string]any{}
@@ -76,6 +72,21 @@ func handleUnder(t *testing.T, enforcement authz.RepositoryPolicyEnforcement, is
 		logs = append(logs, record)
 	}
 	return invocation{response: decoded, logs: logs}
+}
+
+// newTestHandler は、認証に成功する OIDC Verifier と session を持ち、発行上限を `contents:read` にし、保護対象のない一覧を持つ Handler を作る。ログは捨てる。
+func newTestHandler(t *testing.T, enforcement authz.RepositoryPolicyEnforcement, session *appSessionStub) *Handler[*appSessionStub] {
+	t.Helper()
+	return NewHandler(&verifierStub{caller: verifiedCaller(t)}, session, authz.NewConfig(allowedOwner(t), mustNewIssuablePermissions(t, "contents:read"), noProtectedRepositories(t), enforcement), slog.New(slog.DiscardHandler))
+}
+
+func testRequestID(t *testing.T) RequestID {
+	t.Helper()
+	requestID, err := NewRequestID(lambdaRequestID)
+	if err != nil {
+		t.Fatalf("NewRequestID returned error: %v", err)
+	}
+	return requestID
 }
 
 // auditRecord は、ログの行のうち、ただ 1 行の監査記録を返す。

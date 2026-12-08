@@ -8,7 +8,7 @@ import (
 
 // AppJWT は、KMS Signer が作り、GitHub Client が GitHub API の認証に使う GitHub App JWT である。
 // 値を取り出す口を非公開にし、GitHub Client の外で値を読めないことを型で守る。
-// KMS Signer と Token Issuer は、この型を issuance.AppJWT として運ぶ。
+// KMS Signer と App セッションは、この型を issuance.AppJWT として運ぶ。
 type AppJWT struct {
 	credential.Redacted
 	// credential.Redacted の規則に従い、ポインタで持つ
@@ -37,7 +37,7 @@ func (j AppJWT) expose() string {
 	return *j.value
 }
 
-// appJWTOf は、KMS Signer と Token Issuer が運んだ GitHub App JWT を、この package の型に戻す。
+// appJWTOf は、KMS Signer と App セッションが運んだ GitHub App JWT を、この package の型に戻す。
 // NewAppJWT を参照できるのは Runtime Entry だけのため、ほかの型は渡らない。渡ればゼロ値になり、expose が止める。
 func appJWTOf(appJWT issuance.AppJWT) AppJWT {
 	j, _ := appJWT.(AppJWT)

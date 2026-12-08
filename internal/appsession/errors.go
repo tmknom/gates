@@ -1,4 +1,4 @@
-package tokenissuer
+package appsession
 
 import (
 	"github.com/tmknom/gates/internal/failure"

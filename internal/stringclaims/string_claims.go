@@ -1,5 +1,5 @@
 // Package stringclaims は、文字列の Claim の集合である。
-// Authorization が許可 Caller の Claim の条件と照合するのはこの値だけで、署名検証済みの Claims Set の全体を受け取らない。理由は Lambda Design の「Logical Components」に記述する。
+// 認可が許可 Caller の Claim の条件と照合するのはこの値だけで、署名検証済みの Claims Set の全体を受け取らない。理由は Lambda Design の「Logical Components」に記述する。
 package stringclaims
 
 import "maps"
