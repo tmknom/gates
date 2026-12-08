@@ -3,7 +3,6 @@ package tokenissuer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"reflect"
@@ -25,9 +24,9 @@ type repositoryPolicyGrantRecorder struct {
 	grantErr      error
 	// policyReadInstallations は、GrantPolicyRead が受け取った Installation を受け取った順に持つ
 	policyReadInstallations []authz.Installation
-	// grantInstallations と fetchResults は、GrantWithRepositoryPolicies が受け取った値を受け取った順に持つ
+	// grantInstallations と readings は、GrantWithRepositoryPolicies が受け取った値を受け取った順に持つ
 	grantInstallations []authz.Installation
-	fetchResults       [][]repositorypolicy.FetchResult
+	readings           [][]authz.RepositoryPolicyReading
 }
 
 // ポリシー読み取りトークンで読んだリポジトリポリシーで発行許可を確定し、利用者に返すトークンを返す。
@@ -66,10 +65,10 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_Returns
 	}
 }
 
-// Authorization の 2 つの確定に、解決した Installation と、要求の対象の順に並べた取得の結果を渡す。
+// Authorization の 2 つの確定に、解決した Installation と、要求の対象の順に並べたリポジトリポリシーの読み取り結果を渡す。
 //
 //trace:checks AC-AUTHZ-014
-func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PassesInstallationAndFetchResultsToAuthorization(t *testing.T) {
+func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PassesInstallationAndReadingsToAuthorization(t *testing.T) {
 	recorder := &repositoryPolicyGrantRecorder{t: t}
 
 	if _, _, err := newEnforcedTestTokenIssuer(t, &signerStub{}, newGitHubStub(t, enforcedRoutes(t))).IssueInstallationAccessToken(t.Context(), recorder); err != nil {
@@ -86,12 +85,12 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PassesI
 	if want := []authz.Installation{installation}; !reflect.DeepEqual(recorder.grantInstallations, want) {
 		t.Errorf("GrantWithRepositoryPolicies received installations %+v, want %+v", recorder.grantInstallations, want)
 	}
-	want := [][]repositorypolicy.FetchResult{{
-		repositorypolicy.Document(allowingDocumentOf("repo-b")),
-		repositorypolicy.Document(allowingDocumentOf("Example-Repo")),
+	want := [][]authz.RepositoryPolicyReading{{
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/repo-b"), mustRepositoryID(t, repositoryIDB), policydocument.ReadRepositoryPolicy(repositorypolicy.Document(allowingDocumentOf("repo-b")))),
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/Example-Repo"), mustRepositoryID(t, repositoryIDA), policydocument.ReadRepositoryPolicy(repositorypolicy.Document(allowingDocumentOf("Example-Repo")))),
 	}}
-	if !reflect.DeepEqual(recorder.fetchResults, want) {
-		t.Errorf("GrantWithRepositoryPolicies received fetch results %+v, want %+v", recorder.fetchResults, want)
+	if !reflect.DeepEqual(recorder.readings, want) {
+		t.Errorf("GrantWithRepositoryPolicies received readings %+v, want %+v", recorder.readings, want)
 	}
 }
 
@@ -222,10 +221,10 @@ func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_PolicyR
 	assertHidesValues(t, err)
 }
 
-// 利用者に返すトークンの実効対象の Repository ID が読んだ対象と違えば、トークンを返さずに失効を試みる。
+// 利用者に返すトークンの実効対象の Repository ID が、リポジトリポリシーを読んだリポジトリの Repository ID と違えば、トークンを返さずに失効を試みる。
 //
 //trace:checks AC-ISSUANCE-012
-func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_RevokesTokenWithRepositoryIDDifferentFromReadTarget(t *testing.T) {
+func TestTokenIssuer_IssueInstallationAccessToken_WithRepositoryPolicies_RevokesTokenWithRepositoryIDDifferentFromReadRepository(t *testing.T) {
 	tests := []struct {
 		name       string
 		revocation http.HandlerFunc
@@ -398,18 +397,14 @@ func (g *repositoryPolicyGrantRecorder) GrantPolicyRead(installation authz.Insta
 	return authz.GrantPolicyRead(inputs.request, authz.NewConfig(allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced), installation)
 }
 
-func (g *repositoryPolicyGrantRecorder) GrantWithRepositoryPolicies(installation authz.Installation, fetchResults []repositorypolicy.FetchResult) (authz.TokenGrant, error) {
+func (g *repositoryPolicyGrantRecorder) GrantWithRepositoryPolicies(installation authz.Installation, readings []authz.RepositoryPolicyReading) (authz.TokenGrant, error) {
 	g.grantInstallations = append(g.grantInstallations, installation)
-	g.fetchResults = append(g.fetchResults, fetchResults)
+	g.readings = append(g.readings, readings)
 	if g.grantErr != nil {
 		return authz.TokenGrant{}, g.grantErr
 	}
-	policyStates := make([]repositorypolicy.State, len(fetchResults))
-	for j, fetchResult := range fetchResults {
-		policyStates[j] = policydocument.ReadRepositoryPolicy(fetchResult)
-	}
 	inputs := newGrantInputs(g.t, contentsRead)
-	return authz.GrantWithRepositoryPolicies(inputs.request, authz.NewConfig(allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced), installation, policyStates)
+	return authz.GrantWithRepositoryPolicies(inputs.request, authz.NewConfig(allowedOwner(g.t), inputs.issuablePermissions, noProtectedRepositories(g.t), authz.RepositoryPolicyEnforced), installation, readings)
 }
 
 func (g *repositoryPolicyGrantRecorder) Grant(authz.Installation) (authz.TokenGrant, error) {
@@ -434,9 +429,4 @@ func policyReadIssuanceWithMarker() map[string]any {
 	response := recordedPolicyReadIssuance()
 	response["token"] = policyReadTokenMarker
 	return response
-}
-
-// allowingDocumentOf は、Caller（example-repo）の contents:read を許す、どの対象の文書かを見分けられるリポジトリポリシーの文書である。
-func allowingDocumentOf(repo string) string {
-	return fmt.Sprintf("version: v1alpha1\npolicy:\n  - claims:\n      repository_id: \"%d\"\n      repository: %s/example-repo\n    permissions:\n      contents: read\n# %s %s\n", repositoryIDA, allowedOwnerName, documentMarker, repo)
 }

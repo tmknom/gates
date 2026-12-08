@@ -17,6 +17,7 @@ import (
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/nonzero"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
 )
@@ -36,10 +37,10 @@ func TestReadRepositoryPolicies_ReadsAllTargets(t *testing.T) {
 	if outcome != revocation.Succeeded {
 		t.Errorf("outcome = %v, want %v", outcome, revocation.Succeeded)
 	}
-	// 要求の対象の順に、要求の表記で、照合済みの実効対象の Repository ID を持つ
-	want := []repositoryPolicyReading{
-		{target: policyReadTarget{fullName: mustParseFullName(t, allowedOwnerName+"/repo-b"), repositoryID: mustRepositoryID(t, repositoryIDB)}, fetchResult: repositorypolicy.Document(documentOf("repo-b"))},
-		{target: policyReadTarget{fullName: mustParseFullName(t, allowedOwnerName+"/Example-Repo"), repositoryID: mustRepositoryID(t, repositoryIDA)}, fetchResult: repositorypolicy.Document(documentOf("Example-Repo"))},
+	// 要求の対象の順に、要求の表記で、照合済みの実効対象の Repository ID と、取得した文書を読んだ状態を持つ
+	want := []authz.RepositoryPolicyReading{
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/repo-b"), mustRepositoryID(t, repositoryIDB), policydocument.ReadRepositoryPolicy(repositorypolicy.Document(documentOf("repo-b")))),
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/Example-Repo"), mustRepositoryID(t, repositoryIDA), policydocument.ReadRepositoryPolicy(repositorypolicy.Document(documentOf("Example-Repo")))),
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("readings = %+v, want %+v", got, want)
@@ -72,9 +73,12 @@ func TestReadRepositoryPolicies_ContinuesAfterNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readRepositoryPolicies returned error: %v", err)
 	}
-	fetchResults := []repositorypolicy.FetchResult{got[0].fetchResult, got[1].fetchResult}
-	if want := []repositorypolicy.FetchResult{repositorypolicy.NotFound(), repositorypolicy.Document(documentOf("Example-Repo"))}; !reflect.DeepEqual(fetchResults, want) {
-		t.Errorf("fetch results = %+v, want %+v", fetchResults, want)
+	want := []authz.RepositoryPolicyReading{
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/repo-b"), mustRepositoryID(t, repositoryIDB), repositorypolicy.PolicyNotFound()),
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/Example-Repo"), mustRepositoryID(t, repositoryIDA), policydocument.ReadRepositoryPolicy(repositorypolicy.Document(documentOf("Example-Repo")))),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("readings = %+v, want %+v", got, want)
 	}
 }
 
@@ -393,7 +397,7 @@ func TestReadRepositoryPolicies_DoesNotExposeTokenOrDocument(t *testing.T) {
 }
 
 // readPoliciesFrom は、stub に向けた Token Issuer で、requestedRepositories を対象とする取得の段階を呼ぶ。
-func readPoliciesFrom(ctx context.Context, t *testing.T, stub *gitHubStub) ([]repositoryPolicyReading, revocation.Outcome, error) {
+func readPoliciesFrom(ctx context.Context, t *testing.T, stub *gitHubStub) ([]authz.RepositoryPolicyReading, revocation.Outcome, error) {
 	t.Helper()
 	return newEnforcedTestTokenIssuer(t, &signerStub{}, stub).readRepositoryPolicies(ctx, github.NewAppJWT(appJWTMarker), policyReadGrant(t))
 }

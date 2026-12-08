@@ -263,7 +263,7 @@ func TestAuthorizations_JudgeProtectedRepositoriesWithTheGivenClaims(t *testing.
 	protectedRepositories := testProtectedRepositories(t)
 	req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
 	installation := mustNewInstallation(t, allowedOwnerID, false)
-	allowing := []repositorypolicy.State{repositoryPolicyAllowing(t, callerRepositoryID, callerRepository, contentsRead)}
+	allowing := readingsOf(t, []string{"Example-Org/app"}, []repositorypolicy.State{repositoryPolicyAllowing(t, callerRepositoryID, callerRepository, contentsRead)})
 	authorizations := []struct {
 		name      string
 		authorize func(c caller.Caller, claims stringclaims.StringClaims) error

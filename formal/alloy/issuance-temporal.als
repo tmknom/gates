@@ -313,8 +313,8 @@ pred CallIssueApi[i: Invocation] {
 }
 
 // A valid response passes every check, the Repository ID check against the
-// Policy Read Token included; a re-created target fails that check, so its
-// response is invalid and goes through `ReceivedInvalidKnown`.
+// read repositories the Token Grant holds included; a re-created target fails
+// that check, so its response is invalid and goes through `ReceivedInvalidKnown`.
 pred ReceivedValid[i: Invocation] {
   phaseOf[i] = IssueRequested
   not has[i, TargetRecreated] or variant[WithoutRepositoryIdMatch]
@@ -550,7 +550,8 @@ assert PolicyTokenRevokeAttempted {
 }
 
 // A target re-created after its Repository Policy was read gets no returned
-// token: the Repository ID check against the Policy Read Token fails.
+// token: the Repository ID check against the read repositories the Token
+// Grant holds fails.
 pred noReturnForRecreatedTarget {
   always (all i: Invocation | has[i, Delivered] implies not has[i, TargetRecreated])
 }

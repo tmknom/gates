@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"log"
 	"maps"
@@ -160,6 +161,11 @@ func repositoryPolicyFileOf(t *testing.T, document string) string {
 // documentOf は、どの対象の文書かを見分けられるリポジトリポリシーの文書である。
 func documentOf(repo string) string {
 	return "version: v1alpha1\npolicy: []\n# " + documentMarker + " " + repo + "\n"
+}
+
+// allowingDocumentOf は、Caller（example-repo）の contents:read を許す、どの対象の文書かを見分けられるリポジトリポリシーの文書である。
+func allowingDocumentOf(repo string) string {
+	return fmt.Sprintf("version: v1alpha1\npolicy:\n  - claims:\n      repository_id: \"%d\"\n      repository: %s/example-repo\n    permissions:\n      contents: read\n# %s %s\n", repositoryIDA, allowedOwnerName, documentMarker, repo)
 }
 
 // issuanceByKind は、発行の経路で、要求の本文が single_file の権限を含めば policyRead を、含まなければ token を呼ぶハンドラである。

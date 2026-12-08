@@ -70,6 +70,11 @@ func ParseRepositoryID(s string) (RepositoryID, error) {
 	return NewRepositoryID(value)
 }
 
+// IsZero は、NewRepositoryID か ParseRepositoryID を経ていないゼロ値かを返す。
+func (id RepositoryID) IsZero() bool {
+	return id.value == 0
+}
+
 // Int64 は、ID の値を返す。
 func (id RepositoryID) Int64() int64 {
 	return id.value

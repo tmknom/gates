@@ -21,12 +21,14 @@ var (
 
 // 呼び出し側の誤りの拒否の理由の条件である。内部障害にする理由は Lambda Design の「Failure Handling」に記述する。
 var (
-	conditionConfigNotInitialized       = failure.NewCondition("authorization config is not initialized")
-	conditionTokenRequestNotInitialized = failure.NewCondition("authenticated token request is not initialized")
-	conditionPolicyReadEnforcement      = failure.NewCondition("policy read grant requires repository policy enforcement")
-	conditionGrantEnforcement           = failure.NewCondition("token grant requires repository policies under repository policy enforcement")
-	conditionPoliciesNotEnforced        = failure.NewCondition("repository policies are not used without repository policy enforcement")
-	conditionPolicyStatesCount          = failure.NewCondition("repository policy states count does not match repositories")
+	conditionConfigNotInitialized        = failure.NewCondition("authorization config is not initialized")
+	conditionTokenRequestNotInitialized  = failure.NewCondition("authenticated token request is not initialized")
+	conditionPolicyReadEnforcement       = failure.NewCondition("policy read grant requires repository policy enforcement")
+	conditionGrantEnforcement            = failure.NewCondition("token grant requires repository policies under repository policy enforcement")
+	conditionPoliciesNotEnforced         = failure.NewCondition("repository policies are not used without repository policy enforcement")
+	conditionPolicyReadingsCount         = failure.NewCondition("repository policy readings count does not match repositories")
+	conditionPolicyReadingsOrder         = failure.NewCondition("repository policy readings are not in the order of repositories")
+	conditionPolicyReadingNotInitialized = failure.NewCondition("repository policy reading is not initialized")
 )
 
 // denied は、条件 c で拒否した認可拒否の失敗を作る。

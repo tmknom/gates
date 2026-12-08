@@ -1,12 +1,14 @@
 package authz_test
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 )
@@ -33,6 +35,10 @@ func TestGrant(t *testing.T) {
 	}
 	if !grant.Permissions().Equal(want) {
 		t.Error("Permissions() is not equal to the requested permissions")
+	}
+	// 適用しないデプロイの発行許可は、照合で読んだリポジトリの Repository ID と比べさせない
+	if ids, ok := grant.ReadRepositoryIDs(); ok {
+		t.Errorf("ReadRepositoryIDs() = %v, true, want no repository ids", ids)
 	}
 }
 
@@ -197,8 +203,12 @@ func TestGrantWithRepositoryPolicies(t *testing.T) {
 	requested := map[string]string{"contents": "write"}
 	req := mustTokenRequest(t, []string{"Example-Org/App", "example-org/lib"}, requested)
 	allowing := repositoryPolicyAllowing(t, callerRepositoryID, callerRepository, policyAllowedPermissions)
+	readings := []authz.RepositoryPolicyReading{
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, "Example-Org/App"), mustRepositoryID(t, 7001), allowing),
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, "example-org/lib"), mustRepositoryID(t, 7002), allowing),
+	}
 
-	grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), repeatPolicyState(2, allowing))
+	grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), readings)
 	if err != nil {
 		t.Fatalf("GrantWithRepositoryPolicies() returned error: %v", err)
 	}
@@ -213,6 +223,14 @@ func TestGrantWithRepositoryPolicies(t *testing.T) {
 	if !grant.Permissions().Equal(want) {
 		t.Error("Permissions() is not equal to the requested permissions")
 	}
+	// 対象の順に、各対象のリポジトリポリシーを読んだリポジトリの Repository ID を持つ
+	ids, ok := grant.ReadRepositoryIDs()
+	if !ok {
+		t.Fatal("ReadRepositoryIDs() returned no repository ids")
+	}
+	if got, want := repositoryIDValues(ids), []int64{7001, 7002}; !slices.Equal(got, want) {
+		t.Errorf("ReadRepositoryIDs() = %v, want %v", got, want)
+	}
 }
 
 // Caller の自分のリポジトリも、ほかの対象と同じくリポジトリポリシーで判定し、許されれば発行する。
@@ -222,14 +240,14 @@ func TestGrantWithRepositoryPolicies_CallerOwnRepository(t *testing.T) {
 	req := mustTokenRequest(t, []string{callerRepository}, contentsRead)
 	allowing := repositoryPolicyAllowing(t, callerRepositoryID, callerRepository, policyAllowedPermissions)
 
-	grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), repeatPolicyState(1, allowing))
+	grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), readingsOf(t, []string{callerRepository}, []repositorypolicy.State{allowing}))
 	if err != nil {
 		t.Fatalf("GrantWithRepositoryPolicies() returned error: %v", err)
 	}
 	assertRepositories(t, grant.Repositories(), []string{callerRepository})
 }
 
-// 拒否の理由の区別と文言は repositorypolicy が検証する。ここでは、対象の位置を添えた拒否、取得の結果の件数、条件の順序を確かめる。
+// 拒否の理由の区別と文言は repositorypolicy が検証する。ここでは、対象の位置を添えた拒否、読み取り結果の件数と順序、条件の順序を確かめる。
 //
 //trace:checks AC-AUTHZ-014 AC-AUTHZ-015 AC-AUTHZ-016
 func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
@@ -243,9 +261,11 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 		enforcement  authz.RepositoryPolicyEnforcement
 		suspended    bool
 		policyStates []repositorypolicy.State
-		want         failure.Kind
-		notWant      failure.Kind
-		wantReason   string
+		// readRepositories は、読み取り結果の対象の完全名である。空なら repositories と同じにする
+		readRepositories []string
+		want             failure.Kind
+		notWant          failure.Kind
+		wantReason       string
 	}{
 		{
 			name:         "second repository whose policy has no matching allowed caller is denied with its position",
@@ -271,22 +291,34 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 			wantReason:   "internal failure: repositories[0]: repository policy state is not initialized",
 		},
 		{
-			name:         "one fewer repository policy state than repositories is an internal failure",
+			name:         "one fewer repository policy reading than repositories is an internal failure",
 			repositories: []string{"Example-Org/app", "Example-Org/lib"}, permissions: contentsRead,
-			enforcement:  authz.RepositoryPolicyEnforced,
-			policyStates: []repositorypolicy.State{allowing},
-			want:         failure.KindInternalFailure,
-			notWant:      failure.KindAuthorizationDenied,
-			wantReason:   "internal failure: repository policy states count does not match repositories",
+			enforcement:      authz.RepositoryPolicyEnforced,
+			policyStates:     []repositorypolicy.State{allowing},
+			readRepositories: []string{"Example-Org/app"},
+			want:             failure.KindInternalFailure,
+			notWant:          failure.KindAuthorizationDenied,
+			wantReason:       "internal failure: repository policy readings count does not match repositories",
 		},
 		{
-			name:         "one more repository policy state than repositories is an internal failure",
+			name:         "one more repository policy reading than repositories is an internal failure",
 			repositories: []string{"Example-Org/app"}, permissions: contentsRead,
-			enforcement:  authz.RepositoryPolicyEnforced,
-			policyStates: []repositorypolicy.State{allowing, allowing},
-			want:         failure.KindInternalFailure,
-			notWant:      failure.KindAuthorizationDenied,
-			wantReason:   "internal failure: repository policy states count does not match repositories",
+			enforcement:      authz.RepositoryPolicyEnforced,
+			policyStates:     []repositorypolicy.State{allowing, allowing},
+			readRepositories: []string{"Example-Org/app", "Example-Org/lib"},
+			want:             failure.KindInternalFailure,
+			notWant:          failure.KindAuthorizationDenied,
+			wantReason:       "internal failure: repository policy readings count does not match repositories",
+		},
+		{
+			name:         "repository policy readings in another order than repositories are an internal failure",
+			repositories: []string{"Example-Org/app", "Example-Org/lib"}, permissions: contentsRead,
+			enforcement:      authz.RepositoryPolicyEnforced,
+			policyStates:     []repositorypolicy.State{allowing, allowing},
+			readRepositories: []string{"Example-Org/lib", "Example-Org/app"},
+			want:             failure.KindInternalFailure,
+			notWant:          failure.KindAuthorizationDenied,
+			wantReason:       "internal failure: repository policy readings are not in the order of repositories",
 		},
 		{
 			name:         "caller own repository whose policy does not allow the caller is denied",
@@ -343,14 +375,15 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 			wantReason:   "suspended",
 		},
 		{
-			name:         "suspended installation with fewer repository policy states is denied as installation unavailable",
+			name:         "suspended installation with fewer repository policy readings is denied as installation unavailable",
 			repositories: []string{"Example-Org/app", "Example-Org/lib"}, permissions: contentsRead,
-			suspended:    true,
-			enforcement:  authz.RepositoryPolicyEnforced,
-			policyStates: []repositorypolicy.State{allowing},
-			want:         failure.KindInstallationUnavailable,
-			notWant:      failure.KindAuthorizationDenied,
-			wantReason:   "suspended",
+			suspended:        true,
+			enforcement:      authz.RepositoryPolicyEnforced,
+			policyStates:     []repositorypolicy.State{allowing},
+			readRepositories: []string{"Example-Org/app"},
+			want:             failure.KindInstallationUnavailable,
+			notWant:          failure.KindAuthorizationDenied,
+			wantReason:       "suspended",
 		},
 		{
 			name:         "request without repository policy enforcement is an internal failure",
@@ -381,8 +414,12 @@ func TestGrantWithRepositoryPolicies_Denied(t *testing.T) {
 			if want == 0 {
 				want, notWant = failure.KindAuthorizationDenied, failure.KindInstallationUnavailable
 			}
+			readRepositories := tt.readRepositories
+			if readRepositories == nil {
+				readRepositories = tt.repositories
+			}
 			req := mustTokenRequest(t, tt.repositories, tt.permissions)
-			grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, tt.enforcement), mustNewInstallation(t, allowedOwnerID, tt.suspended), tt.policyStates)
+			grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), authz.NewConfig(owner, issuablePermissions, protectedRepositories, tt.enforcement), mustNewInstallation(t, allowedOwnerID, tt.suspended), readingsOf(t, readRepositories, tt.policyStates))
 			if !hasKind(err, want) {
 				t.Fatalf("GrantWithRepositoryPolicies() error = %v, want %v", err, want)
 			}
@@ -417,7 +454,7 @@ func TestGrantWithRepositoryPolicies_ErrorDoesNotContainValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := mustTokenRequest(t, []string{secretTarget}, contentsRead)
 			claims := callerClaimsWith(map[string]string{"repository_id": strconv.Itoa(secretCallerID), "repository": "Example-Org/" + secretCallerName})
-			_, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), claims, req), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), []repositorypolicy.State{tt.policyState})
+			_, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), claims, req), authz.NewConfig(mustNewAllowedOwner(t, allowedOwnerID, allowedOwnerName), mustNewIssuablePermissions(t, issuablePermissionNotations...), noProtectedRepositories(t), authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), readingsOf(t, []string{secretTarget}, []repositorypolicy.State{tt.policyState}))
 			if err == nil {
 				t.Fatal("GrantWithRepositoryPolicies() returned no error")
 			}
@@ -427,6 +464,24 @@ func TestGrantWithRepositoryPolicies_ErrorDoesNotContainValues(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// 読んだリポジトリの Repository ID を持たない読み取り結果は、構築関数を経ていない呼び出し側の誤りで、照合で比べる相手にならないため、状態によらず内部障害で拒否する。
+func TestGrantWithRepositoryPolicies_ReadingOfZeroRepositoryIDIsInternalFailure(t *testing.T) {
+	allowing := repositoryPolicyAllowing(t, callerRepositoryID, callerRepository, policyAllowedPermissions)
+	reading := authz.NewRepositoryPolicyReading(mustParseFullName(t, "Example-Org/app"), githubid.RepositoryID{}, allowing)
+	req := mustTokenRequest(t, []string{"Example-Org/app"}, contentsRead)
+
+	grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, req), testConfig(t, authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), []authz.RepositoryPolicyReading{reading})
+	if !hasKind(err, failure.KindInternalFailure) {
+		t.Fatalf("GrantWithRepositoryPolicies() error = %v, want %v", err, failure.KindInternalFailure)
+	}
+	if want := "internal failure: repository policy reading is not initialized"; err.Error() != want {
+		t.Errorf("GrantWithRepositoryPolicies() error = %q, want %q", err, want)
+	}
+	if !grant.IsZero() {
+		t.Error("GrantWithRepositoryPolicies() returned a non-zero TokenGrant with an error")
 	}
 }
 

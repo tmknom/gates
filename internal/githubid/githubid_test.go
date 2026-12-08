@@ -76,6 +76,19 @@ func TestOwnerID_IsZero(t *testing.T) {
 	}
 }
 
+func TestRepositoryID_IsZero(t *testing.T) {
+	id, err := githubid.NewRepositoryID(1)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if id.IsZero() {
+		t.Error("IsZero() = true for a created repository id, want false")
+	}
+	if !(githubid.RepositoryID{}).IsZero() {
+		t.Error("IsZero() = false for the zero repository id, want true")
+	}
+}
+
 func TestInstallationID_IsZero(t *testing.T) {
 	id, err := githubid.NewInstallationID(1)
 	if err != nil {

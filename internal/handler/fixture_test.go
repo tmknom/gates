@@ -21,7 +21,6 @@ import (
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
-	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
@@ -86,7 +85,7 @@ func (a notEnforcedAuthorization) GrantPolicyRead(authz.Installation) (authz.Pol
 	return authz.PolicyReadGrant{}, nil
 }
 
-func (a notEnforcedAuthorization) GrantWithRepositoryPolicies(authz.Installation, []repositorypolicy.FetchResult) (authz.TokenGrant, error) {
+func (a notEnforcedAuthorization) GrantWithRepositoryPolicies(authz.Installation, []authz.RepositoryPolicyReading) (authz.TokenGrant, error) {
 	a.t.Error("GrantWithRepositoryPolicies was called without repository policy enforcement")
 	return authz.TokenGrant{}, nil
 }
