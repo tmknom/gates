@@ -18,7 +18,7 @@ const maxRepositoriesUnderEnforcement = 10
 // 保護対象の一覧はリポジトリ名だけで保護対象を見分けるため、オーナー名の条件を通った要求だけを渡す。
 // claims は、c を確定した JWT の署名検証済みの Claims Set の文字列の Claim の集合で、保護対象の条件の許可 Caller との照合に使う（RULE-017）。
 // リポジトリポリシーの条件（RULE-016）は、取得したリポジトリポリシーを要するため判定しない。
-// 返す error は認可拒否の failure.Failure である。
+// 返す error は認可拒否か、呼び出し側の誤りによる内部障害の failure.Failure である。
 func Authorize(c caller.Caller, claims stringclaims.StringClaims, req request.TokenRequest, allowedOwner AllowedOwner, issuablePermissions permission.IssuablePermissions, protectedRepositories protected.Repositories, enforcement RepositoryPolicyEnforcement) error {
 	if c.OwnerID() != allowedOwner.ID() {
 		return denied(conditionCallerOwnerID)
@@ -35,6 +35,10 @@ func Authorize(c caller.Caller, claims stringclaims.StringClaims, req request.To
 		return denied(conditionIssuablePermissions)
 	}
 	if reason, isDenied := protectedRepositories.Authorize(claims, req.Repositories(), req.Permissions()); isDenied {
+		// ゼロ値の一覧での拒否を内部障害にする理由は Lambda Design の「Failure Handling」に記述する
+		if protectedRepositories.IsZero() {
+			return failure.InternalFailure(reason)
+		}
 		return failure.AuthorizationDenied(reason)
 	}
 	switch enforcement {
@@ -46,6 +50,6 @@ func Authorize(c caller.Caller, claims stringclaims.StringClaims, req request.To
 		}
 		return nil
 	default:
-		return denied(conditionEnforcementUnknown)
+		return misused(conditionEnforcementUnknown)
 	}
 }
