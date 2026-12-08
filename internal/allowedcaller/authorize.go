@@ -37,8 +37,8 @@ func (s Set) Authorize(claims stringclaims.StringClaims, permissions permission.
 	bothRequired := false
 	idOnly, repositoryOnly := -1, -1
 	for k, a := range s.callers {
-		repositoryIDMatches := matchesClaim(claims, repositoryIDClaim, a.repositoryID)
-		repositoryMatches := matchesClaim(claims, repositoryClaim, a.repository)
+		repositoryIDMatches := matchesClaim(claims, repositoryIDClaim, a.condition.repositoryID)
+		repositoryMatches := matchesClaim(claims, repositoryClaim, a.condition.repository)
 		switch {
 		case repositoryIDMatches && repositoryMatches && a.othersMatch(claims):
 			matchedLimits = append(matchedLimits, a.limit)
@@ -72,8 +72,8 @@ func (s Set) Authorize(claims stringclaims.StringClaims, permissions permission.
 }
 
 // othersMatch は、repository_id と repository を除く Claim の条件の組が、どれも Claims Set と一致するかを返す。
-func (a allowedCaller) othersMatch(claims stringclaims.StringClaims) bool {
-	for _, pair := range a.others {
+func (a AllowedCaller) othersMatch(claims stringclaims.StringClaims) bool {
+	for _, pair := range a.condition.others {
 		if !matchesClaim(claims, pair.Name, pair.Value) {
 			return false
 		}

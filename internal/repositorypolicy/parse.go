@@ -3,6 +3,7 @@ package repositorypolicy
 import (
 	"github.com/tmknom/gates/internal/allowedcaller"
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/strictyaml"
 )
 
@@ -27,7 +28,7 @@ func parse(document string) (set allowedcaller.Set, reason failure.Reason, rejec
 	if version, ok := strictyaml.ReadString(fields["version"], "version", &c); ok && version != formatVersion {
 		c.Add("version is not supported")
 	}
-	set = allowedcaller.Read(fields["policy"], "policy", &c)
+	set = policydocument.ReadAllowedCallers(fields["policy"], "policy", &c)
 	if len(c.List()) > 0 {
 		return allowedcaller.Set{}, failure.NewReason(conditionInvalid), true
 	}

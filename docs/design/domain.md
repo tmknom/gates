@@ -211,6 +211,9 @@ Claim の条件に `repository_id` と `repository` を必ず含めるのは、�
 `repository_id` だけを照合すれば、ID を書き誤った許可 Caller は、名前の示すリポジトリとは別のリポジトリを許可したまま誰にも気付かれません（推論）。
 両方を求めれば、どちらを書き誤っても、その許可 Caller はどの Caller にも当たらなくなり、拒否に倒れます（推論：GitHub が JWT に現在の完全名を入れる場合。GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-NAME-OBSERVED の観測による）。
 
+Claim の条件は名前と値の組の列から、許可 Caller は Claim の条件と権限の上限から、許可 Caller の集合は許可 Caller の列から、文書の書式によらずに作ります。
+[INV-016 保護対象の一覧](#inv-016-保護対象の一覧)と [INV-017 リポジトリポリシー](#inv-017-リポジトリポリシー)のうち、Claim の条件の名前が重複せず `repository_id` と `repository` を含むことと、集合の中で Claim の条件がまったく同じ許可 Caller が重複しないことは、これらの値を作る時点で確かめます。
+
 文字列の Claim の集合と要求の Permissions を許可 Caller の集合に当てはめた結果を、**許可 Caller の判定結果**（Allowed Caller Verdict）と呼びます。
 判定結果は次のどれか一つで、許すのは最初の結果だけです（拒否の理由の文言と優先の順は Lambda Design §6 が定める）。
 

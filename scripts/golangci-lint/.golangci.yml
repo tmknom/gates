@@ -160,7 +160,6 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/githubid$
-            - github.com/tmknom/gates/internal/permission$
             - github.com/tmknom/gates/internal/repository$
             - go.yaml.in/yaml/v3$
           deny:
@@ -168,7 +167,7 @@ linters:
               desc: internal/strictyaml must not communicate
             - pkg: crypto/tls
               desc: internal/strictyaml must not communicate
-        # 許可 Caller の集合は通信せず、文書の読み取りとドメインの値の package だけを参照する
+        # 許可 Caller の集合は通信せず、ドメインの値の package と、構築関数を経ていない値を止める internal/nonzero だけを参照する。文書の書式を知らずに値を作れるよう、文書の読み取りを参照しない
         allowedcaller-dependencies:
           list-mode: strict
           files:
@@ -176,14 +175,32 @@ linters:
             - "!**/actions/issue-token/**"
           allow:
             - $gostd
+            - github.com/tmknom/gates/internal/nonzero$
             - github.com/tmknom/gates/internal/permission$
             - github.com/tmknom/gates/internal/stringclaims$
-            - github.com/tmknom/gates/internal/strictyaml$
           deny:
             - pkg: net
               desc: internal/allowedcaller must not communicate
             - pkg: crypto/tls
               desc: internal/allowedcaller must not communicate
+        # 文書の構文木から値を作る読み取りは通信せず、文書の読み取り、許可 Caller の集合、ドメインの値の package だけを参照する。
+        # テストは、読んだ集合を判定で確かめるため、文字列の Claim の集合を参照する
+        policydocument-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/policydocument/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/allowedcaller$
+            - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/stringclaims$
+            - github.com/tmknom/gates/internal/strictyaml$
+          deny:
+            - pkg: net
+              desc: internal/policydocument must not communicate
+            - pkg: crypto/tls
+              desc: internal/policydocument must not communicate
         # 保護対象の一覧は通信せず、文書の読み取り、許可 Caller の集合、ドメインの値の package だけを参照する
         protected-dependencies:
           list-mode: strict
@@ -196,6 +213,7 @@ linters:
             - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/githubid$
             - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/policydocument$
             - github.com/tmknom/gates/internal/repository$
             - github.com/tmknom/gates/internal/stringclaims$
             - github.com/tmknom/gates/internal/strictyaml$
@@ -216,6 +234,7 @@ linters:
             - github.com/tmknom/gates/internal/allowedcaller$
             - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/policydocument$
             - github.com/tmknom/gates/internal/stringclaims$
             - github.com/tmknom/gates/internal/strictyaml$
           deny:

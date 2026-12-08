@@ -4,29 +4,46 @@ import (
 	"testing"
 
 	"github.com/tmknom/gates/internal/permission"
-	"github.com/tmknom/gates/internal/strictyaml"
 )
 
-// read は、キー policy だけを持つ文書の policy の値を Read で読み、集合と条件を返す。
-func read(t *testing.T, document string) (Set, []string) {
-	t.Helper()
-	var c strictyaml.Conditions
-	root, ok := strictyaml.Decode(document, &c)
-	fields := strictyaml.ReadFields(root, "", []string{"policy"}, &c)
-	if !ok || len(c.List()) > 0 {
-		t.Fatalf("document %q has conditions %q before Read", document, c.List())
+// pairs は、名前と値を交互に並べた列から、Claim の条件の組の列を作る。
+func pairs(nameValues ...string) []ClaimConditionPair {
+	result := make([]ClaimConditionPair, 0, len(nameValues)/2)
+	for i := 0; i+1 < len(nameValues); i += 2 {
+		result = append(result, ClaimConditionPair{Name: nameValues[i], Value: nameValues[i+1]})
 	}
-	set := Read(fields["policy"], "policy", &c)
-	return set, c.List()
+	return result
 }
 
-func mustRead(t *testing.T, document string) Set {
+func mustNewAllowedCaller(t *testing.T, condition []ClaimConditionPair, levels map[string]string) AllowedCaller {
 	t.Helper()
-	set, conditions := read(t, document)
-	if len(conditions) > 0 {
-		t.Fatalf("Read returned conditions %q", conditions)
+	c, invalid := NewClaimCondition(condition)
+	if invalid != nil {
+		t.Fatalf("NewClaimCondition(%q) returned %+v", condition, invalid)
+	}
+	return NewAllowedCaller(c, mustNewLimit(t, levels))
+}
+
+func mustNewSet(t *testing.T, callers ...AllowedCaller) Set {
+	t.Helper()
+	set, duplicate := NewSet(callers)
+	if duplicate != nil {
+		t.Fatalf("NewSet returned duplicates %v", duplicate.Indexes)
 	}
 	return set
+}
+
+func mustNewLimit(t *testing.T, levels map[string]string) permission.Limit {
+	t.Helper()
+	entries := make([]permission.LimitEntry, 0, len(levels))
+	for name, level := range levels {
+		entries = append(entries, permission.LimitEntry{Name: name, Level: level})
+	}
+	limit, err := permission.NewLimit(entries)
+	if err != nil {
+		t.Fatalf("NewLimit(%v) returned error: %v", levels, err)
+	}
+	return limit
 }
 
 func mustNewPermissions(t *testing.T, levels map[string]string) permission.Permissions {
