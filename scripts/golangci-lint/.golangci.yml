@@ -96,15 +96,24 @@ linters:
         linters:
           - forbidigo
         text: "only internal/signer may create a KMS request ID or a KMS error code"
-      # GitHub Client 自身は非公開の expose で値を読むため、除外はテストだけに置く
-      - path: ^internal/github/.*_test\.go$
+      # 発行結果とその中のトークンは GitHub Client が発行応答から作る。照合のテストは、発行応答を経ずに値から作る
+      - path: ^internal/(github/|issuance/.*_test\.go$)
         linters:
           - forbidigo
-        text: "only internal/handler may expose the installation access token"
-      - path: ^internal/handler/
+        text: "only internal/github may create an issuance result or a token in it"
+      # 資格情報の型のテストは、伏せた値を取り出して確かめる
+      - path: ^internal/(handler/|github/|issuance/.*_test\.go$)
         linters:
           - forbidigo
-        text: "only internal/handler may expose the installation access token"
+        text: "only internal/handler and internal/github may expose the installation access token"
+      # Expose という名前の呼び出しを許す package は、資格情報ごとの規則が許す package の和である。
+      # ルートのモジュールは internal/handler、internal/github、internal/authn と、internal/issuance と internal/request のテスト。
+      # Docker Action のモジュールは internal/oidc、internal/request、internal/awsapi、internal/issue、internal/githubapi、internal/workflow と、internal/credential と internal/response のテスト。
+      # path はモジュールのルートを基準にするため、Docker Action の internal/request を許すと、ルートの internal/request の本体も許される
+      - path: ^internal/(handler/|github/|authn/|oidc/|request/|awsapi/|issue/|githubapi/|workflow/|(issuance|credential|response)/.*_test\.go$)
+        linters:
+          - forbidigo
+        text: "only the packages allowed for a credential may call Expose"
       # internal/nonzero は panic してよい唯一の package である。テストは対象にし、準備の失敗は t.Fatal や t.Error で示す
       - path: ^internal/nonzero/nonzero\.go$
         linters:
@@ -283,7 +292,39 @@ linters:
               desc: input, fixed configuration, authorization, and domain value packages must not communicate
             - pkg: github.com/
               desc: input, fixed configuration, authorization, and domain value packages must not depend on external libraries
-        # Token Issuer は通信を GitHub Client と KMS Signer に任せ、自らは通信しない。テストは発行結果を GitHub Client の発行応答から作るため、対象から外す
+        # 照合は、発行結果を GitHub の応答の表現を知らずに作れる値にし、照合の規則を値で確かめられるようにするため、認可の値、ドメインの値、失敗、資格情報を伏せる型、構築関数を経ていない値を止める internal/nonzero だけを参照する。
+        # GitHub Client は発行結果を作るために照合を参照し、照合は GitHub Client を参照しない。テストは許可を認可の確定関数で作るため、要求と Caller の package も参照し、対象から外す
+        issuance-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/issuance/**"
+            - "!$test"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/authz$
+            - github.com/tmknom/gates/internal/credential$
+            - github.com/tmknom/gates/internal/failure$
+            - github.com/tmknom/gates/internal/githubid$
+            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/permission$
+            - github.com/tmknom/gates/internal/protected$
+            - github.com/tmknom/gates/internal/repository$
+            - github.com/tmknom/gates/internal/repositorypolicy$
+        # 照合とそのテストは通信せず、GitHub Client を参照しない。照合の規則を、発行応答を経ずに発行結果を値として作るテストで確かめるため
+        issuance-no-communication:
+          list-mode: lax
+          files:
+            - "**/internal/issuance/**"
+            - "!**/actions/issue-token/**"
+          deny:
+            - pkg: net
+              desc: internal/issuance must not communicate
+            - pkg: crypto/tls
+              desc: internal/issuance must not communicate
+            - pkg: github.com/tmknom/gates/internal/github$
+              desc: internal/issuance must not depend on internal/github, which translates GitHub responses into issuance results
+        # Token Issuer は通信を GitHub Client と KMS Signer に任せ、自らは通信しない。テストは GitHub API を stub のサーバーで差し替えるため、対象から外す
         tokenissuer-no-communication:
           list-mode: lax
           files:
@@ -337,7 +378,7 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/credential
-        # GitHub Client は KMS Signer と Token Issuer に依存しない。AppJWT と発行結果を GitHub Client に置き、循環と AWS SDK の間接的な流入を防ぐため。
+        # GitHub Client は KMS Signer と Token Issuer に依存しない。AppJWT を GitHub Client に置いて循環を避け、AWS SDK の間接的な流入を防ぐため。
         # GitHub Client はリポジトリポリシーの取得の結果を返すだけで、文書を読まないため、書式の読み取りを参照しない
         github-client:
           list-mode: lax
@@ -517,10 +558,19 @@ linters:
         - pattern: ^request\.UnverifiedOIDCJWT\.Expose$
           pkg: ^github\.com/tmknom/gates/internal/request$
           msg: only internal/authn may expose the unverified GATES OIDC JWT
-        # Installation Access Token の値を package の外で取り出せるのは、成功応答を書く Lambda Handler だけ（Lambda Design の資格情報の表）。Expose は公開メソッドで、呼び出せる package を型で限定できないため
-        - pattern: ^github\.InstallationAccessToken\.Expose$
-          pkg: ^github\.com/tmknom/gates/internal/github$
-          msg: only internal/handler may expose the installation access token
+        # 発行結果と、その中の Installation Access Token は、GitHub Client が発行応答から読んだ値だけから作る（Lambda Design の「Logical Components」）。構築関数は公開関数で、呼び出せる package を型で限定できないため。
+        # ポリシー読み取りトークンは型を GitHub Client に置き、構築関数を持たない
+        - pattern: ^issuance\.(NewResult|NewInstallationAccessToken)$
+          pkg: ^github\.com/tmknom/gates/internal/issuance$
+          msg: only internal/github may create an issuance result or a token in it
+        # Installation Access Token の値を取り出せるのは、成功応答を書く Lambda Handler と、失効の要求に付ける GitHub Client だけ（Lambda Design の資格情報の表）。Expose は公開メソッドで、呼び出せる package を型で限定できないため
+        - pattern: ^issuance\.InstallationAccessToken\.Expose$
+          pkg: ^github\.com/tmknom/gates/internal/issuance$
+          msg: only internal/handler and internal/github may expose the installation access token
+        # 資格情報ごとの Expose の規則は、静的な型が資格情報の型の呼び出しだけを検出し、interface に代入して呼ぶ経路を検出しない。
+        # そのため、静的な型によらず Expose という名前の呼び出しを、どれかの資格情報の値を取り出してよい package の外で禁じる。どの資格情報を取り出せるかは、資格情報ごとの規則が限る
+        - pattern: ^(.+\.)?Expose$
+          msg: only the packages allowed for a credential may call Expose
         # Docker Action の資格情報の Expose は、静的な型が資格情報の型である呼び出しだけを限る。
         # internal/workflow はマスクのために Expose を持つ値を interface で受けて呼び、この規則の対象にならない
         # Docker Action：要求用トークンの値を取り出せるのは、OIDC JWT の要求に付ける internal/oidc だけ（GitHub Actions Design の Packages）。Expose は公開メソッドで、呼び出せる package を型で限定できないため

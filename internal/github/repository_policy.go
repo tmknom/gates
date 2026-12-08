@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/repository"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 )
@@ -39,7 +40,7 @@ var (
 // FetchRepositoryPolicy は、ポリシー読み取りトークンで、対象の既定ブランチのリポジトリポリシーのパスを取得する。
 // 応答の分類は Lambda Design の「リポジトリポリシーの取得の応答の分類」に従う。
 // error は失敗の値で、種別は一時的な障害か内部障害のどちらか一つである。
-func (c *Client) FetchRepositoryPolicy(ctx context.Context, token PolicyReadToken, fullName repository.FullName) (repositorypolicy.FetchResult, error) {
+func (c *Client) FetchRepositoryPolicy(ctx context.Context, token issuance.PolicyReadToken, fullName repository.FullName) (repositorypolicy.FetchResult, error) {
 	// 要求を送らない理由は Lambda Design の「リポジトリポリシーの取得の応答の分類」に記述する
 	if name := fullName.RepositoryName(); name == "." || name == ".." {
 		return repositorypolicy.FetchResult{}, failure.InternalFailure(failure.NewReason(conditionDotSegment))
@@ -48,7 +49,7 @@ func (c *Client) FetchRepositoryPolicy(ctx context.Context, token PolicyReadToke
 	defer cancel()
 
 	endpoint := repositoryPolicyEndpoint(fullName.OwnerName().String(), fullName.RepositoryName())
-	response, err := c.httpClient.Do(c.newRequestTo(ctx, http.MethodGet, endpoint, token))
+	response, err := c.httpClient.Do(c.newRequestTo(ctx, http.MethodGet, endpoint, policyReadTokenOf(token)))
 	if err != nil {
 		return repositorypolicy.FetchResult{}, transientFailure(failure.NewReason(conditionRequestFailed))
 	}

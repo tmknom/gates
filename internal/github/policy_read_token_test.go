@@ -16,7 +16,7 @@ func TestPolicyReadToken_HasNoPublicMethodToExposeValue(t *testing.T) {
 	for method := range reflect.TypeFor[github.PolicyReadToken]().Methods() {
 		got = append(got, method.Name)
 	}
-	if want := []string{"Format", "IsZero", "LogValue", "MarshalJSON"}; !slices.Equal(got, want) {
+	if want := []string{"Format", "IsZero", "LogValue", "MarkPolicyReadToken", "MarshalJSON"}; !slices.Equal(got, want) {
 		t.Errorf("methods of PolicyReadToken = %q, want %q", got, want)
 	}
 }

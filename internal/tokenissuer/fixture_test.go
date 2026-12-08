@@ -1,13 +1,8 @@
 package tokenissuer
 
 import (
-	"crypto/x509"
 	"encoding/json/v2"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,13 +11,11 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/githubid"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
-	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/stringclaims"
 )
@@ -100,80 +93,6 @@ func marshal(t *testing.T, value any) string {
 		t.Fatalf("Marshal returned error: %v", err)
 	}
 	return string(b)
-}
-
-// issue は、発行結果を GitHub Client の発行応答の読み取りからしか作れないため、body を 201 で返すサーバーに対して Issue を呼ぶ。
-func issue(t *testing.T, body string) github.IssuanceResult {
-	t.Helper()
-	result, err := issuanceClient(t, body).Issue(t.Context(), github.NewAppJWT("app-jwt"), tokenGrant(t, contentsRead))
-	if err != nil {
-		t.Fatalf("Issue returned error: %v", err)
-	}
-	return result
-}
-
-// issuePolicyRead は、issue と同じく、body を 201 で返すサーバーに対して IssuePolicyReadToken を呼ぶ。
-func issuePolicyRead(t *testing.T, body string) github.IssuanceResult {
-	t.Helper()
-	result, err := issuanceClient(t, body).IssuePolicyReadToken(t.Context(), github.NewAppJWT("app-jwt"), policyReadGrant(t))
-	if err != nil {
-		t.Fatalf("IssuePolicyReadToken returned error: %v", err)
-	}
-	return result
-}
-
-// issuanceClient は、どの要求にも body を 201 で返すサーバーに向けた GitHub Client を作る。
-func issuanceClient(t *testing.T, body string) *github.Client {
-	t.Helper()
-	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("X-GitHub-Request-Id", requestID)
-		w.WriteHeader(http.StatusCreated)
-		_, _ = io.WriteString(w, body)
-	}))
-	server.StartTLS()
-	t.Cleanup(server.Close)
-	apiHost, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("Parse returned error: %v", err)
-	}
-	rootCAs := x509.NewCertPool()
-	rootCAs.AddCert(server.Certificate())
-	return github.NewClient(github.WithAPIHost(apiHost), github.WithRootCAs(rootCAs))
-}
-
-// tokenGrant は、TokenGrant を authz の確定関数でしか作れないため、記録した Installation で grant を通す。
-func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
-	t.Helper()
-	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
-	if !ok {
-		t.Fatalf("NewInstallation returned %v", unmet)
-	}
-	tokenGrant, err := grant(t, installation, permissions)
-	if err != nil {
-		t.Fatalf("Grant returned error: %v", err)
-	}
-	return tokenGrant
-}
-
-// enforcedTokenGrant は、requestedRepositories の各対象のリポジトリポリシーを、対象の順に readIDs の Repository ID のリポジトリで読んだとする発行許可を作る。
-// リポジトリポリシーは Caller に contents:read を許す。
-func enforcedTokenGrant(t *testing.T, readIDs ...int64) authz.TokenGrant {
-	t.Helper()
-	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
-	if !ok {
-		t.Fatalf("NewInstallation returned %v", unmet)
-	}
-	readings := make([]authz.RepositoryPolicyReading, len(requestedRepositories))
-	for j, name := range requestedRepositories {
-		state := policydocument.ReadRepositoryPolicy(repositorypolicy.Document(allowingDocumentOf(name)))
-		readings[j] = authz.NewRepositoryPolicyReading(mustParseFullName(t, name), mustRepositoryID(t, readIDs[j]), state)
-	}
-	inputs := newGrantInputs(t, contentsRead)
-	tokenGrant, err := authz.GrantWithRepositoryPolicies(inputs.request, authz.NewConfig(allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), installation, readings)
-	if err != nil {
-		t.Fatalf("GrantWithRepositoryPolicies returned error: %v", err)
-	}
-	return tokenGrant
 }
 
 // grant は、Lambda Handler と同じく、認証済みの発行要求と認可の固定設定をそろえて、Installation から発行許可を確定する。
@@ -255,11 +174,6 @@ func allowedOwner(t *testing.T) authz.AllowedOwner {
 		t.Fatalf("NewAllowedOwner returned error: %v", err)
 	}
 	return owner
-}
-
-func verifyResult(t *testing.T, result github.IssuanceResult, granted map[string]string) (ReturnableIssuanceResult, failure.Reason, bool) {
-	t.Helper()
-	return verify(result, tokenGrant(t, granted), allowedOwner(t), noProtectedRepositories(t), now)
 }
 
 func mustReadProtectedRepositories(t *testing.T, document string) protected.Repositories {

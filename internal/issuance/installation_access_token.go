@@ -1,4 +1,4 @@
-package github
+package issuance
 
 import (
 	"github.com/tmknom/gates/internal/credential"
@@ -13,19 +13,19 @@ type InstallationAccessToken struct {
 	value *string
 }
 
-// IsZero は、発行応答から読み取っていないゼロ値かを返す。
+// NewInstallationAccessToken は、発行応答のトークン文字列を Installation Access Token にする。呼ぶのは GitHub Client だけである。
+// 読み取る文字列の規則は Lambda Design の「GitHub Client」に記述する。
+func NewInstallationAccessToken(value string) InstallationAccessToken {
+	return InstallationAccessToken{value: &value}
+}
+
+// IsZero は、NewInstallationAccessToken を経ていないゼロ値かを返す。
 func (t InstallationAccessToken) IsZero() bool {
 	return t.value == nil
 }
 
-// Expose は、成功応答に入れる値を返す。成功応答を書くために Lambda Handler だけが呼ぶ。
-// bearer の expose と分けるのは、bearer のメソッドを公開すると GitHub App JWT の値まで package の外から読めるためである。
+// Expose は、値を返す。呼ぶのは、成功応答を書く Lambda Handler と、失効の要求に付ける GitHub Client だけである。
 func (t InstallationAccessToken) Expose() string {
-	return t.expose()
-}
-
-// expose は、GitHub API の認証に使う値を返す。
-func (t InstallationAccessToken) expose() string {
 	// ゼロ値は発行応答から読み取ったトークンではなく、送る値も応答に入れる値もない
 	nonzero.Require(t)
 	return *t.value

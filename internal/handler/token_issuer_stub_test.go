@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/tmknom/gates/internal/authz"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/revocation"
 	"github.com/tmknom/gates/internal/tokenissuer"
 )
@@ -22,18 +23,18 @@ type tokenIssuerStub struct {
 	ctx                  context.Context
 }
 
-func (i *tokenIssuerStub) IssueInstallationAccessToken(ctx context.Context, authorization tokenissuer.Authorization) (tokenissuer.ReturnableIssuanceResult, revocation.Outcome, error) {
+func (i *tokenIssuerStub) IssueInstallationAccessToken(ctx context.Context, authorization tokenissuer.Authorization) (issuance.ReturnableResult, revocation.Outcome, error) {
 	i.calls++
 	i.ctx = ctx
 	if i.installation != nil {
 		if err := i.grant(authorization); err != nil {
-			return tokenissuer.ReturnableIssuanceResult{}, revocation.Outcome{}, err
+			return issuance.ReturnableResult{}, revocation.Outcome{}, err
 		}
 	}
 	if i.panics {
 		panicWithSecret()
 	}
-	return tokenissuer.ReturnableIssuanceResult{}, i.policyReadRevocation, i.err
+	return issuance.ReturnableResult{}, i.policyReadRevocation, i.err
 }
 
 func (i *tokenIssuerStub) grant(authorization tokenissuer.Authorization) error {

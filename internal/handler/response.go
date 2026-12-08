@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/errorcode"
-	"github.com/tmknom/gates/internal/tokenissuer"
+	"github.com/tmknom/gates/internal/issuance"
 )
 
 // 応答の形は Request and Response の「Responses」に従う。
@@ -31,7 +31,7 @@ type successResponse struct {
 }
 
 // encodeSuccess は、返却可能な発行結果から成功応答を作る。
-func encodeSuccess(requestID string, returnable tokenissuer.ReturnableIssuanceResult) response {
+func encodeSuccess(requestID string, returnable issuance.ReturnableResult) response {
 	effective := returnable.EffectiveRepositories()
 	repositories := make([]string, 0, len(effective))
 	for _, repository := range effective {

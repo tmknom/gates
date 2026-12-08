@@ -1,4 +1,4 @@
-package tokenissuer
+package issuance
 
 import (
 	"slices"
@@ -6,8 +6,8 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/githubid"
+	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
@@ -46,57 +46,60 @@ var (
 	}
 )
 
-// verify は、発行結果を発行許可、許可オーナー、保護対象の一覧で照合し、INV-012 の条件をすべて満たすときだけ返却可能な発行結果を返す。
+// Verify は、発行結果を発行許可、許可オーナー、保護対象の一覧で照合し、INV-012 の条件をすべて満たすときだけ返却可能な発行結果を返す。
 // 満たさなければ、満たさなかった条件に発行応答の GitHub の request ID を添えた拒否の理由を、denied を true にして返す。
 // トークンの長さと形式は、GitHub が定めておらず変わり得るため確かめない。
-// 発行許可と許可オーナーのゼロ値は、対象のない発行結果や Owner ID 0 の実効対象と一致し得るが、
-// それぞれ照合より先に GitHub Client の Issue と NewTokenIssuer が panic で止めるため、ここでは確かめない。
-func verify(result github.IssuanceResult, grant authz.TokenGrant, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, now time.Time) (returnable ReturnableIssuanceResult, reason failure.Reason, denied bool) {
+func Verify(result Result, grant authz.TokenGrant, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, now time.Time) (returnable ReturnableResult, reason failure.Reason, denied bool) {
+	// ゼロ値の発行許可と許可オーナーは、対象のない発行結果や Owner ID 0 の実効対象と一致し得るため、照合しない
+	nonzero.Require(grant)
+	nonzero.Require(allowedOwner)
 	// 空のトークンは GitHub Client が読み取らないため、トークンが空でないことはこの判定に含まれる
 	token, ok := result.Token()
 	if !ok {
-		return ReturnableIssuanceResult{}, failure.NewReason(conditionTokenUnreadable).WithGitHubRequestID(result.GitHubRequestID()), true
+		return ReturnableResult{}, failure.NewReason(conditionTokenUnreadable).WithGitHubRequestID(result.GitHubRequestID()), true
 	}
 	terms := grantTerms{repositories: grant.Repositories(), permissions: grant.Permissions(), unmet: tokenGrantConditions}
 	verified, reason, denied := verifyTerms(result, terms, allowedOwner, protectedRepositories, now)
 	if denied {
-		return ReturnableIssuanceResult{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
+		return ReturnableResult{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
 	}
 	if readIDs, ok := grant.ReadRepositoryIDs(); ok {
 		if reason, denied := verifyReadRepositoryIDs(verified, readIDs); denied {
-			return ReturnableIssuanceResult{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
+			return ReturnableResult{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
 		}
 	}
-	return ReturnableIssuanceResult{token: token, expiresAt: verified.expiresAt, permissions: verified.permissions, repositories: verified.repositories}, failure.Reason{}, false
+	return ReturnableResult{token: token, expiresAt: verified.expiresAt, permissions: verified.permissions, repositories: verified.repositories}, failure.Reason{}, false
 }
 
-// verifyPolicyReadToken は、発行結果をポリシー読み取り許可、許可オーナー、保護対象の一覧で照合し、INV-019 の条件をすべて満たすときだけ照合済みのポリシー読み取りトークンを返す。
-// 利用者に返すトークンの照合と同じ条件を同じコードで確かめ、読めるファイルのパスの条件を加える。拒否の理由の形は verify と同じである。
-// ポリシー読み取り許可のゼロ値は、照合より先に GitHub Client の IssuePolicyReadToken が panic で止める。
-func verifyPolicyReadToken(result github.IssuanceResult, grant authz.PolicyReadGrant, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, now time.Time) (verified verifiedPolicyReadToken, reason failure.Reason, denied bool) {
+// VerifyPolicyReadToken は、発行結果をポリシー読み取り許可、許可オーナー、保護対象の一覧で照合し、INV-019 の条件をすべて満たすときだけ照合済みのポリシー読み取りトークンを返す。
+// 利用者に返すトークンの照合と同じ条件を同じコードで確かめ、読めるファイルのパスの条件を加える。拒否の理由の形は Verify と同じである。
+func VerifyPolicyReadToken(result Result, grant authz.PolicyReadGrant, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, now time.Time) (verified VerifiedPolicyReadToken, reason failure.Reason, denied bool) {
+	// ゼロ値を止める理由は Verify と同じである
+	nonzero.Require(grant)
+	nonzero.Require(allowedOwner)
 	token, ok := result.PolicyReadToken()
 	if !ok {
-		return verifiedPolicyReadToken{}, failure.NewReason(conditionTokenUnreadable).WithGitHubRequestID(result.GitHubRequestID()), true
+		return VerifiedPolicyReadToken{}, failure.NewReason(conditionTokenUnreadable).WithGitHubRequestID(result.GitHubRequestID()), true
 	}
 	granted := grant.Repositories()
 	terms := grantTerms{repositories: granted, permissions: grant.Permissions(), unmet: policyReadGrantConditions}
 	checked, reason, denied := verifyTerms(result, terms, allowedOwner, protectedRepositories, now)
 	if denied {
-		return verifiedPolicyReadToken{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
+		return VerifiedPolicyReadToken{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
 	}
 	paths, ok := result.ReadableFilePaths()
 	if !ok {
-		return verifiedPolicyReadToken{}, failure.NewReason(conditionSingleFilePathsUnreadable).WithGitHubRequestID(result.GitHubRequestID()), true
+		return VerifiedPolicyReadToken{}, failure.NewReason(conditionSingleFilePathsUnreadable).WithGitHubRequestID(result.GitHubRequestID()), true
 	}
 	// バイト列で比べる理由は Lambda Design の「GitHub Client」に記述する
 	if !slices.Equal(paths, []string{repositorypolicy.Path}) {
-		return verifiedPolicyReadToken{}, failure.NewReason(conditionSingleFilePathsNotOnlyPolicy).WithGitHubRequestID(result.GitHubRequestID()), true
+		return VerifiedPolicyReadToken{}, failure.NewReason(conditionSingleFilePathsNotOnlyPolicy).WithGitHubRequestID(result.GitHubRequestID()), true
 	}
-	targets := make([]policyReadTarget, len(granted))
+	targets := make([]PolicyReadTarget, len(granted))
 	for j, fullName := range granted {
-		targets[j] = policyReadTarget{fullName: fullName, repositoryID: checked.grantedRepositoryIDs[j]}
+		targets[j] = PolicyReadTarget{fullName: fullName, repositoryID: checked.grantedRepositoryIDs[j]}
 	}
-	return verifiedPolicyReadToken{token: token, targets: targets}, failure.Reason{}, false
+	return VerifiedPolicyReadToken{token: token, targets: targets}, failure.Reason{}, false
 }
 
 // grantTerms は、照合の相手とする許可（発行許可かポリシー読み取り許可）の対象と Permissions である。
@@ -117,7 +120,7 @@ type grantConditions struct {
 type verifiedTerms struct {
 	expiresAt    time.Time
 	permissions  permission.Permissions
-	repositories []github.EffectiveRepository
+	repositories []EffectiveRepository
 	// grantedRepositoryIDs は、許可の対象の順に、各対象に対応する実効対象の Repository ID を並べたものである
 	grantedRepositoryIDs []githubid.RepositoryID
 	// grantIndexes は、実効対象の順に、各実効対象に対応する許可の対象の位置を並べたものである
@@ -126,7 +129,7 @@ type verifiedTerms struct {
 
 // verifyTerms は、INV-012 と INV-019 に共通する、トークンを除く条件を確かめる。
 // 満たさなかった条件だけを返し、GitHub の request ID を添えるのは呼び出し側である。
-func verifyTerms(result github.IssuanceResult, terms grantTerms, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, now time.Time) (verifiedTerms, failure.Reason, bool) {
+func verifyTerms(result Result, terms grantTerms, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, now time.Time) (verifiedTerms, failure.Reason, bool) {
 	expiresAt, ok := result.ExpiresAt()
 	if !ok {
 		return verifiedTerms{}, failure.NewReason(conditionExpiresAtUnreadable), true
@@ -153,7 +156,7 @@ func verifyTerms(result github.IssuanceResult, terms grantTerms, allowedOwner au
 	if !ok {
 		return verifiedTerms{}, failure.NewReason(conditionRepositorySelectionUnreadable), true
 	}
-	if selection != github.RepositorySelectionSelected {
+	if selection != RepositorySelectionSelected {
 		return verifiedTerms{}, failure.NewReason(conditionRepositorySelectionNotSelected), true
 	}
 	return verifiedTerms{expiresAt: expiresAt, permissions: permissions, repositories: repositories, grantedRepositoryIDs: correspondence.grantedRepositoryIDs, grantIndexes: correspondence.grantIndexes}, failure.Reason{}, false
@@ -170,7 +173,7 @@ type repositoryCorrespondence struct {
 // 件数が一致し、どの実効対象も未対応の対象のちょうど一つに対応すれば、余分・欠落・重複はない。
 // 発行結果は照合の前の値で ID を int64 のまま持つため、Repository ID はここで ID の形式を確かめる。
 // 所有オーナーの Owner ID は、ゼロ値でない許可オーナーの Owner ID と一致すれば ID の形式も満たすため、一致だけを比べる。
-func verifyRepositories(repositories []github.EffectiveRepository, terms grantTerms, allowedOwnerID githubid.OwnerID, protectedRepositories protected.Repositories) (repositoryCorrespondence, failure.Reason, bool) {
+func verifyRepositories(repositories []EffectiveRepository, terms grantTerms, allowedOwnerID githubid.OwnerID, protectedRepositories protected.Repositories) (repositoryCorrespondence, failure.Reason, bool) {
 	granted := terms.repositories
 	// 件数を先に比べ、名前の総当たりを許可の対象の件数の上限の二乗に収める
 	if len(repositories) != len(granted) {

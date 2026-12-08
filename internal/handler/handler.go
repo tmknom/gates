@@ -12,6 +12,7 @@ import (
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/errorcode"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/revocation"
@@ -33,7 +34,7 @@ type oidcVerifier interface {
 
 // installationAccessTokenIssuer は、Token Issuer のうち Lambda Handler が使う操作である。
 type installationAccessTokenIssuer interface {
-	IssueInstallationAccessToken(ctx context.Context, authorization tokenissuer.Authorization) (tokenissuer.ReturnableIssuanceResult, revocation.Outcome, error)
+	IssueInstallationAccessToken(ctx context.Context, authorization tokenissuer.Authorization) (issuance.ReturnableResult, revocation.Outcome, error)
 }
 
 // reasonPanicRecovered は、panic を回復した発行処理の拒否の理由である。panic の値を含めないため、固定の文言にする。
@@ -90,10 +91,10 @@ func (h *Handler) process(ctx context.Context, requestID RequestID, payload []by
 
 // runProcessingFlow は、Processing Flow の手順を監査記録の出力の前まで順に行い、各手順で確定した値を監査記録に詰める。
 // ポリシー読み取りトークンの失効の結果は、監査記録に詰めずに返す。Token Issuer が返した後の panic を回復した記録に残さないためである。
-func (h *Handler) runProcessingFlow(ctx context.Context, payload []byte, record *audit.Record) (tokenissuer.ReturnableIssuanceResult, revocation.Outcome, error) {
+func (h *Handler) runProcessingFlow(ctx context.Context, payload []byte, record *audit.Record) (issuance.ReturnableResult, revocation.Outcome, error) {
 	unverifiedOIDCJWT, tokenRequest, err := request.Validate(payload)
 	if err != nil {
-		return tokenissuer.ReturnableIssuanceResult{}, revocation.Outcome{}, err
+		return issuance.ReturnableResult{}, revocation.Outcome{}, err
 	}
 	record.SetTokenRequest(tokenRequest)
 	authenticated, claimsSet, err := h.verifier.Authenticate(ctx, unverifiedOIDCJWT)
@@ -102,12 +103,12 @@ func (h *Handler) runProcessingFlow(ctx context.Context, payload []byte, record 
 		record.SetClaimsSet(claimsSet)
 	}
 	if err != nil {
-		return tokenissuer.ReturnableIssuanceResult{}, revocation.Outcome{}, err
+		return issuance.ReturnableResult{}, revocation.Outcome{}, err
 	}
 	record.SetCaller(authenticated.Caller())
 	authenticatedRequest := authz.NewAuthenticatedTokenRequest(authenticated, tokenRequest)
 	if err := authz.Authorize(authenticatedRequest, h.authorizationConfig); err != nil {
-		return tokenissuer.ReturnableIssuanceResult{}, revocation.Outcome{}, err
+		return issuance.ReturnableResult{}, revocation.Outcome{}, err
 	}
 	// 要求の ctx を別の期限で包まない。失効のタイムアウトは要求の ctx の期限から決まる（Lambda Design の「Call Time Budget」）
 	return h.tokenIssuer.IssueInstallationAccessToken(ctx, issuanceAuthorization{authenticatedRequest: authenticatedRequest, authorizationConfig: h.authorizationConfig, record: record})

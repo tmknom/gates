@@ -18,6 +18,7 @@ import (
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
@@ -68,10 +69,10 @@ func recordedIssuance() map[string]any {
 	}
 }
 
-// issueInstallationAccessToken は、返却可能な発行結果を Token Issuer の照合からしか作れないため、GitHub API の代わりのサーバーに対して Token Issuer を呼ぶ。
-func issueInstallationAccessToken(t *testing.T, issuance map[string]any, revocationStatus int) (tokenissuer.ReturnableIssuanceResult, error) {
+// issueInstallationAccessToken は、発行結果を作れるのが GitHub Client だけのため、GitHub API の代わりのサーバーに対して Token Issuer を呼び、照合を通った返却可能な発行結果を得る。
+func issueInstallationAccessToken(t *testing.T, response map[string]any, revocationStatus int) (issuance.ReturnableResult, error) {
 	t.Helper()
-	returnable, _, err := newTokenIssuer(t, issuance, revocationStatus).IssueInstallationAccessToken(t.Context(), notEnforcedAuthorization{t: t})
+	returnable, _, err := newTokenIssuer(t, response, revocationStatus).IssueInstallationAccessToken(t.Context(), notEnforcedAuthorization{t: t})
 	return returnable, err
 }
 
