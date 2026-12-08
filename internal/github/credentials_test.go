@@ -10,7 +10,7 @@ import (
 	"github.com/tmknom/gates/internal/github"
 )
 
-// TestCredentials_AreRedactedInOutput は、credential.Redacted のメソッドが各資格情報の型に昇格していることを確かめる。
+// TestCredentials_AreRedactedInOutput は、credential.Redacted のメソッドが GitHub Client の資格情報の型に昇格していることを確かめる。
 // 書式指定や出力先ごとの網羅は credential package のテストが確かめる。
 //
 //trace:checks AC-QUALITY-002
@@ -54,15 +54,15 @@ func TestCredentials_AreRedactedInOutput(t *testing.T) {
 // TestCredentials_UnexportedFieldDoesNotShowValue は、fmt が Format を呼べない非公開フィールドに置かれても、値が出ないことを確かめる。
 func TestCredentials_UnexportedFieldDoesNotShowValue(t *testing.T) {
 	appJWTHolder := struct{ credential github.AppJWT }{credential: github.NewAppJWT(appJWTValue)}
-	token, _ := issueBody(t, marshal(t, recordedIssuance())).Token()
-	tokenHolder := struct {
-		credential github.InstallationAccessToken
-	}{credential: token}
+	token, ok := issuedPolicyReadToken(t).(github.PolicyReadToken)
+	if !ok {
+		t.Fatalf("PolicyReadToken() is %T, want github.PolicyReadToken", issuedPolicyReadToken(t))
+	}
 	policyReadTokenHolder := struct {
 		credential github.PolicyReadToken
-	}{credential: issuedPolicyReadToken(t)}
+	}{credential: token}
 
-	for _, holder := range []any{appJWTHolder, tokenHolder, policyReadTokenHolder} {
+	for _, holder := range []any{appJWTHolder, policyReadTokenHolder} {
 		for _, verb := range []string{"%v", "%#v"} {
 			t.Run(fmt.Sprintf("%T %s does not show the value", holder, verb), func(t *testing.T) {
 				got := fmt.Sprintf(verb, holder)
@@ -83,16 +83,11 @@ type credentialCase struct {
 	value  string
 }
 
-// credentials は、GitHub Client が扱う資格情報を返す。Installation Access Token とポリシー読み取りトークンは発行応答からしか作れないため、発行で読み取る。
+// credentials は、値を取り出せるのが GitHub Client だけの資格情報を返す。ポリシー読み取りトークンは発行応答からしか作れないため、発行で読み取る。
 func credentials(t *testing.T) []credentialCase {
 	t.Helper()
-	token, ok := issueBody(t, marshal(t, recordedIssuance())).Token()
-	if !ok {
-		t.Fatal("Token() was not read")
-	}
 	return []credentialCase{
 		{name: "GitHub App JWT", output: github.NewAppJWT(appJWTValue), value: appJWTValue},
-		{name: "Installation Access Token", output: token, value: tokenMarker},
 		{name: "policy read token", output: issuedPolicyReadToken(t), value: tokenMarker},
 	}
 }

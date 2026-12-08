@@ -61,9 +61,17 @@ func NewClient(opts ...Option) *Client {
 }
 
 // bearer は、GitHub API に Bearer で送る資格情報で、要求ごとに GitHub App JWT、Installation Access Token、ポリシー読み取りトークンのどれかである。
-// expose が非公開のため、この package の資格情報の型だけが満たす。
+// 値を取り出すのは要求のヘッダーに入れる時点だけにし、それまでは値を伏せる型のまま運ぶ。
+// expose が非公開のため、この package の型だけが満たす。
 type bearer interface {
 	expose() string
+}
+
+// tokenBearer は、照合の package に置いた Installation Access Token を、取り出す操作だけを持って bearer にする。
+type tokenBearer func() string
+
+func (t tokenBearer) expose() string {
+	return t()
 }
 
 // newRequest は、credential を Bearer で送る要求を作る。

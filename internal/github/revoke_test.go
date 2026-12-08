@@ -10,6 +10,7 @@ import (
 
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/issuance"
 )
 
 func TestRevoke_SendsTokenItselfAsCredential(t *testing.T) {
@@ -102,7 +103,7 @@ func TestRevoke_ZeroTokenPanicsWithoutRequest(t *testing.T) {
 		}
 	}()
 
-	_, _ = client.Revoke(t.Context(), github.InstallationAccessToken{})
+	_, _ = client.Revoke(t.Context(), issuance.InstallationAccessToken{})
 }
 
 // ポリシー読み取りトークンも、利用者に返すトークンと同じ失効 API に、そのトークン自身で認証して送る。
@@ -139,8 +140,29 @@ func TestRevokePolicyReadToken_ZeroTokenPanicsWithoutRequest(t *testing.T) {
 	_, _ = client.RevokePolicyReadToken(t.Context(), github.PolicyReadToken{})
 }
 
-// issuedToken は、発行応答から読み取った Installation Access Token を返す。トークンは発行応答からしか作れない。
-func issuedToken(t *testing.T) github.InstallationAccessToken {
+// foreignPolicyReadToken は、GitHub Client の型でないポリシー読み取りトークンである。
+type foreignPolicyReadToken struct{}
+
+func (foreignPolicyReadToken) MarkPolicyReadToken() {}
+
+// GitHub Client が発行応答から読んだ型でないポリシー読み取りトークンは、送る値がないものとして止まる。
+func TestRevokePolicyReadToken_ForeignTokenPanicsWithoutRequest(t *testing.T) {
+	stub := newAPIStub(t, respondRevocation(http.StatusNoContent))
+	client := stub.client(t)
+	defer func() {
+		if recover() == nil {
+			t.Error("RevokePolicyReadToken did not panic for a policy read token of another type")
+		}
+		if stub.request.Load() != nil {
+			t.Error("RevokePolicyReadToken sent a request for a policy read token of another type")
+		}
+	}()
+
+	_, _ = client.RevokePolicyReadToken(t.Context(), foreignPolicyReadToken{})
+}
+
+// issuedToken は、発行応答から読み取った Installation Access Token を返す。
+func issuedToken(t *testing.T) issuance.InstallationAccessToken {
 	t.Helper()
 	token, ok := issueBody(t, marshal(t, recordedIssuance())).Token()
 	if !ok {

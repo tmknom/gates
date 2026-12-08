@@ -1,4 +1,4 @@
-package tokenissuer
+package issuance_test
 
 import (
 	"bytes"
@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/tmknom/gates/internal/issuance"
 )
 
 //trace:checks AC-QUALITY-002
-func TestReturnableIssuanceResult_OutputDoesNotContainToken(t *testing.T) {
+func TestReturnableResult_OutputDoesNotContainToken(t *testing.T) {
 	result := returnableResult(t)
 	tests := []struct {
 		name   string
@@ -44,7 +46,7 @@ func TestReturnableIssuanceResult_OutputDoesNotContainToken(t *testing.T) {
 	}
 }
 
-func TestReturnableIssuanceResult_EffectiveRepositoriesCopiesValue(t *testing.T) {
+func TestReturnableResult_EffectiveRepositoriesCopiesValue(t *testing.T) {
 	result := returnableResult(t)
 	repositories := result.EffectiveRepositories()
 	repositories[0] = repositories[1]
@@ -54,9 +56,9 @@ func TestReturnableIssuanceResult_EffectiveRepositoriesCopiesValue(t *testing.T)
 	}
 }
 
-func returnableResult(t *testing.T) ReturnableIssuanceResult {
+func returnableResult(t *testing.T) issuance.ReturnableResult {
 	t.Helper()
-	got, reason, denied := verifyResult(t, issue(t, marshal(t, recordedIssuance())), contentsRead)
+	got, reason, denied := verifyResult(t, issuance.NewResult(recordedItems(t)), contentsRead)
 	if denied {
 		t.Fatalf("Verify denied: %s", reason)
 	}

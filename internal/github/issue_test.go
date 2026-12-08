@@ -16,6 +16,7 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/permission"
 )
 
@@ -113,8 +114,8 @@ func TestIssue_ReadsRecordedResponse(t *testing.T) {
 	if want, _ := permission.NewPermissions(map[string]string{"contents": "read", "metadata": "read"}); !permissions.Equal(want) {
 		t.Error("EffectivePermissions() is not {contents:read, metadata:read}")
 	}
-	if selection, _ := got.RepositorySelection(); selection != github.RepositorySelectionSelected {
-		t.Errorf("RepositorySelection() = %q, want %q", selection, github.RepositorySelectionSelected)
+	if selection, _ := got.RepositorySelection(); selection != issuance.RepositorySelectionSelected {
+		t.Errorf("RepositorySelection() = %q, want %q", selection, issuance.RepositorySelectionSelected)
 	}
 	repositories, _ := got.EffectiveRepositories()
 	var gotRepositories []string
@@ -368,7 +369,7 @@ func TestIssue_ZeroTokenGrantPanicsWithoutRequest(t *testing.T) {
 }
 
 // assertReadFields は、unreadable に挙げた項目だけを読み取れなかったことを確かめる。
-func assertReadFields(t *testing.T, result github.IssuanceResult, unreadable ...string) {
+func assertReadFields(t *testing.T, result issuance.Result, unreadable ...string) {
 	t.Helper()
 	for field, read := range readFields(result) {
 		if want := !slices.Contains(unreadable, field); read != want {
@@ -378,7 +379,7 @@ func assertReadFields(t *testing.T, result github.IssuanceResult, unreadable ...
 }
 
 // readFields は、発行結果の項目ごとに、応答から読み取れたかを返す。
-func readFields(result github.IssuanceResult) map[string]bool {
+func readFields(result issuance.Result) map[string]bool {
 	_, token := result.Token()
 	_, expiresAt := result.ExpiresAt()
 	_, permissions := result.EffectivePermissions()
@@ -412,7 +413,7 @@ func sentIssuanceRequest(t *testing.T) *http.Request {
 }
 
 // assertIssueFailed は失敗の種別と、発行結果にトークンがなく、エラー文言に GitHub App JWT、トークン、応答本文が入らないことを確かめる。
-func assertIssueFailed(t *testing.T, got github.IssuanceResult, err error, want failure.Kind) {
+func assertIssueFailed(t *testing.T, got issuance.Result, err error, want failure.Kind) {
 	t.Helper()
 	if !hasKind(err, want) {
 		t.Fatalf("Issue error = %v, want %s", err, kindNotations[want])

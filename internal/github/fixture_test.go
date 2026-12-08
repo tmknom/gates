@@ -10,6 +10,7 @@ import (
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/request"
@@ -189,12 +190,12 @@ func newGrantInputs(t *testing.T, permissions map[string]string) grantInputs {
 	return grantInputs{caller: c, request: req, issuablePermissions: issuablePermissions, protectedRepositories: noProtectedRepositories}
 }
 
-func issue(t *testing.T, client *github.Client) (github.IssuanceResult, error) {
+func issue(t *testing.T, client *github.Client) (issuance.Result, error) {
 	t.Helper()
 	return client.Issue(t.Context(), github.NewAppJWT(appJWTValue), tokenGrant(t, contentsRead))
 }
 
-func issueBody(t *testing.T, body string) github.IssuanceResult {
+func issueBody(t *testing.T, body string) issuance.Result {
 	t.Helper()
 	got, err := issue(t, newAPIStub(t, respondIssuance(body)).client(t))
 	if err != nil {
@@ -203,12 +204,12 @@ func issueBody(t *testing.T, body string) github.IssuanceResult {
 	return got
 }
 
-func issuePolicyReadToken(t *testing.T, client *github.Client) (github.IssuanceResult, error) {
+func issuePolicyReadToken(t *testing.T, client *github.Client) (issuance.Result, error) {
 	t.Helper()
 	return client.IssuePolicyReadToken(t.Context(), github.NewAppJWT(appJWTValue), policyReadGrant(t))
 }
 
-func issuePolicyReadTokenBody(t *testing.T, body string) github.IssuanceResult {
+func issuePolicyReadTokenBody(t *testing.T, body string) issuance.Result {
 	t.Helper()
 	got, err := issuePolicyReadToken(t, newAPIStub(t, respondIssuance(body)).client(t))
 	if err != nil {
@@ -218,7 +219,7 @@ func issuePolicyReadTokenBody(t *testing.T, body string) github.IssuanceResult {
 }
 
 // issuedPolicyReadToken は、ポリシー読み取りトークンの発行応答から読み取ったポリシー読み取りトークンを返す。
-func issuedPolicyReadToken(t *testing.T) github.PolicyReadToken {
+func issuedPolicyReadToken(t *testing.T) issuance.PolicyReadToken {
 	t.Helper()
 	token, ok := issuePolicyReadTokenBody(t, marshal(t, recordedPolicyReadIssuance())).PolicyReadToken()
 	if !ok {

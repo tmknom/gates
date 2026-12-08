@@ -7,6 +7,7 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
+	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
@@ -23,7 +24,7 @@ var (
 
 // fetchedRepositoryPolicy は、リポジトリポリシーを読む対象と、その取得の結果の組である。
 type fetchedRepositoryPolicy struct {
-	target      policyReadTarget
+	target      issuance.PolicyReadTarget
 	fetchResult repositorypolicy.FetchResult
 }
 
@@ -37,7 +38,7 @@ func (i *TokenIssuer) readRepositoryPolicies(ctx context.Context, appJWT github.
 	}
 	readings := make([]authz.RepositoryPolicyReading, len(fetched))
 	for j, f := range fetched {
-		readings[j] = authz.NewRepositoryPolicyReading(f.target.fullName, f.target.repositoryID, policydocument.ReadRepositoryPolicy(f.fetchResult))
+		readings[j] = authz.NewRepositoryPolicyReading(f.target.FullName(), f.target.RepositoryID(), policydocument.ReadRepositoryPolicy(f.fetchResult))
 	}
 	return readings, outcome, nil
 }
@@ -56,7 +57,7 @@ func (i *TokenIssuer) fetchWithPolicyReadToken(ctx context.Context, appJWT githu
 		// 照合、取得、panic のどれで抜けても失効を試みるよう、トークン文字列を読んだ直後に置く（Lambda Design の「GitHub App JWT」）
 		defer func() { outcome, err = i.revokePolicyReadToken(ctx, token, err) }()
 	}
-	verified, reason, denied := verifyPolicyReadToken(result, grant, i.authorizationConfig.AllowedOwner(), i.authorizationConfig.ProtectedRepositories(), i.now())
+	verified, reason, denied := issuance.VerifyPolicyReadToken(result, grant, i.authorizationConfig.AllowedOwner(), i.authorizationConfig.ProtectedRepositories(), i.now())
 	if denied {
 		return nil, outcome, failure.VerificationFailure(reason).Prefixed(conditionIssuePolicyReadToken)
 	}
@@ -66,14 +67,14 @@ func (i *TokenIssuer) fetchWithPolicyReadToken(ctx context.Context, appJWT githu
 
 // fetchRepositoryPolicies は、照合済みのポリシー読み取りトークンの対象を順に取得し、取得の失敗があれば残りを取得せずに返す。
 // リポジトリポリシーがない、ファイルでない、大きすぎるという結果は失敗ではなく、残りの取得を続ける。理由は Lambda Design の「Processing Flow」に記述する。
-func (i *TokenIssuer) fetchRepositoryPolicies(ctx context.Context, verified verifiedPolicyReadToken) ([]fetchedRepositoryPolicy, error) {
+func (i *TokenIssuer) fetchRepositoryPolicies(ctx context.Context, verified issuance.VerifiedPolicyReadToken) ([]fetchedRepositoryPolicy, error) {
 	// 各取得のタイムアウトは GitHub Client が足し、この期限との短いほうになる
 	ctx, cancel := context.WithTimeout(ctx, repositoryPolicyFetchBudget)
 	defer cancel()
 
-	fetched := make([]fetchedRepositoryPolicy, 0, len(verified.targets))
-	for j, target := range verified.targets {
-		fetchResult, err := i.client.FetchRepositoryPolicy(ctx, verified.token, target.fullName)
+	fetched := make([]fetchedRepositoryPolicy, 0, len(verified.Targets()))
+	for j, target := range verified.Targets() {
+		fetchResult, err := i.client.FetchRepositoryPolicy(ctx, verified.Token(), target.FullName())
 		if err != nil {
 			return nil, stageFailure(err).Prefixed(conditionFetchRepositoryPolicy, failure.Position(j))
 		}
