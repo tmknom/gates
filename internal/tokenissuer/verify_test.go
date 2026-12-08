@@ -347,84 +347,62 @@ func TestVerifyPolicyReadToken_RejectsProtectedRepositoryMismatch(t *testing.T) 
 	}
 }
 
-// 実効対象は読んだ対象と逆の順で、一方は大文字小文字だけが異なる。完全名で対応を探し、Repository ID を比べる。
+// 発行許可が読んだリポジトリの Repository ID を持つとき、実効対象は要求の対象と逆の順で、一方は大文字小文字だけが異なる。
+// 完全名で対応する対象の Repository ID と比べ、一致すれば、持たない発行許可と同じ返却可能な発行結果を返す。
 //
 //trace:checks AC-ISSUANCE-012
-func TestVerifyWithPolicyReadTargets_ReturnsReturnableIssuanceResult(t *testing.T) {
+func TestVerify_ReturnsReturnableIssuanceResultMatchingReadRepositoryIDs(t *testing.T) {
 	result := issue(t, marshal(t, recordedIssuance()))
 
-	got, reason, denied := verifyWithPolicyReadTargets(result, tokenGrant(t, contentsRead), allowedOwner(t), noProtectedRepositories(t), readTargets(t), now)
+	got, reason, denied := verify(result, enforcedTokenGrant(t, repositoryIDB, repositoryIDA), allowedOwner(t), noProtectedRepositories(t), now)
 	if denied {
-		t.Fatalf("verifyWithPolicyReadTargets denied: %s", reason)
+		t.Fatalf("verify denied: %s", reason)
 	}
 	want, reason, denied := verifyResult(t, result, contentsRead)
 	if denied {
-		t.Fatalf("Verify denied: %s", reason)
+		t.Fatalf("verify denied: %s", reason)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("verifyWithPolicyReadTargets = %+v, want the result of verify %+v", got, want)
+		t.Errorf("verify = %+v, want the result of the token grant without read repository ids %+v", got, want)
 	}
 }
 
 //trace:checks AC-ISSUANCE-012
-func TestVerifyWithPolicyReadTargets_Rejects(t *testing.T) {
-	// recreatedID は、リポジトリポリシーを読んだ後に Example-Repo を削除して作り直した場合の、読んだ対象の Repository ID である
+func TestVerify_RejectsRepositoryIDDifferentFromReadRepository(t *testing.T) {
+	// recreatedID は、リポジトリポリシーを読んだ後に Example-Repo を削除して作り直した場合の、読んだリポジトリの Repository ID である
 	const recreatedID = 1234567899
 	tests := []struct {
-		name    string
-		body    func(t *testing.T) string
-		targets func(t *testing.T) []policyReadTarget
+		name string
+		body func(t *testing.T) string
 		// condition は、満たさなかった条件として文言に書かれる語である。ほかの条件で拒否されていないことを確かめる
 		condition string
 	}{
 		{
-			name: "repository id different from the read target is denied",
-			body: modified(func(map[string]any) {}),
-			targets: func(t *testing.T) []policyReadTarget {
-				return []policyReadTarget{readTarget(t, "repo-b", repositoryIDB), readTarget(t, "Example-Repo", recreatedID)}
-			},
+			name:      "repository id different from the read repository is denied at the position of the effective repository",
+			body:      modified(func(map[string]any) {}),
 			condition: "repositories[0] id does not match the repository whose repository policy was read",
 		},
 		{
-			name: "one more read target is denied",
-			body: modified(func(map[string]any) {}),
-			targets: func(t *testing.T) []policyReadTarget {
-				return append(readTargets(t), readTarget(t, "repo-c", 1234567892))
-			},
-			condition: "repositories count does not match the repositories whose repository policies were read",
-		},
-		{
-			name: "read target with another full name is denied",
-			body: modified(func(map[string]any) {}),
-			targets: func(t *testing.T) []policyReadTarget {
-				return []policyReadTarget{readTarget(t, "repo-b", repositoryIDB), readTarget(t, "repo-c", repositoryIDA)}
-			},
-			condition: "repositories[0] full_name does not match any repository whose repository policy was read",
-		},
-		{
-			name: "existing condition failure with a different repository id returns the existing condition",
-			body: modified(func(r map[string]any) { r["repository_selection"] = "all" }),
-			targets: func(t *testing.T) []policyReadTarget {
-				return []policyReadTarget{readTarget(t, "repo-b", repositoryIDB), readTarget(t, "Example-Repo", recreatedID)}
-			},
+			name:      "existing condition failure with a different repository id returns the existing condition",
+			body:      modified(func(r map[string]any) { r["repository_selection"] = "all" }),
 			condition: "repository_selection is not selected",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, reason, denied := verifyWithPolicyReadTargets(issue(t, tt.body(t)), tokenGrant(t, contentsRead), allowedOwner(t), noProtectedRepositories(t), tt.targets(t), now)
+			got, reason, denied := verify(issue(t, tt.body(t)), enforcedTokenGrant(t, repositoryIDB, recreatedID), allowedOwner(t), noProtectedRepositories(t), now)
 
 			if !denied {
-				t.Fatalf("verifyWithPolicyReadTargets did not deny")
+				t.Fatalf("verify did not deny")
 			}
 			if !reflect.ValueOf(got).IsZero() {
-				t.Error("verifyWithPolicyReadTargets returned non-zero ReturnableIssuanceResult when denied")
+				t.Error("verify returned non-zero ReturnableIssuanceResult when denied")
 			}
 			message := reason.String()
 			if want := tt.condition + ", " + labeledRequestID; message != want {
 				t.Errorf("reason = %q, want %q", message, want)
 			}
-			hidden := []string{tokenMarker, allowedOwnerName, "repo-b", "repo-c", "example-repo", strconv.Itoa(repositoryIDA), strconv.Itoa(repositoryIDB), strconv.Itoa(recreatedID)}
+			hidden := []string{tokenMarker, allowedOwnerName, "repo-b", "example-repo", strconv.Itoa(repositoryIDA), strconv.Itoa(repositoryIDB), strconv.Itoa(recreatedID)}
 			for _, value := range hidden {
 				if strings.Contains(strings.ToLower(message), value) {
 					t.Errorf("reason %q contains %q", message, value)
@@ -432,17 +410,6 @@ func TestVerifyWithPolicyReadTargets_Rejects(t *testing.T) {
 			}
 		})
 	}
-}
-
-// readTargets は、記録した発行応答の実効対象と同じ Repository ID を持つ、requestedRepositories の順と表記の読んだ対象である。
-func readTargets(t *testing.T) []policyReadTarget {
-	t.Helper()
-	return []policyReadTarget{readTarget(t, "repo-b", repositoryIDB), readTarget(t, "Example-Repo", repositoryIDA)}
-}
-
-func readTarget(t *testing.T, name string, id int64) policyReadTarget {
-	t.Helper()
-	return policyReadTarget{fullName: mustParseFullName(t, allowedOwnerName+"/"+name), repositoryID: mustRepositoryID(t, id)}
 }
 
 func mustNewPermissions(t *testing.T, levels map[string]string) permission.Permissions {

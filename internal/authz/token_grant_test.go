@@ -1,6 +1,7 @@
 package authz_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/tmknom/gates/internal/authz"
@@ -34,4 +35,19 @@ func TestTokenGrant_RepositoriesCannotBeModifiedByCaller(t *testing.T) {
 	got := grant.Repositories()
 	got[0] = got[1]
 	assertRepositories(t, grant.Repositories(), []string{"Example-Org/app", "Example-Org/lib"})
+}
+
+func TestTokenGrant_ReadRepositoryIDsCannotBeModifiedByCaller(t *testing.T) {
+	allowing := repositoryPolicyAllowing(t, callerRepositoryID, callerRepository, contentsRead)
+	repositories := []string{"Example-Org/app", "Example-Org/lib"}
+	grant, err := authz.GrantWithRepositoryPolicies(authenticatedTokenRequest(mustNewCaller(t, allowedOwnerID), callerClaims, mustTokenRequest(t, repositories, contentsRead)), testConfig(t, authz.RepositoryPolicyEnforced), mustNewInstallation(t, allowedOwnerID, false), readingsOf(t, repositories, repeatPolicyState(2, allowing)))
+	if err != nil {
+		t.Fatalf("GrantWithRepositoryPolicies() returned error: %v", err)
+	}
+	got, _ := grant.ReadRepositoryIDs()
+	got[0] = got[1]
+	ids, _ := grant.ReadRepositoryIDs()
+	if got, want := repositoryIDValues(ids), []int64{7001, 7002}; !slices.Equal(got, want) {
+		t.Errorf("ReadRepositoryIDs() = %v, want %v", got, want)
+	}
 }

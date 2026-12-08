@@ -197,7 +197,7 @@ func TestHandle_PolicyReadTokenVerificationFailureWritesBothRevocations(t *testi
 }
 
 //trace:checks AC-ISSUANCE-012
-func TestHandle_RepositoryIDDifferentFromReadTargetFailsVerification(t *testing.T) {
+func TestHandle_RepositoryIDDifferentFromReadRepositoryFailsVerification(t *testing.T) {
 	issuance := recordedIssuance()
 	repositories, _ := issuance["repositories"].([]any)
 	repositories[1] = map[string]any{"id": 1234567892, "full_name": allowedOwnerName + "/repo-b", "owner": map[string]any{"id": allowedOwnerID}}

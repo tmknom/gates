@@ -3,8 +3,6 @@ package handler
 import (
 	"github.com/tmknom/gates/internal/audit"
 	"github.com/tmknom/gates/internal/authz"
-	"github.com/tmknom/gates/internal/policydocument"
-	"github.com/tmknom/gates/internal/repositorypolicy"
 )
 
 // issuanceAuthorization は、一回の発行処理の認証済みの発行要求に、Handler の認可の固定設定を添えて許可を確定する Authorization である。
@@ -22,15 +20,11 @@ func (a issuanceAuthorization) GrantPolicyRead(installation authz.Installation) 
 	return authz.GrantPolicyRead(a.authenticatedRequest, a.authorizationConfig, installation)
 }
 
-// GrantWithRepositoryPolicies は、取得したリポジトリポリシーの文書を読み、その状態で発行許可を確定する。
-func (a issuanceAuthorization) GrantWithRepositoryPolicies(installation authz.Installation, fetchResults []repositorypolicy.FetchResult) (authz.TokenGrant, error) {
+// GrantWithRepositoryPolicies は、リポジトリポリシーの読み取り結果で発行許可を確定する。
+func (a issuanceAuthorization) GrantWithRepositoryPolicies(installation authz.Installation, readings []authz.RepositoryPolicyReading) (authz.TokenGrant, error) {
 	// どの確定でも詰め、Token Issuer が呼ぶ順序によらず解決した Installation を残す
 	a.record.SetInstallation(installation)
-	policyStates := make([]repositorypolicy.State, len(fetchResults))
-	for j, fetchResult := range fetchResults {
-		policyStates[j] = policydocument.ReadRepositoryPolicy(fetchResult)
-	}
-	return authz.GrantWithRepositoryPolicies(a.authenticatedRequest, a.authorizationConfig, installation, policyStates)
+	return authz.GrantWithRepositoryPolicies(a.authenticatedRequest, a.authorizationConfig, installation, readings)
 }
 
 // Grant は、リポジトリポリシーを使わずに発行許可を確定する。

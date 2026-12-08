@@ -17,6 +17,7 @@ import (
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
+	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/stringclaims"
 )
@@ -173,6 +174,38 @@ func mustNewInstallation(t *testing.T, installationOwnerID int64, suspended bool
 		t.Fatalf("NewInstallation returned %v", unmet)
 	}
 	return inst
+}
+
+// readingsOf は、各対象の完全名と状態から、リポジトリポリシーの読み取り結果を対象の順に作る。
+// 読んだリポジトリの Repository ID は、位置 i の対象を 7001+i とする。
+func readingsOf(t *testing.T, repositories []string, states []repositorypolicy.State) []authz.RepositoryPolicyReading {
+	t.Helper()
+	if len(repositories) != len(states) {
+		t.Fatalf("readingsOf got %d repositories and %d states", len(repositories), len(states))
+	}
+	readings := make([]authz.RepositoryPolicyReading, len(states))
+	for i, state := range states {
+		readings[i] = authz.NewRepositoryPolicyReading(mustParseFullName(t, repositories[i]), mustRepositoryID(t, int64(7001+i)), state)
+	}
+	return readings
+}
+
+func mustParseFullName(t *testing.T, s string) repository.FullName {
+	t.Helper()
+	f, err := repository.ParseFullName(s)
+	if err != nil {
+		t.Fatalf("ParseFullName(%q) returned error: %v", s, err)
+	}
+	return f
+}
+
+// repositoryIDValues は、Repository ID の列を値の列にする。期待する値と slices.Equal で比べるため。
+func repositoryIDValues(ids []githubid.RepositoryID) []int64 {
+	values := make([]int64, len(ids))
+	for i, id := range ids {
+		values[i] = id.Int64()
+	}
+	return values
 }
 
 // repositoriesOf は、許可オーナーの n 件の対象の完全名を作る。対象の件数の上限の前後を確かめるため。

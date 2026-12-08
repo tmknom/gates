@@ -61,7 +61,7 @@ linters:
       - path: _test\.go
         linters:
           - forbidigo
-        text: "use of `((caller\\.)?NewCaller|(caller\\.)?NewAuthenticated|(authz\\.)?NewAuthenticatedTokenRequest|(github\\.)?NewAppJWT|(claimsset\\.)?NewSignatureVerified|(stringclaims\\.)?New)`"
+        text: "use of `((caller\\.)?NewCaller|(caller\\.)?NewAuthenticated|(authz\\.)?NewAuthenticatedTokenRequest|(authz\\.)?NewRepositoryPolicyReading|(github\\.)?NewAppJWT|(claimsset\\.)?NewSignatureVerified|(stringclaims\\.)?New)`"
       # メソッドの違反は、変数の名前で表記が変わるため、メッセージで照合する
       - path: ^internal/request/.*_test\.go$
         linters:
@@ -75,6 +75,10 @@ linters:
         linters:
           - forbidigo
         text: "use of `authz\\.NewAuthenticatedTokenRequest`"
+      - path: ^internal/tokenissuer/
+        linters:
+          - forbidigo
+        text: "use of `authz\\.NewRepositoryPolicyReading`"
       - path: ^internal/signer/
         linters:
           - forbidigo
@@ -486,6 +490,10 @@ linters:
         - pattern: ^authz\.NewAuthenticatedTokenRequest$
           pkg: ^github\.com/tmknom/gates/internal/authz$
           msg: only internal/handler may create an authenticated token request
+        # リポジトリポリシーの読み取り結果は、Token Issuer が照合済みのポリシー読み取りトークンで読んだ対象だけから作る（Lambda Design の「Logical Components」）。NewRepositoryPolicyReading は公開関数で、呼び出せる package を型で限定できないため
+        - pattern: ^authz\.NewRepositoryPolicyReading$
+          pkg: ^github\.com/tmknom/gates/internal/authz$
+          msg: only internal/tokenissuer may create a repository policy reading
         # 署名検証済みの Claims Set は、OIDC Verifier が署名を検証した Payload だけから作る。NewSignatureVerified は公開関数で、呼び出せる package を型で限定できないため
         - pattern: ^claimsset\.NewSignatureVerified$
           pkg: ^github\.com/tmknom/gates/internal/claimsset$

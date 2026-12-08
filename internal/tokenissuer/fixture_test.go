@@ -22,6 +22,7 @@ import (
 	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/repository"
+	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/stringclaims"
 )
@@ -150,6 +151,27 @@ func tokenGrant(t *testing.T, permissions map[string]string) authz.TokenGrant {
 	tokenGrant, err := grant(t, installation, permissions)
 	if err != nil {
 		t.Fatalf("Grant returned error: %v", err)
+	}
+	return tokenGrant
+}
+
+// enforcedTokenGrant は、requestedRepositories の各対象のリポジトリポリシーを、対象の順に readIDs の Repository ID のリポジトリで読んだとする発行許可を作る。
+// リポジトリポリシーは Caller に contents:read を許す。
+func enforcedTokenGrant(t *testing.T, readIDs ...int64) authz.TokenGrant {
+	t.Helper()
+	installation, unmet, ok := authz.NewInstallation(installationID, allowedOwnerID, false)
+	if !ok {
+		t.Fatalf("NewInstallation returned %v", unmet)
+	}
+	readings := make([]authz.RepositoryPolicyReading, len(requestedRepositories))
+	for j, name := range requestedRepositories {
+		state := policydocument.ReadRepositoryPolicy(repositorypolicy.Document(allowingDocumentOf(name)))
+		readings[j] = authz.NewRepositoryPolicyReading(mustParseFullName(t, name), mustRepositoryID(t, readIDs[j]), state)
+	}
+	inputs := newGrantInputs(t, contentsRead)
+	tokenGrant, err := authz.GrantWithRepositoryPolicies(inputs.request, authz.NewConfig(allowedOwner(t), inputs.issuablePermissions, noProtectedRepositories(t), authz.RepositoryPolicyEnforced), installation, readings)
+	if err != nil {
+		t.Fatalf("GrantWithRepositoryPolicies returned error: %v", err)
 	}
 	return tokenGrant
 }

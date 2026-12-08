@@ -14,6 +14,9 @@ type TokenGrant struct {
 	installationID githubid.InstallationID
 	repositories   []repository.FullName
 	permissions    permission.Permissions
+	// readRepositoryIDs は、対象の順に並べた、各対象のリポジトリポリシーを読んだリポジトリの Repository ID である。
+	// 持たない発行許可では nil で、持つ発行許可は対象と同じ件数の nil でない列を持つ。対象は 1 件以上あるため、空の列で持つことはない
+	readRepositoryIDs []githubid.RepositoryID
 }
 
 // IsZero は、Grant と GrantWithRepositoryPolicies を経ていないゼロ値かを返す。
@@ -36,4 +39,11 @@ func (g TokenGrant) Repositories() []repository.FullName {
 // Permissions は、発行する権限を返す。
 func (g TokenGrant) Permissions() permission.Permissions {
 	return g.permissions
+}
+
+// ReadRepositoryIDs は、リポジトリポリシーを適用するデプロイで確定した発行許可なら、対象の順に、各対象のリポジトリポリシーを読んだリポジトリの Repository ID と true を返す。
+// 適用しないデプロイで確定した発行許可は、比べる Repository ID を持たないため false を返す。
+// 呼び出し元が書き換えても、確定した発行許可が変わらないように写す。
+func (g TokenGrant) ReadRepositoryIDs() ([]githubid.RepositoryID, bool) {
+	return slices.Clone(g.readRepositoryIDs), g.readRepositoryIDs != nil
 }

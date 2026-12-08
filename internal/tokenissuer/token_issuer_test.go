@@ -13,7 +13,6 @@ import (
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/github"
-	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
 )
 
@@ -340,7 +339,7 @@ func (g *grantRecorder) GrantPolicyRead(authz.Installation) (authz.PolicyReadGra
 	return authz.PolicyReadGrant{}, unexpectedGrantCall
 }
 
-func (g *grantRecorder) GrantWithRepositoryPolicies(authz.Installation, []repositorypolicy.FetchResult) (authz.TokenGrant, error) {
+func (g *grantRecorder) GrantWithRepositoryPolicies(authz.Installation, []authz.RepositoryPolicyReading) (authz.TokenGrant, error) {
 	g.t.Error("GrantWithRepositoryPolicies was called without repository policy enforcement")
 	return authz.TokenGrant{}, unexpectedGrantCall
 }

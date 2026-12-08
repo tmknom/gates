@@ -29,9 +29,7 @@ var (
 	conditionEffectiveRepository            = failure.NewCondition("repositories[%d]")
 	conditionSingleFilePathsUnreadable      = failure.NewCondition("single_file_paths are unreadable")
 	conditionSingleFilePathsNotOnlyPolicy   = failure.NewCondition("single_file_paths are not only the repository policy path")
-	conditionReadTargetsCountMismatch       = failure.NewCondition("repositories count does not match the repositories whose repository policies were read")
-	conditionReadTargetFullNameMismatch     = failure.NewCondition("repositories[%d] full_name does not match any repository whose repository policy was read")
-	conditionReadTargetRepositoryIDMismatch = failure.NewCondition("repositories[%d] id does not match the repository whose repository policy was read")
+	conditionReadRepositoryIDMismatch       = failure.NewCondition("repositories[%d] id does not match the repository whose repository policy was read")
 )
 
 // 許可を呼び名で指す条件は、条件を定数の文字列だけから作るため、許可ごとに持つ。
@@ -64,22 +62,12 @@ func verify(result github.IssuanceResult, grant authz.TokenGrant, allowedOwner a
 	if denied {
 		return ReturnableIssuanceResult{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
 	}
+	if readIDs, ok := grant.ReadRepositoryIDs(); ok {
+		if reason, denied := verifyReadRepositoryIDs(verified, readIDs); denied {
+			return ReturnableIssuanceResult{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
+		}
+	}
 	return ReturnableIssuanceResult{token: token, expiresAt: verified.expiresAt, permissions: verified.permissions, repositories: verified.repositories}, failure.Reason{}, false
-}
-
-// verifyWithPolicyReadTargets は、リポジトリポリシーを適用するデプロイで、verify の条件に加えて、
-// 各実効対象の Repository ID が、完全名が同じリポジトリポリシーを読んだ対象の Repository ID と一致するときだけ返却可能な発行結果を返す（INV-012）。
-// verify の条件を先に確かめ、実効対象が発行許可の対象と一対一に対応した後で、読んだ対象と比べる。
-func verifyWithPolicyReadTargets(result github.IssuanceResult, grant authz.TokenGrant, allowedOwner authz.AllowedOwner, protectedRepositories protected.Repositories, targets []policyReadTarget, now time.Time) (returnable ReturnableIssuanceResult, reason failure.Reason, denied bool) {
-	returnable, reason, denied = verify(result, grant, allowedOwner, protectedRepositories, now)
-	if denied {
-		return ReturnableIssuanceResult{}, reason, true
-	}
-	reason, denied = verifyPolicyReadTargets(returnable.repositories, targets)
-	if denied {
-		return ReturnableIssuanceResult{}, reason.WithGitHubRequestID(result.GitHubRequestID()), true
-	}
-	return returnable, failure.Reason{}, false
 }
 
 // verifyPolicyReadToken は、発行結果をポリシー読み取り許可、許可オーナー、保護対象の一覧で照合し、INV-019 の条件をすべて満たすときだけ照合済みのポリシー読み取りトークンを返す。
@@ -132,6 +120,8 @@ type verifiedTerms struct {
 	repositories []github.EffectiveRepository
 	// grantedRepositoryIDs は、許可の対象の順に、各対象に対応する実効対象の Repository ID を並べたものである
 	grantedRepositoryIDs []githubid.RepositoryID
+	// grantIndexes は、実効対象の順に、各実効対象に対応する許可の対象の位置を並べたものである
+	grantIndexes []int
 }
 
 // verifyTerms は、INV-012 と INV-019 に共通する、トークンを除く条件を確かめる。
@@ -148,7 +138,7 @@ func verifyTerms(result github.IssuanceResult, terms grantTerms, allowedOwner au
 	if !ok {
 		return verifiedTerms{}, failure.NewReason(conditionRepositoriesUnreadable), true
 	}
-	grantedIDs, reason, denied := verifyRepositories(repositories, terms, allowedOwner.ID(), protectedRepositories)
+	correspondence, reason, denied := verifyRepositories(repositories, terms, allowedOwner.ID(), protectedRepositories)
 	if denied {
 		return verifiedTerms{}, reason, true
 	}
@@ -166,63 +156,63 @@ func verifyTerms(result github.IssuanceResult, terms grantTerms, allowedOwner au
 	if selection != github.RepositorySelectionSelected {
 		return verifiedTerms{}, failure.NewReason(conditionRepositorySelectionNotSelected), true
 	}
-	return verifiedTerms{expiresAt: expiresAt, permissions: permissions, repositories: repositories, grantedRepositoryIDs: grantedIDs}, failure.Reason{}, false
+	return verifiedTerms{expiresAt: expiresAt, permissions: permissions, repositories: repositories, grantedRepositoryIDs: correspondence.grantedRepositoryIDs, grantIndexes: correspondence.grantIndexes}, failure.Reason{}, false
+}
+
+// repositoryCorrespondence は、実効対象と許可の対象の一対一の対応を、許可の対象の順と実効対象の順の両方から引ける形で持つ。
+type repositoryCorrespondence struct {
+	grantedRepositoryIDs []githubid.RepositoryID
+	grantIndexes         []int
 }
 
 // verifyRepositories は、実効対象と許可の対象が完全名で一対一に対応し、各実効対象が許可オーナーの有効なリポジトリで、保護対象と名前と ID が食い違わないかを確かめ、
-// 許可の対象の順に、対応する実効対象の Repository ID を返す。
+// その対応を返す。
 // 件数が一致し、どの実効対象も未対応の対象のちょうど一つに対応すれば、余分・欠落・重複はない。
 // 発行結果は照合の前の値で ID を int64 のまま持つため、Repository ID はここで ID の形式を確かめる。
 // 所有オーナーの Owner ID は、ゼロ値でない許可オーナーの Owner ID と一致すれば ID の形式も満たすため、一致だけを比べる。
-func verifyRepositories(repositories []github.EffectiveRepository, terms grantTerms, allowedOwnerID githubid.OwnerID, protectedRepositories protected.Repositories) ([]githubid.RepositoryID, failure.Reason, bool) {
+func verifyRepositories(repositories []github.EffectiveRepository, terms grantTerms, allowedOwnerID githubid.OwnerID, protectedRepositories protected.Repositories) (repositoryCorrespondence, failure.Reason, bool) {
 	granted := terms.repositories
 	// 件数を先に比べ、名前の総当たりを許可の対象の件数の上限の二乗に収める
 	if len(repositories) != len(granted) {
-		return nil, failure.NewReason(terms.unmet.countMismatch), true
+		return repositoryCorrespondence{}, failure.NewReason(terms.unmet.countMismatch), true
 	}
 	grantedIDs := make([]githubid.RepositoryID, len(granted))
+	grantIndexes := make([]int, len(repositories))
 	matched := make([]bool, len(granted))
 	seenIDs := make(map[githubid.RepositoryID]bool, len(repositories))
 	for i, effective := range repositories {
 		position := failure.Position(i)
 		id, err := githubid.NewRepositoryID(effective.RepositoryID())
 		if err != nil {
-			return nil, failure.NewReason(conditionRepositoryIDInvalid, position), true
+			return repositoryCorrespondence{}, failure.NewReason(conditionRepositoryIDInvalid, position), true
 		}
 		if seenIDs[id] {
-			return nil, failure.NewReason(conditionRepositoryIDDuplicate, position), true
+			return repositoryCorrespondence{}, failure.NewReason(conditionRepositoryIDDuplicate, position), true
 		}
 		seenIDs[id] = true
 		if effective.OwnerID() != allowedOwnerID.Int64() {
-			return nil, failure.NewReason(conditionRepositoryOwnerIDMismatch, position), true
+			return repositoryCorrespondence{}, failure.NewReason(conditionRepositoryOwnerIDMismatch, position), true
 		}
 		j := unmatchedGrantIndex(granted, matched, effective.FullName())
 		if j < 0 {
-			return nil, failure.NewReason(terms.unmet.fullNameMismatch, position), true
+			return repositoryCorrespondence{}, failure.NewReason(terms.unmet.fullNameMismatch, position), true
 		}
 		matched[j] = true
 		grantedIDs[j] = id
+		grantIndexes[i] = j
 		if reason, denied := protectedRepositories.Verify(id, effective.FullName()); denied {
-			return nil, reason.Prefixed(conditionEffectiveRepository, position), true
+			return repositoryCorrespondence{}, reason.Prefixed(conditionEffectiveRepository, position), true
 		}
 	}
-	return grantedIDs, failure.Reason{}, false
+	return repositoryCorrespondence{grantedRepositoryIDs: grantedIDs, grantIndexes: grantIndexes}, failure.Reason{}, false
 }
 
-// verifyPolicyReadTargets は、各実効対象に完全名が一致するリポジトリポリシーを読んだ対象があり、その Repository ID が実効対象の ID と一致するかを確かめる。
-// 実効対象は verify で発行許可の対象と、読んだ対象は照合済みのポリシー読み取りトークンでポリシー読み取り許可の対象と、完全名で一対一に対応する。
-// そのため、件数が一致し、どの実効対象にも完全名が一致する読んだ対象があれば、余りも重複もない。
-func verifyPolicyReadTargets(repositories []github.EffectiveRepository, targets []policyReadTarget) (reason failure.Reason, denied bool) {
-	if len(repositories) != len(targets) {
-		return failure.NewReason(conditionReadTargetsCountMismatch), true
-	}
-	for i, effective := range repositories {
-		j := slices.IndexFunc(targets, func(target policyReadTarget) bool { return target.fullName.Equal(effective.FullName()) })
-		if j < 0 {
-			return failure.NewReason(conditionReadTargetFullNameMismatch, failure.Position(i)), true
-		}
-		if targets[j].repositoryID.Int64() != effective.RepositoryID() {
-			return failure.NewReason(conditionReadTargetRepositoryIDMismatch, failure.Position(i)), true
+// verifyReadRepositoryIDs は、各実効対象の Repository ID が、完全名で対応する発行許可の対象の、リポジトリポリシーを読んだリポジトリの Repository ID と一致するかを確かめる（INV-012）。
+// readIDs は発行許可の対象の順に並び、件数は発行許可の対象と同じであるため、verifyTerms が求めた対応で引ける。
+func verifyReadRepositoryIDs(verified verifiedTerms, readIDs []githubid.RepositoryID) (reason failure.Reason, denied bool) {
+	for i, j := range verified.grantIndexes {
+		if verified.grantedRepositoryIDs[j] != readIDs[j] {
+			return failure.NewReason(conditionReadRepositoryIDMismatch, failure.Position(i)), true
 		}
 	}
 	return failure.Reason{}, false
