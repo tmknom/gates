@@ -5,7 +5,7 @@ import (
 
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
-	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/oidcjwt"
 )
 
 // verifierStub は OIDC Verifier のテストダブルである。
@@ -18,7 +18,7 @@ type verifierStub struct {
 }
 
 // Authenticate は、OIDC Verifier と同じく、認証に失敗したときはゼロ値の認証済みの Caller を返し、成功したときは caller と claimsSet の文字列の Claim の集合を組にする。
-func (v *verifierStub) Authenticate(context.Context, request.UnverifiedOIDCJWT) (caller.Authenticated, claimsset.SignatureVerified, error) {
+func (v *verifierStub) Authenticate(context.Context, oidcjwt.Unverified) (caller.Authenticated, claimsset.SignatureVerified, error) {
 	v.calls++
 	if v.panics {
 		panicWithSecret()

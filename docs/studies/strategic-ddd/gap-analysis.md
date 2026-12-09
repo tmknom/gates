@@ -119,10 +119,9 @@ Domain Discovery が記録した次の食い違いは、モデルを設計する
 ## Remaining Differences
 
 移行の後も To-Be Design に合っていない点です。
-どちらも、依存の制約の静的な検査が参照を明示して許しており、現在の構造は [Lambda Design](../../design/lambda.md) の Dependency Direction が書きます。
+依存の制約の静的な検査が参照を明示して許しており、現在の構造は [Lambda Design](../../design/lambda.md) の Dependency Direction が書きます。
 直すかは、プロジェクトの所有者が判断します。
 
 | 差分 | To-Be Design | 現在の構造 | 直すときの変更 |
 |---|---|---|---|
 | App セッションが境界の具体型を参照する | 発行のモジュールは境界を参照せず、App セッションは口を通して呼ぶ | App セッション（`appsession`）が、GitHub Client（`github`）と書式の読み取り（`policydocument`）を、口を通さずに参照する | 発行のモデルの語で口を定め、境界がそれを実現する構造の変更 |
-| 認証が発行要求の package を参照する | 認証が参照するのは共有する基礎だけである | 未検証の GATES 用 OIDC JWT の型が発行要求と同じ `request` にあり、GitHub の Claim の解釈（`authn`）がそれを参照する。Gap Catalog は、この型の置き場所を扱っていない | 型を共有する基礎か認証に移す |

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/oidcjwt"
 	"github.com/tmknom/gates/internal/permission"
 	"github.com/tmknom/gates/internal/repository"
 )
@@ -69,38 +70,36 @@ var fieldConditions = map[string]failure.Condition{
 // Validate は、Payload を形式検証し、未検証の GATES 用 OIDC JWT と発行要求に分けて返す。
 // 値を読み取れない形だけを入力不正にし、Permissions が許可条件に合うかは判定しない。
 // 返す error はどれも入力不正の failure.Failure で、拒否の理由がどの規則で拒否したかを示す。
-func Validate(b []byte) (UnverifiedOIDCJWT, TokenRequest, error) {
+func Validate(b []byte) (oidcjwt.Unverified, TokenRequest, error) {
 	if len(b) > maxPayloadBytes {
-		return UnverifiedOIDCJWT{}, TokenRequest{}, invalid(conditionPayloadTooLarge)
+		return oidcjwt.Unverified{}, TokenRequest{}, invalid(conditionPayloadTooLarge)
 	}
 	p, err := decode(b)
 	if err != nil {
-		return UnverifiedOIDCJWT{}, TokenRequest{}, err
+		return oidcjwt.Unverified{}, TokenRequest{}, err
 	}
 
 	if p.Version != 1 {
-		return UnverifiedOIDCJWT{}, TokenRequest{}, invalid(conditionInvalidVersion)
+		return oidcjwt.Unverified{}, TokenRequest{}, invalid(conditionInvalidVersion)
 	}
 	if p.IDToken == "" {
-		return UnverifiedOIDCJWT{}, TokenRequest{}, invalid(conditionInvalidIDTokenField)
+		return oidcjwt.Unverified{}, TokenRequest{}, invalid(conditionInvalidIDTokenField)
 	}
 	repositories, err := p.Repositories.parse()
 	if err != nil {
-		return UnverifiedOIDCJWT{}, TokenRequest{}, err
+		return oidcjwt.Unverified{}, TokenRequest{}, err
 	}
 	permissions, err := permission.NewPermissions(p.Permissions)
 	if err != nil {
 		reason := failure.NewReason(permissionsCondition(err)).Prefixed(conditionInvalidPermissions)
-		return UnverifiedOIDCJWT{}, TokenRequest{}, failure.InvalidRequest(reason)
+		return oidcjwt.Unverified{}, TokenRequest{}, failure.InvalidRequest(reason)
 	}
 
 	req := TokenRequest{
 		repositories: repositories,
 		permissions:  permissions,
 	}
-	// p のフィールドを指すと、トークンが復号した Payload 全体を保持し続けるため、値を写してから指す
-	oidcJWT := p.IDToken
-	return UnverifiedOIDCJWT{value: &oidcJWT}, req, nil
+	return oidcjwt.NewUnverified(p.IDToken), req, nil
 }
 
 // parse は、件数、完全名の形式、大文字小文字を区別しない重複を検証する。

@@ -175,11 +175,11 @@ flowchart TD
 矢印の先が発行の領域のコンポーネントなら、そこから矢印をたどって届く発行の領域のコンポーネントも参照してよいとします。
 図にない向きの参照は、次の規則に当たるものだけを許します。
 
-- **共有する基礎**：名前と ID、失敗、資格情報を伏せる型と、構築関数を経ていないゼロ値で止める部品（[§5](#5-failure-handling)）は、どのコンポーネントも参照してよい。共有する基礎は、ほかのコンポーネントを参照しない
+- **共有する基礎**：名前と ID、失敗、資格情報を伏せる型と、構築関数を経ていないゼロ値で止める部品（[§5](#5-failure-handling)）は、どのコンポーネントも参照してよい。未検証の GATES 用 OIDC JWT の型も共有する基礎に置くが、参照するのは、値を作る Payload の形式検証、運ぶ Lambda Handler、値を取り出す OIDC Verifier だけである。共有する基礎は、ほかのコンポーネントを参照しない
 - **認証が渡す値**：認証済みの Caller とその中の Caller、文字列の Claim の集合は、OIDC Verifier が作り、発行の領域と Lambda Handler が参照する。発行の領域は、署名検証済みの Claims Set を含め、OIDC Verifier のほかの部分を参照しない
-- **発行要求**：Payload の形式検証が作る発行要求と、未検証の GATES 用 OIDC JWT は、Lambda Handler、OIDC Verifier、認可、監査記録が参照する。これらの値は、権限と共有する基礎だけを参照する
+- **発行要求**：Payload の形式検証が作る発行要求は、Lambda Handler、認可、監査記録が参照する。発行要求は、権限と共有する基礎だけを参照する
 - **OIDC Verifier の中**：GitHub の Claim の解釈が標準仕様に沿う検証（[§4.1](#41-oidc-validation)）を参照し、逆向きには参照しない。標準仕様に沿う検証を参照できるのは、GitHub の Claim の解釈と Runtime Entry だけである
-- **監査記録**：参照できるのは Lambda Handler だけである。監査記録は、記録する値を持つ認可、認証が渡す値、署名検証済みの Claims Set、発行要求、失効の結果、エラーコードを参照し、GitHub App JWT、Installation Access Token、ポリシー読み取りトークンの型を持つコンポーネントを参照しない。発行要求と並ぶ未検証の GATES 用 OIDC JWT の型は参照できるが、値を取り出せるのは OIDC Verifier だけである（[§2](#2-logical-components) の資格情報の表）
+- **監査記録**：参照できるのは Lambda Handler だけである。監査記録は、記録する値を持つ認可、認証が渡す値、署名検証済みの Claims Set、発行要求、失効の結果、エラーコードを参照し、未検証の GATES 用 OIDC JWT、GitHub App JWT、Installation Access Token、ポリシー読み取りトークンの型を持つコンポーネントを参照しない。発行要求とともに未検証の GATES 用 OIDC JWT を返す Payload の形式検証は呼ばない
 - **外部のライブラリ**：使えるのは、標準仕様に沿う検証、境界、Runtime Entry だけである
 
 境界が照合を参照するのは、外部の表現を発行の領域の値に翻訳するためです。

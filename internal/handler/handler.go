@@ -15,6 +15,7 @@ import (
 	"github.com/tmknom/gates/internal/errorcode"
 	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/nonzero"
+	"github.com/tmknom/gates/internal/oidcjwt"
 	"github.com/tmknom/gates/internal/protected"
 	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/revocation"
@@ -31,7 +32,7 @@ type Handler[S appSession] struct {
 
 // oidcVerifier は、OIDC Verifier のうち Lambda Handler が使う操作である。
 type oidcVerifier interface {
-	Authenticate(ctx context.Context, unverifiedOIDCJWT request.UnverifiedOIDCJWT) (caller.Authenticated, claimsset.SignatureVerified, error)
+	Authenticate(ctx context.Context, unverifiedOIDCJWT oidcjwt.Unverified) (caller.Authenticated, claimsset.SignatureVerified, error)
 }
 
 // appSessionStarter は、App セッションの作成である。

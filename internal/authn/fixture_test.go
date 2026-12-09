@@ -22,7 +22,6 @@ import (
 
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/request"
 	"github.com/tmknom/gates/internal/signedtoken"
 )
 
@@ -119,24 +118,6 @@ func validClaimsAnd(t *testing.T, members string) string {
 // escapedName は、先頭の文字を Unicode エスケープで書いた JSON の文字列を返す。エスケープを解いた後の名前で比較されることを確かめるため。
 func escapedName(name string) string {
 	return fmt.Sprintf(`"%cu%04x%s"`, '\\', name[0], name[1:])
-}
-
-func unverifiedOIDCJWT(t *testing.T, token string) request.UnverifiedOIDCJWT {
-	t.Helper()
-	payload, err := json.Marshal(map[string]any{
-		"version":      1,
-		"id_token":     token,
-		"repositories": []string{"octo/app"},
-		"permissions":  map[string]string{"contents": "read"},
-	})
-	if err != nil {
-		t.Fatalf("Marshal returned error: %v", err)
-	}
-	raw, _, err := request.Validate(payload)
-	if err != nil {
-		t.Fatalf("Validate returned error: %v", err)
-	}
-	return raw
 }
 
 // hasKind は、err が kind の種別の失敗の値かを返す。
