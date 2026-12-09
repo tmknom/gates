@@ -1,26 +1,25 @@
-package request_test
+package oidcjwt_test
 
 import (
 	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/oidcjwt"
 )
 
 const secretOIDCJWT = "secret.jwt.value"
 
-// TestUnverifiedOIDCJWT_IsRedactedInOutput は、credential.Redacted のメソッドが UnverifiedOIDCJWT に昇格していることを確かめる。
+// TestUnverified_IsRedactedInOutput は、credential.Redacted のメソッドが Unverified に昇格していることを確かめる。
 // 書式指定や出力先ごとの網羅は credential package のテストが確かめる。
 //
 //trace:checks AC-QUALITY-002
-func TestUnverifiedOIDCJWT_IsRedactedInOutput(t *testing.T) {
-	token := validateOIDCJWT(t, secretOIDCJWT)
-	holder := struct{ Token request.UnverifiedOIDCJWT }{Token: token}
+func TestUnverified_IsRedactedInOutput(t *testing.T) {
+	token := oidcjwt.NewUnverified(secretOIDCJWT)
+	holder := struct{ Token oidcjwt.Unverified }{Token: token}
 
 	tests := []struct {
 		name   string
@@ -56,9 +55,9 @@ func TestUnverifiedOIDCJWT_IsRedactedInOutput(t *testing.T) {
 	}
 }
 
-// TestUnverifiedOIDCJWT_UnexportedFieldDoesNotShowValue は、fmt が Format を呼べない非公開フィールドに置かれても、値が出ないことを確かめる。
-func TestUnverifiedOIDCJWT_UnexportedFieldDoesNotShowValue(t *testing.T) {
-	holder := struct{ token request.UnverifiedOIDCJWT }{token: validateOIDCJWT(t, secretOIDCJWT)}
+// TestUnverified_UnexportedFieldDoesNotShowValue は、fmt が Format を呼べない非公開フィールドに置かれても、値が出ないことを確かめる。
+func TestUnverified_UnexportedFieldDoesNotShowValue(t *testing.T) {
+	holder := struct{ token oidcjwt.Unverified }{token: oidcjwt.NewUnverified(secretOIDCJWT)}
 	for _, verb := range []string{"%v", "%+v", "%#v"} {
 		t.Run(verb+" does not show the value", func(t *testing.T) {
 			if got := fmt.Sprintf(verb, holder); strings.Contains(got, secretOIDCJWT) {
@@ -68,27 +67,23 @@ func TestUnverifiedOIDCJWT_UnexportedFieldDoesNotShowValue(t *testing.T) {
 	}
 }
 
-// TestUnverifiedOIDCJWT_ExposeZeroValuePanicsAsZeroValueGuard は、ゼロ値を nil の参照外しではなくゼロ値の検査で止めることを確かめる。
-func TestUnverifiedOIDCJWT_ExposeZeroValuePanicsAsZeroValueGuard(t *testing.T) {
+func TestUnverified_ExposeReturnsValueAsIs(t *testing.T) {
+	if got := oidcjwt.NewUnverified(secretOIDCJWT).Expose(); got != secretOIDCJWT {
+		t.Errorf("Expose() = %q, want %q", got, secretOIDCJWT)
+	}
+}
+
+// TestUnverified_ExposeZeroValuePanicsAsZeroValueGuard は、ゼロ値を nil の参照外しではなくゼロ値の検査で止めることを確かめる。
+func TestUnverified_ExposeZeroValuePanicsAsZeroValueGuard(t *testing.T) {
 	defer func() {
 		got := recover()
 		if got == nil {
-			t.Fatal("Expose did not panic for the zero UnverifiedOIDCJWT")
+			t.Fatal("Expose did not panic for the zero Unverified")
 		}
 		if _, ok := got.(runtime.Error); ok {
 			t.Errorf("Expose panicked with a runtime error: %v", got)
 		}
 	}()
 
-	_ = request.UnverifiedOIDCJWT{}.Expose()
-}
-
-// validateOIDCJWT は、UnverifiedOIDCJWT を作れる唯一の経路である Validate を通して値を得る。
-func validateOIDCJWT(t *testing.T, oidcJWT string) request.UnverifiedOIDCJWT {
-	t.Helper()
-	token, _, err := request.Validate([]byte(payloadWith("id_token", strconv.Quote(oidcJWT))))
-	if err != nil {
-		t.Fatalf("Validate returned error: %v", err)
-	}
-	return token
+	_ = oidcjwt.Unverified{}.Expose()
 }

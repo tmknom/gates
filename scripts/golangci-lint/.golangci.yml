@@ -63,10 +63,25 @@ linters:
           - forbidigo
         text: "use of `((caller\\.)?NewCaller|(caller\\.)?NewAuthenticated|(authz\\.)?NewAuthenticatedTokenRequest|(authz\\.)?NewRepositoryPolicyReading|(github\\.)?NewAppJWT|(claimsset\\.)?NewSignatureVerified|(stringclaims\\.)?New)`"
       # メソッドの違反は、変数の名前で表記が変わるため、メッセージで照合する
-      - path: ^internal/request/.*_test\.go$
+      - path: ^internal/(request|oidcjwt)/.*_test\.go$
         linters:
           - forbidigo
         text: "only internal/authn may expose the unverified GATES OIDC JWT"
+      # 認証のテストは署名した JWT を、型のテストは任意の値を、Payload の形式検証を経ずに未検証の GATES 用 OIDC JWT にする
+      - path: ^internal/(request/|(authn|oidcjwt)/.*_test\.go$)
+        linters:
+          - forbidigo
+        text: "only internal/request may create an unverified GATES OIDC JWT"
+      # Payload の形式検証の呼び出しの禁止は監査記録だけに課すため、監査記録の外をすべて除く
+      - path-except: ^internal/audit/
+        linters:
+          - forbidigo
+        text: "internal/audit must not receive the unverified GATES OIDC JWT"
+      # 監査記録のテストは、記録する発行要求を Payload の形式検証で作る。返る未検証の GATES 用 OIDC JWT の値は、Expose の規則が取り出させない
+      - path: ^internal/audit/.*_test\.go$
+        linters:
+          - forbidigo
+        text: "internal/audit must not receive the unverified GATES OIDC JWT"
       - path: ^internal/authn/
         linters:
           - forbidigo
@@ -103,10 +118,10 @@ linters:
           - forbidigo
         text: "only internal/handler and internal/github may expose the installation access token"
       # Expose という名前の呼び出しを許す package は、資格情報ごとの規則が許す package の和である。
-      # ルートのモジュールは internal/handler、internal/github、internal/authn と、internal/issuance と internal/request のテスト。
+      # ルートのモジュールは internal/handler、internal/github、internal/authn と、internal/issuance、internal/request、internal/oidcjwt のテスト。
       # Docker Action のモジュールは internal/oidc、internal/request、internal/awsapi、internal/issue、internal/githubapi、internal/workflow と、internal/credential と internal/response のテスト。
       # path はモジュールのルートを基準にするため、Docker Action の internal/request を許すと、ルートの internal/request の本体も許される
-      - path: ^internal/(handler/|github/|authn/|oidc/|request/|awsapi/|issue/|githubapi/|workflow/|(issuance|credential|response)/.*_test\.go$)
+      - path: ^internal/(handler/|github/|authn/|oidc/|request/|awsapi/|issue/|githubapi/|workflow/|(issuance|credential|response|oidcjwt)/.*_test\.go$)
         linters:
           - forbidigo
         text: "only the packages allowed for a credential may call Expose"
@@ -491,7 +506,7 @@ linters:
             - github.com/tmknom/gates/internal/caller$
             - github.com/tmknom/gates/internal/claimsset$
             - github.com/tmknom/gates/internal/failure$
-            - github.com/tmknom/gates/internal/request$
+            - github.com/tmknom/gates/internal/oidcjwt$
             - github.com/tmknom/gates/internal/signedtoken$
         # 署名検証済みの Claims Set は、監査記録に書くことと許可 Caller の Claim の条件との照合にだけ使い、認証とワークフロー起動属性の判断に使わない（FR-OPS-003）。
         # 作る OIDC Verifier、運ぶ Lambda Handler、書く監査記録のほかは import できなくする。
@@ -530,7 +545,7 @@ linters:
             - github.com/tmknom/gates/internal/stringclaims$
         # 監査記録は資格情報を含めない（QR-004）。資格情報の型を import しないことは型単位では禁じられないため、package 単位で限る。
         # 許可する package を完全一致で列挙し、資格情報の型を公開する package を既定で拒否する。
-        # internal/request は発行要求のために許し、監査記録が未検証の GATES 用 OIDC JWT を持たないことはレビューで確かめる。テストも対象にし、監査記録に渡せる型を閉じたままにする
+        # 未検証の GATES 用 OIDC JWT の型を持つ internal/oidcjwt も列挙しない。その値を返す Payload の形式検証の、監査記録の本体での呼び出しは forbidigo が止める。audit-no-credentials はテストも対象にし、監査記録に渡せる型を閉じたままにする
         audit-no-credentials:
           list-mode: strict
           files:
@@ -599,7 +614,24 @@ linters:
             - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/githubid$
             - github.com/tmknom/gates/internal/stringclaims$
-        # 発行要求は、認可が読む要求の値で、権限と共有する基礎だけを参照する。未検証の GATES 用 OIDC JWT を持つため、資格情報を伏せる型を参照する
+        # 未検証の GATES 用 OIDC JWT は、Payload の形式検証が作って認証に渡す資格情報のため、資格情報を伏せる型と internal/nonzero だけを参照し、作る側の発行要求と取り出す側の認証を参照しない。
+        # テストも対象にし、値を発行要求と認証の package を経ずに作って確かめる
+        oidcjwt-dependencies:
+          list-mode: strict
+          files:
+            - "**/internal/oidcjwt/**"
+            - "!**/actions/issue-token/**"
+          allow:
+            - $gostd
+            - github.com/tmknom/gates/internal/credential$
+            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/oidcjwt$
+          deny:
+            - pkg: net
+              desc: internal/oidcjwt must not communicate
+            - pkg: crypto/tls
+              desc: internal/oidcjwt must not communicate
+        # 発行要求は、認可が読む要求の値で、権限と共有する基礎だけを参照する
         request-dependencies:
           list-mode: strict
           files:
@@ -607,9 +639,8 @@ linters:
             - "!**/actions/issue-token/**"
           allow:
             - $gostd
-            - github.com/tmknom/gates/internal/credential$
             - github.com/tmknom/gates/internal/failure$
-            - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/oidcjwt$
             - github.com/tmknom/gates/internal/permission$
             - github.com/tmknom/gates/internal/repository$
             - github.com/tmknom/gates/internal/request$
@@ -753,6 +784,7 @@ linters:
             - github.com/tmknom/gates/internal/failure$
             - github.com/tmknom/gates/internal/issuance$
             - github.com/tmknom/gates/internal/nonzero$
+            - github.com/tmknom/gates/internal/oidcjwt$
             - github.com/tmknom/gates/internal/protected$
             - github.com/tmknom/gates/internal/request$
             - github.com/tmknom/gates/internal/revocation$
@@ -805,9 +837,17 @@ linters:
         - pattern: ^failure\.(NewKMSRequestID|NewKMSErrorCode)$
           pkg: ^github\.com/tmknom/gates/internal/failure$
           msg: only internal/signer may create a KMS request ID or a KMS error code
-        # 未検証の GATES 用 OIDC JWT の値を取り出せるのは OIDC Verifier だけ（Lambda Design の資格情報の表）。Expose は公開メソッドで、呼び出せる package を型で限定できないため
-        - pattern: ^request\.UnverifiedOIDCJWT\.Expose$
+        # 未検証の GATES 用 OIDC JWT は、Payload の形式検証が id_token から取り出した値だけから作る（Lambda Design の「Dependency Direction」）。NewUnverified は公開関数で、呼び出せる package を型で限定できないため
+        - pattern: ^oidcjwt\.NewUnverified$
+          pkg: ^github\.com/tmknom/gates/internal/oidcjwt$
+          msg: only internal/request may create an unverified GATES OIDC JWT
+        # 監査記録は資格情報を含めない（QR-004）。Payload の形式検証は発行要求とともに未検証の GATES 用 OIDC JWT を返し、受け取る側は型の package を import せずに値を持てるため、監査記録の本体では呼ばせない
+        - pattern: ^request\.Validate$
           pkg: ^github\.com/tmknom/gates/internal/request$
+          msg: internal/audit must not receive the unverified GATES OIDC JWT
+        # 未検証の GATES 用 OIDC JWT の値を取り出せるのは OIDC Verifier だけ（Lambda Design の資格情報の表）。Expose は公開メソッドで、呼び出せる package を型で限定できないため
+        - pattern: ^oidcjwt\.Unverified\.Expose$
+          pkg: ^github\.com/tmknom/gates/internal/oidcjwt$
           msg: only internal/authn may expose the unverified GATES OIDC JWT
         # 発行結果と、その中の Installation Access Token は、GitHub Client が発行応答から読んだ値だけから作る（Lambda Design の「Logical Components」）。構築関数は公開関数で、呼び出せる package を型で限定できないため。
         # ポリシー読み取りトークンは型を GitHub Client に置き、構築関数を持たない

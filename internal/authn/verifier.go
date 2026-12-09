@@ -8,7 +8,7 @@ import (
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/request"
+	"github.com/tmknom/gates/internal/oidcjwt"
 	"github.com/tmknom/gates/internal/signedtoken"
 )
 
@@ -28,7 +28,7 @@ func NewVerifier(tokens *signedtoken.Verifier) *Verifier {
 // error は失敗の値で、種別は認証失敗、Issuer の一時的な障害、内部障害のどれか一つである。
 // 拒否の理由は、条件の固定の文言と、Issuer の応答のステータスだけから作る。
 // 認証前の Claim の値と、JWT とその断片は未検証の主体の情報で、検証ライブラリ、通信、復号の文言と、Issuer の応答本文や本文から読んだ値には、それらや Issuer が返した任意の内容が入り得るため、拒否の理由に入れない。
-func (v *Verifier) Authenticate(ctx context.Context, unverifiedOIDCJWT request.UnverifiedOIDCJWT) (caller.Authenticated, claimsset.SignatureVerified, error) {
+func (v *Verifier) Authenticate(ctx context.Context, unverifiedOIDCJWT oidcjwt.Unverified) (caller.Authenticated, claimsset.SignatureVerified, error) {
 	payload, err := v.tokens.Verify(ctx, unverifiedOIDCJWT.Expose())
 	if err != nil {
 		return caller.Authenticated{}, claimsset.SignatureVerified{}, err

@@ -330,7 +330,7 @@ flowchart TD
 
 コードでは、概念の英語名から空白を除いた形（Token Request を TokenRequest に）を型名と関数名にし、`domain.md` との整合はこの対応で確かめます。
 package 名が概念名の一部を表すときは、型名からその部分を除きます（Revocation Outcome を revocation package の Outcome に、Signature-Verified Claims Set を claimsset package の SignatureVerified に、Success Response を response package の Success にするなど）。
-Lambda のコードに現れる OIDC JWT は GATES 用 OIDC JWT だけのため、型名から GATES を除きます（Unverified GATES OIDC JWT を UnverifiedOIDCJWT にするなど）。
+Lambda のコードに現れる OIDC JWT は GATES 用 OIDC JWT だけのため、型名と package 名から GATES を除きます（Unverified GATES OIDC JWT を oidcjwt package の Unverified にするなど）。
 Docker Action のコードは、Lambda と受け渡す値（成功応答など）に `domain.md` の概念名を使い、Docker Action の中だけで扱う語（Invoke の結果、通信の失敗、要求用トークン、AWS 一時認証情報など）に `github-actions.md` と `architecture.md` の英語名を使います。
 
 外部仕様の用語と概念名の対応は、`docs/design/` の側に書きます。

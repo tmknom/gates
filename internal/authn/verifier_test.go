@@ -9,6 +9,7 @@ import (
 	"github.com/tmknom/gates/internal/caller"
 	"github.com/tmknom/gates/internal/claimsset"
 	"github.com/tmknom/gates/internal/failure"
+	"github.com/tmknom/gates/internal/oidcjwt"
 )
 
 // TestVerifierAuthenticate_ClaimsSet は、成功した認証が、Caller に読まない Claim を含む Payload 全体だけを署名検証済みの Claims Set として返すことを確かめる。値の一致は、署名や JWT の文字列が加わらないことも確かめる。
@@ -18,7 +19,7 @@ func TestVerifierAuthenticate_ClaimsSet(t *testing.T) {
 	stub := newIssuerStub(t)
 	payload := marshalClaims(t, stub.claims(map[string]any{"head_ref": "feature", "base_ref": "main", "repo_property_tier": "gold"}))
 
-	_, got, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, sign(t, testKey(t), payload)))
+	_, got, err := stub.verifier(t).Authenticate(t.Context(), oidcjwt.NewUnverified(sign(t, testKey(t), payload)))
 	if err != nil {
 		t.Fatalf("Authenticate returned error: %v", err)
 	}
@@ -38,7 +39,7 @@ func TestVerifierAuthenticate_AuthenticatedCallerPairsTheClaimsOfTheSameJWT(t *t
 	stub := newIssuerStub(t)
 	token := sign(t, testKey(t), marshalClaims(t, stub.claims(map[string]any{"head_ref": "feature"})))
 
-	got, _, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+	got, _, err := stub.verifier(t).Authenticate(t.Context(), oidcjwt.NewUnverified(token))
 	if err != nil {
 		t.Fatalf("Authenticate returned error: %v", err)
 	}
@@ -68,7 +69,7 @@ func TestVerifierAuthenticate_ClaimsSetOfRejectedToken(t *testing.T) {
 			stub := newIssuerStub(t)
 			payload := marshalClaims(t, stub.claims(tt.claims))
 
-			authenticated, got, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, sign(t, testKey(t), payload)))
+			authenticated, got, err := stub.verifier(t).Authenticate(t.Context(), oidcjwt.NewUnverified(sign(t, testKey(t), payload)))
 
 			if !hasKind(err, failure.KindAuthenticationFailure) {
 				t.Fatalf("Authenticate error = %v, want authentication failure", err)
@@ -101,7 +102,7 @@ func TestVerifierAuthenticate_IssuerFailureIsReturnedAsIs(t *testing.T) {
 		t.Fatal("Verify returned nil error, want an issuer failure")
 	}
 
-	authenticated, got, err := stub.verifier(t).Authenticate(t.Context(), unverifiedOIDCJWT(t, token))
+	authenticated, got, err := stub.verifier(t).Authenticate(t.Context(), oidcjwt.NewUnverified(token))
 
 	if err == nil || err.Error() != want.Error() || !hasKind(err, kindOf(t, want)) {
 		t.Fatalf("Authenticate error = %v, want %v", err, want)
