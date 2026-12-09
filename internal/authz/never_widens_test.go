@@ -27,7 +27,7 @@ type authorizationInput struct {
 	tokenRequest request.TokenRequest
 }
 
-// candidateAllowedCaller は、許可 Caller を作る前の Claim の条件と権限の上限である。Caller が当たるかを、テストが条件から判定するために持つ。
+// candidateAllowedCaller は、許可 Caller を作る前の Claim の条件と権限の上限である。要求が当たるかを、テストが条件から判定するために持つ。
 type candidateAllowedCaller struct {
 	condition []allowedcaller.ClaimConditionPair
 	limit     map[string]string
@@ -119,7 +119,7 @@ func TestAuthorize_RemovingAnAllowedCallerNeverWidens(t *testing.T) {
 	}
 }
 
-// Caller が当たらない許可 Caller を加えた保護対象の一覧が許す要求は、加える前の一覧も許す。
+// 要求が当たらない許可 Caller を加えた保護対象の一覧が許す要求は、加える前の一覧も許す。
 // 当たらない許可 Caller の権限の上限は、権限の上限の和に入らない（RULE-017）。
 //
 //trace:checks AC-AUTHZ-018

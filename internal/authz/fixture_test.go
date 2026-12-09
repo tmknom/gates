@@ -30,7 +30,7 @@ const (
 const installationID = 5005
 
 // callerRepositoryID は、mustNewCaller が作る Caller のリポジトリの ID である。
-// callerRepository は、そのリポジトリの完全名である。どちらも callerClaims の値で、testProtectedRepositories の許可 Caller に当たる。
+// callerRepository は、そのリポジトリの完全名である。どちらも callerClaims の値で、この Caller の要求は testProtectedRepositories の許可 Caller に当たる。
 const (
 	callerRepositoryID = 3003
 	callerRepository   = allowedOwnerName + "/deploy-tools"

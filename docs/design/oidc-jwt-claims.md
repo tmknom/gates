@@ -257,7 +257,7 @@ JWT の `iss` の値は照合だけに使い、Discovery / JWKS の取得先に�
 
 ### GOJ-REPOSITORY `repository`
 
-**GATES の設計**：未使用。`repository_id` の代用として Caller を確定しません。名前変更・移管・再利用があり得る名前だけに基づく認可をしないためです。存在・値を検証する独立した要件は設けず、`sub` のリポジトリ部との一致も確かめません。許可 Caller の Claim の条件は必ず `repository` を含み、この Claim の値と照合します（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。条件は必ず `repository_id` も含むため、この Claim だけで許可 Caller に当たることはありません。
+**GATES の設計**：未使用。`repository_id` の代用として Caller を確定しません。名前変更・移管・再利用があり得る名前だけに基づく認可をしないためです。存在・値を検証する独立した要件は設けず、`sub` のリポジトリ部との一致も確かめません。許可 Caller の Claim の条件は必ず `repository` を含み、この Claim の値と照合します（[GOJ-CLAIM-CONDITION](#goj-claim-condition-許可-caller-の-claim-の条件との照合)）。条件は必ず `repository_id` も含むため、この Claim だけで要求が許可 Caller に当たることはありません。
 
 | Relation | Clause | Note |
 |---|---|---|

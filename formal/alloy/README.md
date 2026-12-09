@@ -54,6 +54,7 @@ Claim の名前は `repository_id`、`repository` と、もう一つです。
 
 許可 Caller は、Claim の条件（Claim の名前から値への対応）と権限の上限の組です。
 Caller は、Caller を確定した JWT の署名検証済みの Claims Set を、Claim の名前から高々一つの値への対応として持ちます。
+モデルの Caller は、Domain Model の認証済みの Caller（Caller と文字列の Claim の集合の組）に当たり、要求が許可 Caller に当たるかは、Owner ID と Repository ID ではなく、この対応で決まります。
 JWT にない Claim と、値が文字列でない Claim は、対応がないことで表します。
 Claim の値は、エスケープを解いた後の文字列を一つの要素で表し、同じ要素のときだけ一致します。
 `repository_id` の Claim の値は Caller のリポジトリの Repository ID を表す値に結び付け（GOJ-ID-MATCH）、`repository` の Claim の値は GitHub の現在の名前と独立に調べます。
@@ -62,7 +63,7 @@ Claim の条件は値を決めずに調べるため、書き誤った値、改�
 リポジトリポリシーの適用は、適用するデプロイと適用しないデプロイの両方を調べます。
 各リポジトリは、既定ブランチのリポジトリポリシーを、「ない」「不正」「有効」の状態のどれかで持ち、有効なものは許可 Caller の集合（空の場合を含む）を持ちます。
 許可 Caller は保護対象の一覧と同じ型で表し、同じ許可 Caller が両方に現れる場合も調べます。
-Caller が許可 Caller に当たる条件は、両方で一つの述語を使います。
+要求が許可 Caller に当たる条件は、両方で一つの述語を使います。
 `single_file` はポリシー読み取りトークンの権限として、許可権限に列挙する権限名の一つに固定します。
 2 つのリポジトリが同じ完全名を持つ状態も調べ、リポジトリポリシーを読んだ後に対象が削除され、同じ名前で作り直された場合を表します。
 リポジトリポリシーの取得は、どのリポジトリを読んだかを決めずに調べ、取得の最中に名前が別のリポジトリを指す競合を表します（[モデルが保証しないこと](#モデルが保証しないこと)）。
@@ -95,8 +96,8 @@ Caller が許可 Caller に当たる条件は、両方で一つの述語を使�
 | `CoverageHoldsWhenGitHubEnforces` | GitHub が Installation の対象を強制するなら、要求した名前はすべて、その Installation に含まれる許可オーナーのリポジトリである | FR-AUTHZ-005 |
 | `RequestedPermissionsHeldWhenGitHubEnforces` | GitHub が Installation の権限を強制するなら、要求した Permission Entry はすべて、その Installation に同じかより高い水準で付与されているか、`metadata:read` である | FR-AUTHZ-007 |
 | `ReturnedResultsHaveValidTokenAndExpiry` | 返却可能な発行結果のトークンは空でなく、有効期限は将来である | FR-ISSUANCE-005 |
-| `ProtectedTokenOnlyToAllowedCallerRepository` | 実効対象の Repository ID が保護対象の ID であるトークンを受け取る Caller は、その保護対象のある許可 Caller に当たり、当たった許可 Caller はどれも、`repository_id` が Caller のリポジトリを示し、`repository` が Caller の JWT の `repository` と一致する | FR-AUTHZ-009, FR-AUTHZ-010 |
-| `ProtectedTokenWithinPermissionLimit` | 実効対象の Repository ID が保護対象の ID であるトークンの権限は、Caller が当たる許可 Caller の権限の上限の和が水準の包含で含むものと、任意の `metadata:read` だけである | FR-AUTHZ-009, FR-AUTHZ-010 |
+| `ProtectedTokenOnlyToAllowedCallerRepository` | 実効対象の Repository ID が保護対象の ID であるトークンを受け取る Caller の要求は、その保護対象のある許可 Caller に当たり、当たった許可 Caller はどれも、`repository_id` が Caller のリポジトリを示し、`repository` が Caller の JWT の `repository` と一致する | FR-AUTHZ-009, FR-AUTHZ-010 |
+| `ProtectedTokenWithinPermissionLimit` | 実効対象の Repository ID が保護対象の ID であるトークンの権限は、要求が当たる許可 Caller の権限の上限の和が水準の包含で含むものと、任意の `metadata:read` だけである | FR-AUTHZ-009, FR-AUTHZ-010 |
 | `NoProtectedNameWithOtherIdReturned` | 返却可能な発行結果の実効対象に、リポジトリ名が保護対象の名前で、Repository ID がその保護対象の ID と異なるものはない | FR-AUTHZ-010 |
 | `ProtectedRepositoriesAddNothingWhenNotTargeted` | 保護対象に当たる対象を含まない要求には、保護対象の条件がどの Caller にも成り立つ。保護対象の一覧が空なら、発行結果の照合は保護対象の条件のない照合と同じである | FR-AUTHZ-009 |
 | `ProtectedRepositoriesKeepPermissionBoundary` | 許可 Caller の権限の上限が発行上限の外の組を含んでも、返却可能な発行結果の権限は、許可権限に含まれ発行上限が水準の包含で含むものと、任意の `metadata:read` だけである | FR-AUTHZ-009 |
@@ -104,15 +105,15 @@ Caller が許可 Caller に当たる条件は、両方で一つの述語を使�
 | `NotEnforcedIgnoresRepositoryPolicies` | 適用しないデプロイでは、ポリシー読み取り許可が作られず、どの発行許可もポリシー読み取りトークンに依らない | FR-AUTHZ-011, FR-OPS-001 |
 | `DefaultDenyWithoutValidPolicy` | 適用するデプロイの発行許可の各対象について、発行許可のポリシー読み取りトークンでその名前のリポジトリポリシーを取得しており、読んだリポジトリポリシーは許可 Caller を持つ有効なものである | FR-AUTHZ-011 |
 | `ProtectedRepositoriesNeedListAndPolicy` | 適用するデプロイで保護対象に当たる対象を含む発行許可は、保護対象の一覧とリポジトリポリシーの両方の条件を満たす | FR-AUTHZ-009, FR-AUTHZ-011 |
-| `EveryTargetAllowedByPolicy` | 適用するデプロイの発行許可は、すべての対象について、そのリポジトリポリシーが Caller と権限を許している | FR-AUTHZ-011, FR-AUTHZ-004 |
-| `GrantWithinEveryPermissionLimit` | 発行許可の権限は、許可権限、発行上限、適用するデプロイでは各対象のリポジトリポリシーで Caller が当たる許可 Caller の権限の上限の和のすべてに含まれる | FR-AUTHZ-008, FR-AUTHZ-011 |
-| `PolicyGrantOnlyToAllowedCallerRepository` | 適用するデプロイの発行許可の各対象のリポジトリポリシーに Caller が当たる許可 Caller があり、当たった許可 Caller はどれも、`repository_id` が Caller のリポジトリを示し、`repository` が Caller の JWT の `repository` と一致する | FR-AUTHZ-011 |
+| `EveryTargetAllowedByPolicy` | 適用するデプロイの発行許可は、すべての対象について、そのリポジトリポリシーが要求を許している | FR-AUTHZ-011, FR-AUTHZ-004 |
+| `GrantWithinEveryPermissionLimit` | 発行許可の権限は、許可権限、発行上限、適用するデプロイでは各対象のリポジトリポリシーで要求が当たる許可 Caller の権限の上限の和のすべてに含まれる | FR-AUTHZ-008, FR-AUTHZ-011 |
+| `PolicyGrantOnlyToAllowedCallerRepository` | 適用するデプロイの発行許可の各対象のリポジトリポリシーに要求が当たる許可 Caller があり、当たった許可 Caller はどれも、`repository_id` が Caller のリポジトリを示し、`repository` が Caller の JWT の `repository` と一致する | FR-AUTHZ-011 |
 | `AddingClaimConditionNeverWidensProtected`、`AddingClaimConditionNeverWidensPolicy` | 保護対象とリポジトリポリシーの許可 Caller の一つを、Claim の条件の組を加え、権限の上限を変えない許可 Caller に置き換えた集合が許す要求は、置き換える前の集合も許す（条件は許す範囲を狭めるだけ） | FR-AUTHZ-009, FR-AUTHZ-011 |
-| `MissingClaimNeverMatches` | Claims Set にない名前（値が文字列でない Claim を含む）を Claim の条件に持つ許可 Caller には、どの Caller も当たらない | FR-AUTHZ-009, FR-AUTHZ-011 |
-| `UnmatchedAllowedCallersAddNothing` | 許可 Caller の集合が許すかどうかは、Caller が当たった許可 Caller だけの集合が許すかどうかと同じで、当たらない許可 Caller の権限の上限は判定を変えない | FR-AUTHZ-009, FR-AUTHZ-011 |
+| `MissingClaimNeverMatches` | Claims Set にない名前（値が文字列でない Claim を含む）を Claim の条件に持つ許可 Caller には、どの要求も当たらない | FR-AUTHZ-009, FR-AUTHZ-011 |
+| `UnmatchedAllowedCallersAddNothing` | 許可 Caller の集合が許すかどうかは、要求が当たった許可 Caller だけの集合が許すかどうかと同じで、当たらない許可 Caller の権限の上限は判定を変えない | FR-AUTHZ-009, FR-AUTHZ-011 |
 | `ReturnedRepositoriesArePolicyRepositories` | 適用するデプロイで返却可能な発行結果の各実効対象は、発行許可のポリシー読み取りトークンの実効対象と Repository ID が同じである | FR-AUTHZ-012 |
-| `ReturnedRepositoriesAllowedByOwnPolicy` | 取得の最中に名前が別のリポジトリを指さなかったなら、返却可能な発行結果の各実効対象は、それ自身のリポジトリポリシーが Caller と要求した権限を許している | FR-AUTHZ-011, FR-AUTHZ-012 |
-| `PolicyTokenWithinPermissionLimit` | 取得の最中に名前が別のリポジトリを指さなかったなら、適用するデプロイで返却可能な発行結果の権限は、各実効対象のリポジトリポリシーで Caller が当たる許可 Caller の権限の上限の和が水準の包含で含むものと、任意の `metadata:read` だけである | FR-AUTHZ-011, FR-ISSUANCE-004 |
+| `ReturnedRepositoriesAllowedByOwnPolicy` | 取得の最中に名前が別のリポジトリを指さなかったなら、返却可能な発行結果の各実効対象は、それ自身のリポジトリポリシーが要求を許している | FR-AUTHZ-011, FR-AUTHZ-012 |
+| `PolicyTokenWithinPermissionLimit` | 取得の最中に名前が別のリポジトリを指さなかったなら、適用するデプロイで返却可能な発行結果の権限は、各実効対象のリポジトリポリシーで要求が当たる許可 Caller の権限の上限の和が水準の包含で含むものと、任意の `metadata:read` だけである | FR-AUTHZ-011, FR-ISSUANCE-004 |
 | `PolicyReadTokenOnlyReadsThePolicy` | 照合済みのポリシー読み取りトークンの権限は `single_file:read` と任意の `metadata:read` だけで、読めるファイルはリポジトリポリシーのパスだけである | FR-ISSUANCE-004, FR-ISSUANCE-007 |
 | `PolicyReadGrantMeetsOtherConditions` | ポリシー読み取り許可は、適用するデプロイでだけ、発行許可の確定で判定する条件のうちリポジトリポリシーの条件を除くすべてを満たす要求に作られ、権限は要求によらず `single_file:read` である | FR-ISSUANCE-002, FR-ISSUANCE-007 |
 
@@ -159,12 +160,12 @@ UNSAT で分かるのは、規則を満たす範囲に主張の反例がない�
 | `WithoutRequiredRepositoryClaimPreservesAllowedCallers` | Claim の条件が `repository` を含むことの不変条件 | JWT の `repository` が一覧に書いた完全名と一致しない Caller が、保護対象のトークンを受け取る |
 | `WithoutRequiredRepositoryIdClaimPreservesAllowedCallers` | Claim の条件が `repository_id` を含むことの不変条件 | ほかの条件だけを満たす、別のリポジトリの Caller が、保護対象のトークンを受け取る |
 | `WithoutConditionConjunctionNeverWidens` | Claim の条件のすべての組と一致すること（一つの組の一致で当たるとする） | Claim の条件の組を加えた許可 Caller の集合が、加える前の集合が拒否する要求を許す |
-| `WithoutMissingClaimRejectionMatchesNothing` | JWT にない Claim は条件を満たさないこと（欠落した Claim の組を満たしたものとする） | Claims Set にない名前を条件に持つ許可 Caller に、Caller が当たる |
-| `WithoutMatchedLimitsOnlyKeepsLimit`、`WithoutMatchedLimitsOnlyAddsNothing` | 権限の上限の和を、Caller が当たった許可 Caller だけから作ること（一つでも当たれば集合のすべての権限の上限を使う） | 当たらない許可 Caller の権限の上限が許す権限で、保護対象のトークンを返却する |
-| `WithoutProtectedNameCheckPreservesAllowedCallers` | 発行前に、要求のリポジトリ名で保護対象を見分けて判定すること | 許可 Caller でない Caller に、名前と ID が一覧どおりの保護対象のトークンを返却する |
-| `WithoutProtectedIdCheckPreservesAllowedCallers` | 発行後に、実効対象の名前の一致と ID の一致が同値であることの照合 | 許可 Caller でない Caller に、改名した保護対象を新しい名前で要求したトークンを返却する |
-| `WithoutPermissionLimitCheckPreservesPermissionLimit` | 要求の Permissions が許可 Caller の権限の上限に水準の包含で含まれることの判定 | 許可 Caller に、権限の上限が含まない権限を含む保護対象のトークンを返却する |
-| `WithoutProtectedCheckWhenEnforcedOnlyAddsConditions`、`WithoutProtectedCheckWhenEnforcedNeedsListAndPolicy` | 適用するデプロイでの、ポリシー読み取り許可と発行許可の両方の保護対象の条件 | リポジトリポリシーだけが許す Caller に、保護対象の発行許可を作る |
+| `WithoutMissingClaimRejectionMatchesNothing` | JWT にない Claim は条件を満たさないこと（欠落した Claim の組を満たしたものとする） | Claims Set にない名前を条件に持つ許可 Caller に、要求が当たる |
+| `WithoutMatchedLimitsOnlyKeepsLimit`、`WithoutMatchedLimitsOnlyAddsNothing` | 権限の上限の和を、要求が当たった許可 Caller だけから作ること（一つでも当たれば集合のすべての権限の上限を使う） | 当たらない許可 Caller の権限の上限が許す権限で、保護対象のトークンを返却する |
+| `WithoutProtectedNameCheckPreservesAllowedCallers` | 発行前に、要求のリポジトリ名で保護対象を見分けて判定すること | 許可 Caller に当たらない要求に、名前と ID が一覧どおりの保護対象のトークンを返却する |
+| `WithoutProtectedIdCheckPreservesAllowedCallers` | 発行後に、実効対象の名前の一致と ID の一致が同値であることの照合 | 許可 Caller に当たらない要求に、改名した保護対象を新しい名前で要求したトークンを返却する |
+| `WithoutPermissionLimitCheckPreservesPermissionLimit` | 要求の Permissions が許可 Caller の権限の上限に水準の包含で含まれることの判定 | 許可 Caller に当たる要求に、権限の上限が含まない権限を含む保護対象のトークンを返却する |
+| `WithoutProtectedCheckWhenEnforcedOnlyAddsConditions`、`WithoutProtectedCheckWhenEnforcedNeedsListAndPolicy` | 適用するデプロイでの、ポリシー読み取り許可と発行許可の両方の保護対象の条件 | リポジトリポリシーだけが許す要求に、保護対象の発行許可を作る |
 | `WithoutEnforcementSwitchIgnoresRepositoryPolicies` | リポジトリポリシーの取得と条件を、適用するデプロイに限ること | 適用しないデプロイが、ポリシー読み取り許可を作り、リポジトリポリシーを読んだポリシー読み取りトークンに依る発行許可を作る |
 | `WithoutRepositoryPolicyCheckDeniesByDefault`、`WithoutRepositoryPolicyCheckNeedsListAndPolicy` | リポジトリポリシーの条件の全体 | 有効なリポジトリポリシーのない対象と、リポジトリポリシーが許さない保護対象に、発行許可を作る |
 | `WithoutPolicyAllTargetsNeedsEveryTarget` | すべての対象のリポジトリポリシーを判定すること（一つの対象だけを判定する） | リポジトリポリシーが許さない対象を含む要求に、発行許可を作る |
@@ -176,7 +177,7 @@ UNSAT で分かるのは、規則を満たす範囲に主張の反例がない�
 | `WithoutPolicyReadAuthorizationMeetsOtherConditions` | ポリシー読み取り許可の確定での、リポジトリポリシーの条件を除く認可条件 | リポジトリポリシーの条件を除く認可条件を満たさない要求に、ポリシー読み取り許可を作る |
 
 発行前の名前の判定と発行後の ID の照合は、片方を外すとどちらも反例が出ます。
-発行前の判定だけでは改名した保護対象を新しい名前で要求した場合を、発行後の照合だけでは名前と ID が一覧どおりの保護対象を許可 Caller でない Caller が要求した場合を、拒否できないためです。
+発行前の判定だけでは改名した保護対象を新しい名前で要求した場合を、発行後の照合だけでは名前と ID が一覧どおりの保護対象を、許可 Caller に当たらない要求で求めた場合を、拒否できないためです。
 
 適用するデプロイでは、保護対象の条件をポリシー読み取り許可の確定と発行許可の確定の両方で判定し、発行許可は同じ要求のポリシー読み取り許可で得たトークンを要します。
 そのため、保護対象の条件を発行許可の確定からだけ外しても、ポリシー読み取り許可の確定が守り、反例は出ません。
@@ -196,20 +197,20 @@ UNSAT で分かるのは、規則を満たす範囲に主張の反例がない�
 | `ReturnWithoutAllowedPermissionCheck`、`ReturnWithoutInclusionAllowedCondition`、`ReturnWithoutIssuableSubsetInvariant`、`ReturnWithoutAllowedPermissionCheckAndIssuableSubsetInvariant` | 反例のないことを期待する変種でもトークンを返却でき、その変種の UNSAT が素通りでない。不変条件を外した変種では、発行上限が許可権限の外に及ぶ |
 | `ReturnWithoutEnforcementSwitch` | リポジトリポリシーの取得と条件を適用しないデプロイにも課す変種で、取得の最中に名前が別のリポジトリを指さないまま、適用しないデプロイがトークンを返却でき、`WithoutEnforcementSwitchDeniesWithoutPolicy` の UNSAT が素通りでない |
 | `CrossRepositoryWithinOwner` | リポジトリポリシーを適用しないデプロイでは、同じオーナー内なら、実行元とは別の名前のリポジトリを対象にしたトークンを返却できる。現在のスコープで意図した動作である |
-| `AllowedCallerReceivesProtectedToken` | 許可 Caller が保護対象のトークンを受け取る |
-| `WriteLimitAdmitsReadToken` | 権限の上限が同じ権限名の `write` だけを含む許可 Caller が、`read` のトークンを受け取る |
-| `PermissionLimitBeyondIssuableReturnsWithinIssuable` | 発行上限の外の組を権限の上限に含む許可 Caller も、発行上限の中の要求で保護対象のトークンを受け取る |
-| `UnlistedRepositoryTokenToAnyCaller` | リポジトリポリシーを適用しないデプロイでは、保護対象の一覧が空でなくても、一覧にないリポジトリのトークンを、どの保護対象の許可 Caller でもない Caller が受け取る。現在のスコープで意図した動作である |
+| `AllowedCallerReceivesProtectedToken` | 許可 Caller に当たる要求の Caller が、保護対象のトークンを受け取る |
+| `WriteLimitAdmitsReadToken` | 権限の上限が同じ権限名の `write` だけを含む許可 Caller に当たる要求の Caller が、`read` のトークンを受け取る |
+| `PermissionLimitBeyondIssuableReturnsWithinIssuable` | 発行上限の外の組を権限の上限に含む許可 Caller に当たる、発行上限の中の要求の Caller も、保護対象のトークンを受け取る |
+| `UnlistedRepositoryTokenToAnyCaller` | リポジトリポリシーを適用しないデプロイでは、保護対象の一覧が空でなくても、一覧にないリポジトリのトークンを、どの保護対象の許可 Caller にも当たらない要求の Caller が受け取る。現在のスコープで意図した動作である |
 | `RenamedProtectedRepositoryIssuedButNotReturned` | 改名した保護対象を新しい名前で要求すると、発行許可の確定を通って発行 API の呼び出しまで進み、GitHub 側で発行され得る。その発行結果は、保護対象の ID の照合のほかの照合をすべて通っても返却されない |
-| `MixedTargetsReturnedToAllowedCaller` | 保護対象とそうでない対象を混ぜた要求で、許可 Caller が両方を対象にしたトークンを受け取る |
-| `ClaimConditionMatchedProtectedToken` | 必須の 2 つのほかに Claim の条件を持つ許可 Caller に Caller が当たり、保護対象のトークンを受け取る |
-| `UnionOfAllowedCallersReturned`、`PolicyUnionOfAllowedCallersReturned` | 保護対象の一覧とリポジトリポリシーのそれぞれで、Caller が当たる 2 つの許可 Caller のどちらの権限の上限も単独では含まない要求に、2 つの和でトークンを返却できる |
+| `MixedTargetsReturnedToAllowedCaller` | 保護対象とそうでない対象を混ぜた、許可 Caller に当たる要求の Caller が、両方を対象にしたトークンを受け取る |
+| `ClaimConditionMatchedProtectedToken` | 必須の 2 つのほかに Claim の条件を持つ許可 Caller に要求が当たり、その Caller が保護対象のトークンを受け取る |
+| `UnionOfAllowedCallersReturned`、`PolicyUnionOfAllowedCallersReturned` | 保護対象の一覧とリポジトリポリシーのそれぞれで、要求が当たる 2 つの許可 Caller のどちらの権限の上限も単独では含まない要求に、2 つの和でトークンを返却できる |
 | `UnmetClaimConditionDenied` | `repository_id` と `repository` は一致し、ほかの Claim の条件を満たさない Caller の、保護対象への要求は拒否される |
-| `PolicyAllowedTokenReturned` | 適用するデプロイで、リポジトリポリシーが許す Caller にトークンを返却できる |
-| `PolicyAllowedProtectedTokenReturned` | 適用するデプロイで、保護対象の一覧とリポジトリポリシーの両方が許す Caller が、保護対象のトークンを受け取る |
+| `PolicyAllowedTokenReturned` | 適用するデプロイで、リポジトリポリシーが許す要求の Caller にトークンを返却できる |
+| `PolicyAllowedProtectedTokenReturned` | 適用するデプロイで、保護対象の一覧とリポジトリポリシーの両方が許す要求の Caller が、保護対象のトークンを受け取る |
 | `OwnRepositoryNeedsPolicy` | 適用するデプロイでは、自分のリポジトリを対象にする Caller もリポジトリポリシーを経て、リポジトリポリシーが許すならトークンを受け取れる |
 | `RecreatedTargetIssuedButNotReturned` | リポジトリポリシーを読んだ後に同じ名前で作り直された対象は、発行許可の確定を通って GitHub 側で発行され得る。その発行結果は、ポリシー読み取りトークンの実効対象との Repository ID の照合のほかをすべて通っても返却されない |
-| `NameRaceDuringReadMayUseOtherPolicy` | 取得の最中に名前が別のリポジトリを指すと、そのリポジトリのリポジトリポリシーを読み、それ自身のリポジトリポリシーが Caller を許さないリポジトリのトークンを返却し得る。Security Design が受容したリスクである |
+| `NameRaceDuringReadMayUseOtherPolicy` | 取得の最中に名前が別のリポジトリを指すと、そのリポジトリのリポジトリポリシーを読み、それ自身のリポジトリポリシーが要求を許さないリポジトリのトークンを返却し得る。Security Design が受容したリスクである |
 | `NotEnforcedTokenWithoutPolicy` | 適用しないデプロイでは、リポジトリポリシーのないリポジトリのトークンを返却できる |
 | `IssueCallMayContainUncoveredNames` | Installation の対象外の名前を発行 API に送る場合がある。発行前には対象に含まれるかを確認しないためである |
 | `IssueCallMayContainUnheldPermissions` | Installation に付与されていない権限か水準を発行 API に送る場合がある。発行前には付与されているかを確認しないためである |
@@ -394,7 +395,7 @@ SAT は、モデル上でその事象が起こりうることを意味し、GitH
 - **`metadata:read` のほかに加わる権限**：要求にかかわらず `metadata:read` のほかの権限が発行結果に加わる GitHub の振る舞いは、照合で返却しない発行結果の一つとして扱うだけで、正当な要求が照合に失敗するかは確かめていない
 - **2 つのモデルの接続**：発行処理のモデルは、発行許可の確定と発行結果の照合を「通ったかどうか」だけで表す。認可のモデルの規則とつなげて検証してはいない
 - **Installation の変更**：変更そのものは表さない。変更で起きうる発行の拒否や無効な応答は、原因を区別せず遷移に含まれる。発行済みのトークンへの影響は表さない
-- **発行上限と保護対象の一覧の読み込み**：環境変数の書式、YAML の受理条件、初期化の失敗、発行上限と一覧の変更は表さない。発行上限が空でなく許可権限の一部であること（INV-015）と、保護対象の一覧の重複と権限の上限の条件（INV-016）は、固定設定を読めた状態の規則として仮定する。INV-016 のうち保護対象の ID と名前の形式は扱わない
+- **発行上限と保護対象の一覧の読み込み**：環境変数の書式、YAML の受理条件、初期化の失敗、発行上限と一覧の変更は表さない。発行上限が空でなく許可権限の一部であること（INV-015）と、保護対象の一覧の重複と権限の上限の条件（INV-016）は、固定設定を読めた状態の規則として仮定する。INV-015 のうち作る元の値の組の重複と、INV-016 のうち保護対象の ID と名前の形式は扱わない
 - **Repository ID の再割り当て**：リポジトリの要素は Repository ID ごとに一つで、同じ ID を別のリポジトリが持つ状態は表さない。再び割り当てられた ID を持ち、許可 Caller の `repository` と同じ完全名のリポジトリは、モデルでは許可 Caller と区別できない。Security Design が受容したリスクとして扱う
 - **Claim の値**：文字列の比較の細部（エスケープ、コードポイント、大文字小文字）は、同じ要素かどうかに抽象化し、扱わない。`repository` の値が GitHub の現在の名前と一致するかも扱わず、独立に調べる。値をアクセス元が決められる Claim と、制限として効く Claim の区別は表さない
 - **許可 Caller の書式**：リポジトリポリシーと保護対象の一覧の書式、書式のバージョン、YAML の受理条件、Claim の条件の値が文字列であることは表さない。不変条件は、読めた値の規則として仮定する

@@ -4,7 +4,8 @@ package stringclaims
 
 import "maps"
 
-// StringClaims は、署名検証済みの Claims Set のうち、値が JSON の文字列である Claim の、名前から値への対応（文字列の Claim の集合）である。
+// StringClaims は、署名検証済みの Claims Set から、Claim の名前で文字列の値を引くための見え方（文字列の Claim の集合）である。
+// 値が JSON の文字列である Claim の、名前から値への対応で持つ。
 // ゼロ値は Claim を持たない集合である。
 type StringClaims struct {
 	values map[string]string

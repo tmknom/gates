@@ -1,5 +1,5 @@
 // Package allowedcaller は、Claim の条件、許可 Caller、許可 Caller の集合と、その判定である。
-// 保護対象の一覧とリポジトリポリシーは、許可 Caller を同じ形で持ち、Caller が許可 Caller に当たるかを同じ規則で判定する（RULE-015、RULE-016、RULE-017）。
+// 保護対象の一覧とリポジトリポリシーは、許可 Caller を同じ形で持ち、要求が許可 Caller に当たるかを同じ規則で判定する（RULE-015、RULE-016、RULE-017）。
 // 値は文書の書式によらずに作り、文書からの読み取りは書式を読む側が持つ。
 package allowedcaller
 
