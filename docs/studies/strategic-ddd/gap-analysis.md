@@ -2,7 +2,8 @@
 
 Strategic DDD の導入にあたって行った Gap Analysis の記録です。
 [As-Is Analysis](as-is-analysis.md) が記録した現行の構造と、採用した [To-Be Design](to-be-design.md) との差分を、対応の判断とともに残します。
-差分を解消する単位と順序、進み具合は、本ドキュメントでは扱いません。
+対応を「解消」とした差分（GAP-01 から GAP-15）は、移行ですべて解消しました。
+移行の後も To-Be Design に合っていない点は、[Remaining Differences](#remaining-differences) に挙げます。
 
 ## Basis
 
@@ -114,3 +115,14 @@ Domain Discovery が記録した次の食い違いは、モデルを設計する
 | 共有する基礎 | `repository`、`githubid`、`credential`、`nonzero` | GAP-06（失敗の型がない） |
 | 依存の制約 | golangci-lint の設定 | GAP-12 |
 | 保つべき性質 | 現行が実現している | なし。移行の間も保つ |
+
+## Remaining Differences
+
+移行の後も To-Be Design に合っていない点です。
+どちらも、依存の制約の静的な検査が参照を明示して許しており、現在の構造は [Lambda Design](../../design/lambda.md) の Dependency Direction が書きます。
+直すかは、プロジェクトの所有者が判断します。
+
+| 差分 | To-Be Design | 現在の構造 | 直すときの変更 |
+|---|---|---|---|
+| App セッションが境界の具体型を参照する | 発行のモジュールは境界を参照せず、App セッションは口を通して呼ぶ | App セッション（`appsession`）が、GitHub Client（`github`）と書式の読み取り（`policydocument`）を、口を通さずに参照する | 発行のモデルの語で口を定め、境界がそれを実現する構造の変更 |
+| 認証が発行要求の package を参照する | 認証が参照するのは共有する基礎だけである | 未検証の GATES 用 OIDC JWT の型が発行要求と同じ `request` にあり、GitHub の Claim の解釈（`authn`）がそれを参照する。Gap Catalog は、この型の置き場所を扱っていない | 型を共有する基礎か認証に移す |

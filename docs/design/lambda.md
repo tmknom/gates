@@ -179,7 +179,7 @@ flowchart TD
 - **認証が渡す値**：認証済みの Caller とその中の Caller、文字列の Claim の集合は、OIDC Verifier が作り、発行の領域と Lambda Handler が参照する。発行の領域は、署名検証済みの Claims Set を含め、OIDC Verifier のほかの部分を参照しない
 - **発行要求**：Payload の形式検証が作る発行要求と、未検証の GATES 用 OIDC JWT は、Lambda Handler、OIDC Verifier、認可、監査記録が参照する。これらの値は、権限と共有する基礎だけを参照する
 - **OIDC Verifier の中**：GitHub の Claim の解釈が標準仕様に沿う検証（[§4.1](#41-oidc-validation)）を参照し、逆向きには参照しない。標準仕様に沿う検証を参照できるのは、GitHub の Claim の解釈と Runtime Entry だけである
-- **監査記録**：参照できるのは Lambda Handler だけである。監査記録は、記録する値を持つ認可、認証が渡す値、署名検証済みの Claims Set、発行要求、失効の結果、エラーコードを参照し、資格情報の型を持つコンポーネントを参照しない
+- **監査記録**：参照できるのは Lambda Handler だけである。監査記録は、記録する値を持つ認可、認証が渡す値、署名検証済みの Claims Set、発行要求、失効の結果、エラーコードを参照し、GitHub App JWT、Installation Access Token、ポリシー読み取りトークンの型を持つコンポーネントを参照しない。発行要求と並ぶ未検証の GATES 用 OIDC JWT の型は参照できるが、値を取り出せるのは OIDC Verifier だけである（[§2](#2-logical-components) の資格情報の表）
 - **外部のライブラリ**：使えるのは、標準仕様に沿う検証、境界、Runtime Entry だけである
 
 境界が照合を参照するのは、外部の表現を発行の領域の値に翻訳するためです。
