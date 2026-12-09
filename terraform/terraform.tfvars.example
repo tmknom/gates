@@ -30,7 +30,7 @@ EOT
 #           permissions:
 #             contents: write
 #             pull_requests: read
-#     # どの Caller にも許可しない
+#     # どの要求も許さない
 #     - repository:
 #         id: "201"
 #         name: audit-records

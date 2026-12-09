@@ -76,7 +76,7 @@ aws logs filter-log-events --log-group-name /aws/lambda/gates \
 |---|---|---|
 | `invalid_request` | 要求の形が正しくない。Action と GATES のリリースが違う場合にも起きる | `reason` で不正なフィールドを見る。ワークフロー利用者に §1 の直し方を伝える。Action の参照先がデプロイした GATES と同じリリースかを確かめる |
 | `invalid_id_token` | GATES 用の OIDC JWT が受け付けられない。Audience の食い違い、期限切れ、署名の不正など | Variable の `GATES_AUDIENCE` が `gates_audience` と同じかを確かめる |
-| `authorization_denied` | 許可オーナー以外のリポジトリか、要求できない権限の要求。または、保護対象を含み、Caller がどの許可 Caller の Claim の条件も満たさないか、権限の上限を超える要求。リポジトリポリシーを適用するデプロイでは、リポジトリポリシーが許さない要求と、11 件以上のリポジトリの要求。原因は `reason` で見分ける | 「Reasons for authorization_denied」の表に従う |
+| `authorization_denied` | 許可オーナー以外のリポジトリか、要求できない権限の要求。または、保護対象を含み、どの許可 Caller の Claim の条件も満たさないか、権限の上限を超える要求。リポジトリポリシーを適用するデプロイでは、リポジトリポリシーが許さない要求と、11 件以上のリポジトリの要求。原因は `reason` で見分ける | 「Reasons for authorization_denied」の表に従う |
 | `identity_verification_unavailable` | GitHub の OIDC の公開鍵を一時的に取得できない | 再実行で解消し得る。繰り返すなら [GitHub Status](https://www.githubstatus.com/) を見る |
 | `signing_unavailable` | AWS KMS の署名が一時的に失敗した | 再実行で解消し得る。`reason` が `ThrottlingException` で繰り返すなら、KMS のクォータを確かめる |
 | `installation_unavailable` | GATES が Installation を使えない。GitHub App のアンインストール（`status 404`）、Installation の停止（`installation is suspended`）、`github_app_client_id` の誤り、使用中の鍵と GitHub App の鍵の不一致、GitHub からの鍵の削除 | アンインストールなら、`Only select repositories` で再インストールする。停止なら、悪用への対処で意図して停止したものでないかを確かめてから解く。鍵の不一致は下記で確かめる |
@@ -124,7 +124,7 @@ Caller のリポジトリの完全名は `claims_set.repository` に、Repositor
 | `...: an allowed caller matches the repository id and full name, but none matches all claim conditions` | `repository_id` と `repository` が一致する許可 Caller はあるが、Claim の条件をすべて満たす許可 Caller がない（`ref` などの条件が合わない）。ワークフローの起動の仕方（ブランチ、Reusable Workflow の呼び方）か、条件の値が違う | `claims_set` の値と条件を見比べる。条件が正しければ、ワークフロー利用者に、条件を満たすワークフローから要求してもらう。条件が誤っていれば直す |
 | `...: policy[<K>] matches the repository id but not the repository full name` | 許可 Caller の `repository_id` は一致し、`repository` が一致しない。許可 Caller のリポジトリの改名か、許可オーナーの名前の変更か、一覧の完全名の書き誤り（大文字小文字の違いを含む） | 許可 Caller の `repository` を、`claims_set.repository` の値に直す |
 | `...: policy[<K>] matches the repository full name but not the repository id` | 許可 Caller の `repository` は一致し、`repository_id` が一致しない。許可 Caller のリポジトリを削除して作り直したか、一覧の ID を書き誤った | Caller のリポジトリが許可してよいものかを確かめ、許可 Caller の `repository_id` を `claims_set.repository_id` の値に直す |
-| `...: no allowed caller matches the repository id or the repository full name` | Caller が、その保護対象の許可 Caller でない | 許可するかを判断する。許可するなら、Caller のリポジトリを許可 Caller として保護対象の一覧に加える |
+| `...: no allowed caller matches the repository id or the repository full name` | `repository_id` と `repository` が一致する許可 Caller がない | 許可するかを判断する。許可するなら、Caller のリポジトリを条件に書いた許可 Caller を保護対象の一覧に加える |
 
 一覧を直したら、`make tf-plan` で差分を確かめてから適用します。
 
@@ -140,12 +140,12 @@ Caller のリポジトリの完全名は `claims_set.repository` に、Repositor
 | `repositories[<I>]: repository policy is not a file` | パスにあるのがディレクトリか、存在しない先へのシンボリックリンク | リポジトリの管理者に、ファイルとして置き直してもらう |
 | `repositories[<I>]: repository policy is too large` | リポジトリポリシーが 64 KiB を超える | リポジトリの管理者に、許可 Caller を減らしてもらう |
 | `repositories[<I>]: repository policy is invalid` | 書式か内容に誤りがある。どこが誤りかは記録されない | リポジトリの管理者に、ファイルを Repository Policy に照らして直してもらう |
-| `repositories[<I>]: repository policy lists no allowed callers` | `policy: []` で、どの Caller も許していない | リポジトリの管理者に、許すかを判断してもらう |
+| `repositories[<I>]: repository policy lists no allowed callers` | `policy: []` で、どの要求も許していない | リポジトリの管理者に、許すかを判断してもらう |
 | `repositories[<I>]: repository policy has allowed callers matching all claim conditions, but permissions are not within the union of their permission limits` | Claim の条件をすべて満たす許可 Caller はあるが、それらの権限の上限の和が許さない権限名か水準を要求した | ワークフロー利用者に要求を直してもらうか、リポジトリの管理者に権限の上限を広げるかを判断してもらう |
 | `repositories[<I>]: repository policy has an allowed caller matching the repository id and full name, but none matching all claim conditions` | `repository_id` と `repository` が一致する許可 Caller はあるが、Claim の条件をすべて満たす許可 Caller がない（`ref` などの条件が合わない）。ワークフローの起動の仕方（ブランチ、Reusable Workflow の呼び方）か、条件の値が違う | リポジトリの管理者に `claims_set` の値と条件を見比べてもらう。条件が正しければ、ワークフロー利用者に、条件を満たすワークフローから要求してもらう |
 | `repositories[<I>]: repository policy has an allowed caller matching the repository id but not the repository full name` | 許可 Caller の `repository_id` は一致し、`repository` が一致しない。Caller のリポジトリの改名か、許可オーナーの名前の変更か、完全名の書き誤り（大文字小文字の違いを含む） | リポジトリの管理者に、`repository` を `claims_set.repository` の値に直してもらう |
 | `repositories[<I>]: repository policy has an allowed caller matching the repository full name but not the repository id` | 許可 Caller の `repository` は一致し、`repository_id` が一致しない。Caller のリポジトリを削除して作り直したか、ID を書き誤った | リポジトリの管理者に、`claims_set.repository_id` のリポジトリを許してよいかを確かめてもらい、許すなら `repository_id` をその値に直してもらう |
-| `repositories[<I>]: repository policy has no allowed caller matching the repository id or the repository full name` | Caller を許していない | リポジトリの管理者に、許すかを判断してもらう |
+| `repositories[<I>]: repository policy has no allowed caller matching the repository id or the repository full name` | `repository_id` と `repository` が一致する許可 Caller がない | リポジトリの管理者に、許すかを判断してもらう |
 
 GATES を更新した後に、リポジトリポリシーを置いたリポジトリへの要求がどれも `repository policy is invalid` で拒否されるときは、更新先のリリースで書式が変わり、`gates.yaml` が古い書式のまま残っています。
 リリースノートの Upgrade notes に従って、各リポジトリの管理者に書き換えてもらいます。
