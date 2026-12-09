@@ -48,7 +48,7 @@ func TestReadRepositoryPolicyDocument(t *testing.T) {
 	tests := []struct {
 		name     string
 		document string
-		// wantReason は、validPolicyDocument の許可 Caller に当たる Caller の要求を判定した拒否の理由である。空なら許す
+		// wantReason は、validPolicyDocument の許可 Caller に当たる要求を判定した拒否の理由である。空なら許す
 		wantReason string
 	}{
 		{name: "document of the format example is parsed", document: validPolicyDocument},

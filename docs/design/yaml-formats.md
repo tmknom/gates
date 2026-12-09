@@ -22,7 +22,7 @@ repositories:
         permissions:
           contents: write
           pull_requests: read
-  # どの Caller にも許可しない
+  # どの要求も許さない
   - repository:
       id: "201"
       name: audit-records
@@ -129,7 +129,7 @@ policy:
       contents: write
 ```
 
-どの Caller にも許可しないリポジトリポリシーは、次のように書きます。
+どの要求も許さないリポジトリポリシーは、次のように書きます。
 
 ```yaml
 version: v1alpha1
@@ -139,18 +139,18 @@ policy: []
 受け付ける構造は次のとおりです。
 `claims` と `permissions` を除き、どの対応も、表のキーをすべて持ち、ほかのキーを持ちません。
 この `policy` の書式は、保護対象の一覧の `policy` にも使います。
-許可 Caller を保護対象の一覧とリポジトリポリシーに同じ形で書け、Caller が許可 Caller に当たる条件（[Domain Model](domain.md) の RULE-017）を一つの規則で判定できるようにするためです。
+許可 Caller を保護対象の一覧とリポジトリポリシーに同じ形で書け、要求が許可 Caller に当たる条件（[Domain Model](domain.md) の RULE-017）を一つの規則で判定できるようにするためです。
 
 | 位置 | 値 | 規則 |
 |---|---|---|
 | 文書 | 対応 | キー `version`、`policy` を持つ |
 | `version` | 書式のバージョン | `v1alpha1` |
-| `policy` | 許可 Caller の列 | 空の列は、どの Caller にも許可しないことを示す |
+| `policy` | 許可 Caller の列 | 空の列は、どの要求も許さないことを示す |
 | `policy[j]` | 対応 | 許可 Caller。キー `claims`、`permissions` を持つ |
 | `claims` | Claim の条件 | Claim の名前をキー、Claim の値を値とする対応。キー `repository_id` と `repository` を必ず持ち、ほかのキーを持ってもよい。キーも値も文字列のスカラーで、文字種、長さ、ID の表記を問わない |
 | `permissions` | 権限の上限 | 権限名をキー、水準を値とする対応で、1 組以上。その許可 Caller に許す、権限名ごとの最も高い水準を書く。キーと値は[権限名と水準の文字種](request-response.md#権限名と水準の文字種)を満たし、組は許可権限に含まれる |
 
-`claims` の各組は OIDC JWT の同じ名前の Claim と照合し、すべての組が一致する許可 Caller に Caller が当たります（[Domain Model](domain.md) の RULE-017）。
+`claims` の各組は OIDC JWT の同じ名前の Claim と照合し、すべての組が一致する許可 Caller に要求が当たります（[Domain Model](domain.md) の RULE-017）。
 `claims` の `repository` の値はオーナー名を含む完全名で、大文字小文字を区別して比べます。
 `claims` の値に ID の表記や文字種の規則を課さないのは、書き誤った値も、Claim と一致しないだけで拒否の側に倒れるためです（[Domain Model](domain.md) の RULE-017）。
 `repository_id: "0100"` は受け付けますが、どの Claim とも一致しません。
@@ -180,7 +180,7 @@ Lambda は、次のどれかに当たる文書を不正な値にします。
 文字の符号化から値の型までを保護対象の一覧と同じ規則にするのは、書いた主体の意図と Lambda の読み方を食い違わせないためです。
 リポジトリポリシーは運用者ではなく対象のリポジトリに書き込める主体が書くため、YAML のライブラリの解釈が書いた主体の意図と分かれる範囲を、保護対象の一覧より広げる理由がありません（[Security Design](security.md#36-protected-repositories) の YAML を読む外部のライブラリ）。
 
-空のファイルとコメントだけのファイルは、文書が 1 件もない値として不正です（どの Caller にも許可しないなら `policy: []` と書く）。
+空のファイルとコメントだけのファイルは、文書が 1 件もない値として不正です（どの要求も許さないなら `policy: []` と書く）。
 
 許可 Caller の重複を不正にするのは、権限の上限は和で一つに決まり害はないものの、書き写しの誤りであることが多いためです。
 

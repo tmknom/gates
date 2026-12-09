@@ -1,7 +1,7 @@
 # Domain Model
 
 GATES が扱う問題領域のドメインモデルです。
-GATES は、許可された単一のオーナー配下の GitHub Actions ワークフローに、明示されたリポジトリと明示された Repository permissions の権限に限定した短命な GitHub App Installation Access Token を発行します。
+GATES は、許可された単一のオーナー配下の GitHub Actions ワークフローに、明示されたリポジトリと明示された Repository permissions の権限に限定した短命な GitHub App Installation Access Token を、GitHub に発行させて渡します。
 
 ## Purpose and Scope
 
@@ -41,7 +41,7 @@ GATES は、GitHub App の Private Key をワークフローに渡さずに、�
 
 - **ワークフロー利用者**：対象リポジトリと権限を指定してトークンを受け取る
 - **GitHub App / オーナーの管理者**：GitHub App の権限と Installation の対象リポジトリを管理し、GATES で操作できる範囲の上限を決める
-- **アクセスされる側のリポジトリの管理者**：リポジトリポリシーを適用するデプロイで、自分のリポジトリへの要求を許す Caller と権限を、リポジトリポリシーで決める
+- **アクセスされる側のリポジトリの管理者**：リポジトリポリシーを適用するデプロイで、自分のリポジトリへの要求を許す呼び出し元の範囲と権限を、リポジトリポリシーで決める
 - **GATES 運用者**：許可オーナー、GitHub App、署名鍵、発行上限、保護対象の一覧、リポジトリポリシーの適用を固定し、GATES を運用する
 
 GATES が所有する概念は、固定設定、発行要求、Caller、ポリシー読み取り許可、発行許可、発行結果、監査記録です。
@@ -110,7 +110,7 @@ Issuer、API Host、リポジトリポリシーのパスは GATES 自身が固�
 | GitHub App の Client ID | Client ID | GitHub App JWT の発行者 | 事実：Lambda Design §2 |
 | 署名鍵の KMS Key ARN | KMS Key ARN | GitHub App JWT の署名 | 事実：Lambda Design §2 |
 | 発行上限 | Issuable Permissions | 事前認可、ポリシー読み取り許可の確定、発行許可の確定で、要求の Permissions を照合する（[Request and Decision](#request-and-decision)） | 事実：Requirements FR-AUTHZ-008 |
-| 保護対象の一覧 | Protected Repositories | 事前認可、ポリシー読み取り許可の確定、発行許可の確定で、保護対象に当たる対象への要求の Caller と Permissions を照合し、発行結果の照合で実効対象のリポジトリ名と Repository ID の対応を照合する（[Protected Repositories](#protected-repositories)） | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-010 |
+| 保護対象の一覧 | Protected Repositories | 事前認可、ポリシー読み取り許可の確定、発行許可の確定で、保護対象に当たる対象への要求を、その保護対象の許可 Caller の集合と照合し、発行結果の照合で実効対象のリポジトリ名と Repository ID の対応を照合する（[Protected Repositories](#protected-repositories)） | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-010 |
 | リポジトリポリシーの適用 | Repository Policy Enforcement | リポジトリポリシーによる認可を行うかを決める。適用するデプロイでは、ポリシー読み取りトークンを取得してリポジトリポリシーを読み、発行許可の確定で判定する（[Repository Policies](#repository-policies)） | 事実：Requirements FR-AUTHZ-011、FR-OPS-001 |
 | リポジトリポリシーのパス | Repository Policy Path | リポジトリポリシーを読むファイルの、リポジトリの中のパス。GATES が固定し、GitHub App の Single file の権限に指定するパスと一致させる | 事実：Requirements FR-AUTHZ-011、FR-AUTHZ-002 |
 | GATES 用 Audience | Audience | GATES 用 OIDC JWT の Audience の照合 | 事実：OIDC JWT Claims の GOJ-AUD |
@@ -126,11 +126,11 @@ Issuer、API Host、リポジトリポリシーのパスは GATES 自身が固�
 | **Permissions** | Permissions | 値 | Permission Entry の集合。権限名ごとに水準を一つ持つ（GitHub の権限の表現が権限名をキーに持つため）。GitHub の Installation Access Token の権限の表現に対応する。権限名は、発行 API のスキーマ「App Permissions」が定めるものに限らない | 事実：Requirements FR-AUTHZ-006、GitHub App Constraints |
 | **許可権限** | Allowed Permissions | 値 | GATES が発行を許可する Permission Entry の集合。GitHub が Repository permissions に分類する権限の権限名と、GitHub が要求どおりに発行する水準の組を、GATES が列挙して固定したもの。発行 API のスキーマに権限名があることを条件にしない。一つの権限名に複数の水準を含み得るため、Permissions ではない。Caller と対象によって変わらない | 事実：Requirements FR-AUTHZ-006。列挙する権限名と水準：GitHub App Constraints の「権限名と分類」 |
 | **発行上限** | Issuable Permissions | 値 | 許可権限のうち、そのデプロイで発行してよい Permission Entry の集合。GATES 運用者が固定設定として決める。許可権限と同じく一つの権限名に複数の水準を含み得るため、Permissions ではない。Caller と対象によって変わらない | 事実：Requirements FR-AUTHZ-008 |
-| **付随権限** | Implied Permissions | 値 | 要求にかかわらず GitHub が付与する Permission Entry。`metadata:read` だけを許容する。発行上限にも、保護対象の一覧とリポジトリポリシーで Caller が当たる許可 Caller の権限の上限の和にも含まれなくても許容する | 事実：Requirements FR-ISSUANCE-004 が付随権限 `metadata:read` の許容を定める。許可権限の各権限名を単独で要求した発行と、複数の権限を要求した発行では、`metadata:read` のほかに加わった権限はなかった（GitHub App Constraints）。未確認：`metadata:read` が付与される条件と、ほかの権限が加わらないことの保証 |
-| **Caller** | Caller | 値 | 検証済み GATES 用 OIDC JWT から確定した呼び出し元。不変 Owner ID と Repository ID で識別する。ワークフロー実行 ID と試行番号、およびワークフロー起動属性を監査のためだけに添える | 事実：Requirements FR-AUTHN-001 |
+| **付随権限** | Implied Permissions | 値 | 要求にかかわらず GitHub が付与する Permission Entry。`metadata:read` だけを許容する。発行上限にも、保護対象の一覧とリポジトリポリシーで要求が当たる許可 Caller の権限の上限の和にも含まれなくても許容する | 事実：Requirements FR-ISSUANCE-004 が付随権限 `metadata:read` の許容を定める。許可権限の各権限名を単独で要求した発行と、複数の権限を要求した発行では、`metadata:read` のほかに加わった権限はなかった（GitHub App Constraints）。未確認：`metadata:read` が付与される条件と、ほかの権限が加わらないことの保証 |
+| **Caller** | Caller | 値 | 検証済み GATES 用 OIDC JWT から確定した呼び出し元。不変 Owner ID と Repository ID で識別する。認可で使うのは Owner ID だけで、Repository ID、ワークフロー実行 ID と試行番号、ワークフロー起動属性は監査記録のために添える | 事実：Requirements FR-AUTHN-001 |
 | **ワークフロー起動属性** | Workflow Trigger Attributes | 値 | ワークフロー実行の起動と、GATES 用 OIDC JWT を取得したジョブを示す属性の組。誰が起動したか（行為者の名前と ID）、どのイベントか、どの ref とコミットか、どのワークフロー定義か、どの environment か。どれも欠落し得る | 事実：GitHub Actions OIDC Constraints、OIDC JWT Claims の Claim Summary |
 | **署名検証済みの Claims Set** | Signature-Verified Claims Set | 値 | 署名検証を通った GATES 用 OIDC JWT の Claims Set の JSON オブジェクト全体。Claim の分類によらずすべての Claim を含み、署名を含まない。監査記録に調査用に残し、許可 Caller の Claim の条件との照合には、その文字列の Claim の集合を使う。Caller にもワークフロー起動属性にも含めない | 事実：Requirements FR-OPS-003、FR-AUTHZ-009、FR-AUTHZ-011 |
-| **文字列の Claim の集合** | String Claims | 値 | 署名検証済みの Claims Set のうち、値が JSON の文字列である Claim の、名前から値への対応。名前も値も JSON のエスケープを解いた後の文字列で、文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）を含まない。署名検証済みの Claims Set からだけ作る。許可 Caller の Claim の条件との照合で、認可が受け取る値。Claim を持たない集合は、どの許可 Caller にも当たらない | 事実：Lambda Design §2、OIDC JWT Claims の GOJ-CLAIM-CONDITION。Claim を持たない集合が当たらないのは推論：RULE-017 の照合は、Claims Set に同じ名前の Claim があることを求めるため |
+| **文字列の Claim の集合** | String Claims | 値 | 署名検証済みの Claims Set から、Claim の名前で文字列の値を引くための見え方。値が JSON の文字列である Claim の、名前から値への対応で、名前も値も JSON のエスケープを解いた後の文字列である。文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）を含まない。署名検証済みの Claims Set からだけ作る。許可 Caller の Claim の条件との照合で、認可が受け取る値。Claim を持たない集合を伴う要求は、どの許可 Caller にも当たらない | 事実：Lambda Design §2、OIDC JWT Claims の GOJ-CLAIM-CONDITION。Claim を持たない集合を伴う要求が当たらないのは推論：RULE-017 の照合は、Claims Set に同じ名前の Claim があることを求めるため |
 | **認証済みの Caller** | Authenticated Caller | 値 | Caller と、その Caller を確定した GATES 用 OIDC JWT の署名検証済みの Claims Set の文字列の Claim の集合の組。認証だけが作る | 推論：Caller と文字列の Claim の集合を別々に運ぶと、別の JWT に由来する二つを組み合わせて認可できる形になるため。二つが同じ JWT の同じ Payload に由来することは認証が保つ（Lambda Design §2） |
 | **認証済みの発行要求** | Authenticated Token Request | 値 | 発行要求と、それを出した認証済みの Caller の組。一回の発行処理で、認証の直後に一つだけ作る | 推論：認可のどの判定も同じ Caller、文字列の Claim の集合、発行要求で行うため。発行要求と Caller が同じ Invoke Payload に由来することは、作る箇所を一つに限って保つ |
 | **発行許可** | Token Grant | 値 | Installation ID、対象の完全名の列、発行要求の Permissions。リポジトリポリシーを適用するデプロイでは、各対象について、リポジトリポリシーを読んだリポジトリの Repository ID も持ち、適用しないデプロイでは持たない。認可が成立した結果であり、利用者に返すトークンの発行 API の呼び出しの内容と、発行結果の照合の相手を定める | 事実：Security Design §3.1。読んだリポジトリの Repository ID は Security Design §3.7 |
@@ -139,16 +139,16 @@ Issuer、API Host、リポジトリポリシーのパスは GATES 自身が固�
 許可権限と発行上限は、どちらも要求の Permissions を照合する Permission Entry の集合ですが、決める主体と変わる契機が異なるため、別の概念として扱います。
 許可権限は GATES のコードが列挙して固定し、GitHub の分類と発行の振る舞いを確かめた結果でだけ変わります（事実：Security Design §3.3）。
 発行上限は GATES 運用者がデプロイごとに決め、許可権限の一部に限られます（事実：Requirements FR-AUTHZ-008）。
-一つの概念にまとめると、デプロイ時の設定で Organization permissions のような許可権限の外の Permission Entry を発行できる形になり、許可権限が最後の上限として働かなくなります（推論）。
+一つの概念にまとめると、デプロイ時の設定で Organization permissions のような許可権限の外の Permission Entry を発行 API に求められる形になり、許可権限が最後の上限として働かなくなります（推論）。
 付随権限は要求の照合ではなく発行結果の照合で許容するものであり、発行上限の影響を受けません（事実：Security Design §3.3）。
 
 発行要求と Caller は、同じ Invoke Payload から取り出す別の概念です。
 Payload に含まれる GATES 用 OIDC JWT は Caller を確定するための資格情報であり、発行要求の一部ではありません（事実：Request and Response §2.1）。
 
 Caller は、利用者の自己申告からは作れません（事実：Requirements FR-AUTHN-001、FR-AUTHZ-002）。
-Caller の Owner ID は認可に使い、Repository ID は監査の識別に使います（事実：Requirements FR-AUTHN-001）。
-保護対象の一覧とリポジトリポリシーの許可 Caller に当たるかは、Caller ではなく、Caller を確定した JWT の署名検証済みの Claims Set で判定します（事実：Requirements FR-AUTHN-001、FR-AUTHZ-009、FR-AUTHZ-011）。
-Claims Set の `repository_id` は Caller の Repository ID と同じ値のため（事実：OIDC JWT Claims の GOJ-ID-MATCH）、許可 Caller に当たる Caller は、その許可 Caller の `repository_id` の示すリポジトリの Caller に限られます（推論）。
+要求が保護対象の一覧とリポジトリポリシーの許可 Caller に当たるかは、Caller（Owner ID と Repository ID）ではなく、その要求の Caller を確定した JWT の署名検証済みの Claims Set と、許可 Caller の Claim の条件で決まります（事実：Requirements FR-AUTHN-001、FR-AUTHZ-009、FR-AUTHZ-011）。
+Claim の条件にブランチや Environment を書けば、同じ Caller の要求でも、当たるものと当たらないものがあります（推論：[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)から）。
+Claims Set の `repository_id` は Caller の Repository ID と同じ値のため（事実：OIDC JWT Claims の GOJ-ID-MATCH）、許可 Caller に当たる要求は、その許可 Caller の `repository_id` の示すリポジトリの Caller が出したものに限られます（推論）。
 ワークフロー実行 ID と試行番号は、監査記録から GitHub 上のワークフロー実行にたどり着けるようにするために添え、認可にも Caller の同一性にも使いません（事実：Requirements FR-AUTHN-001、Security Design §5）。
 ワークフロー起動属性を添えるのは、`pull_request_target` の悪用のように、どのイベントと ref でトークンを得たかが調査に要る場面で、GitHub 側の記録を参照せずに済ませるためです（事実：Security Design §5）。
 ワークフロー起動属性はベストエフォートの属性であり、欠落していても Caller は確定します。
@@ -157,12 +157,16 @@ Claims Set の `repository_id` は Caller の Repository ID と同じ値のた�
 値が空文字列の属性は、欠落と同じに扱います（推論：空の値は調査の手がかりにならず、区別する要求がないため）。
 値が文字列でない属性も、欠落と同じに扱います（推論：拒否すると、認可に使わない属性の形が変わっただけで発行が止まるため。代わりに、GitHub が属性の型を変えると監査記録から値が消え、変更に気付きにくくなることを受け入れる）。
 
-ワークフロー起動属性は意味を確かめて選んだ Claim の組で、後から調査に要る Claim をすべては予測できません。
-そのため、署名検証済みの Claims Set を、ワークフロー起動属性とは別に監査記録へ残します（事実：Requirements FR-OPS-003）。
+署名検証済みの Claims Set、文字列の Claim の集合、ワークフロー起動属性は、認証が署名を検証した同じ Payload の三つの見え方です（事実：Lambda Design §2、§4.1）。
+ワークフロー起動属性は、意味を確かめて選んだ Claim を、監査記録の項目として読めるようにした見え方です。
+選んだ Claim だけでは後から調査に要る Claim をすべては予測できないため、Payload の全体である署名検証済みの Claims Set も、ワークフロー起動属性とは別に監査記録へ残します（事実：Requirements FR-OPS-003）。
+文字列の Claim の集合は、署名検証済みの Claims Set から Claim の名前で文字列の値を引くための見え方で、許可 Caller の Claim の条件との照合に使います。
+三つを同じ Payload から作るため、監査記録に残した Claim と、照合した Claim は食い違いません（事実：Lambda Design §2）。
+
 署名検証済みの Claims Set は資格情報ではありません（推論：署名を含まず、GATES は署名のない Claims Set を受理しないため、Bearer として提示できない）。
 GATES は署名検証済みの Claims Set を、監査記録に書き写すことと、許可 Caller の Claim の条件と照合すること（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）にだけ使い、認証とワークフロー起動属性の判断には使いません（事実：Requirements FR-OPS-003）。
 照合では Claim の値の意味、型、変更権限を評価しません。
-評価しなくてよいのは、Claim の条件が必ず `repository_id` と `repository` を含み、条件を加えても許可 Caller の当たる範囲が狭まるだけだからです（推論：RULE-017 の成立条件から）。
+評価しなくてよいのは、Claim の条件が必ず `repository_id` と `repository` を含み、条件を加えても許可 Caller に当たる要求の範囲が狭まるだけだからです（推論：RULE-017 の成立条件から）。
 どの Claim が制限として効くかの判断は、Claim の条件を書く主体に委ねます（事実：Security Design §3.6）。
 
 発行許可は、認証済みの発行要求、認可の固定設定、取得した Installation がそろい、[RULE-010 認可条件](#rule-010-認可条件)、[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)、[RULE-011 Installation の有効性](#rule-011-installation-の有効性)をすべて満たしたときにだけ作られます。
@@ -182,22 +186,24 @@ GitHub App に付与した水準より低い水準の要求は要求どおりに
 - **水準の包含**（Level Inclusion）：Permission Entry の集合を上限として、上限が Permission Entry `p:l` を含むのは、`p:l` が許可権限に含まれ、かつ上限が同じ権限名 `p` の、`l` と同じかより高い水準の Permission Entry を含むときである
 
 `write` だけを許可権限に含む権限名があれば、上限にその `write` を書いても、許可権限にない `read` の要求は許しません（推論：許可権限を最後の上限として保つため。水準を比べるだけでは、GATES が要求どおりに発行されると確かめていない水準を許し得る）。
-水準の包含は要求を許すかだけを決め、発行する水準を変えません。
-発行許可の Permissions は要求の Permissions のままで、上限が `contents:write` でも `contents:read` の要求には `contents:read` を発行します（事実：Requirements FR-AUTHZ-008）。
+水準の包含は要求を許すかだけを決め、発行 API に求める水準を変えません。
+発行許可の Permissions は要求の Permissions のままで、上限が `contents:write` でも、`contents:read` の要求の発行許可は `contents:read` です（事実：Requirements FR-AUTHZ-008）。
 発行結果の照合は、要求した水準との一致を求めたままです（[INV-012 返却可能な発行結果](#inv-012-返却可能な発行結果)）。
 
 ### Protected Repositories
 
 GATES 運用者は、固定設定で指定したリポジトリについて、操作できるワークフローを一部のリポジトリのものに限ることができます（事実：Requirements FR-AUTHZ-009）。
-指定したリポジトリへの要求には、オーナー単位の認可条件に加えて、そのリポジトリが許す Caller と権限の条件が課されます（事実：Security Design §3.6）。
+指定したリポジトリへの要求には、オーナー単位の認可条件に加えて、そのリポジトリが許す呼び出し元の範囲と権限の条件が課されます（事実：Security Design §3.6）。
+リポジトリポリシーを適用するデプロイでは、指定していないリポジトリへの要求も、リポジトリポリシーで限られます。
+指定したリポジトリに固有なのは、その条件を GATES 運用者が置き、リポジトリポリシーを書き換えられる主体にも外せないことです（事実：Security Design §3.6）。
 
 | 概念 | 英語名 | 種別 | 内容 | 根拠 |
 |---|---|---|---|---|
-| **保護対象** | Protected Repository | 値 | 要求できる Caller と権限を限るリポジトリ。Repository ID、リポジトリ名、許可 Caller の集合を持つ。許可 Caller の集合は空でもよい | 事実：Requirements FR-AUTHZ-009 |
-| **許可 Caller** | Allowed Caller | 値 | 保護対象への要求か、リポジトリポリシーを置いたリポジトリへの要求を許す Caller の条件と、その条件に当たる Caller に許す権限の組。Claim の条件と権限の上限を持つ。保護対象の一覧とリポジトリポリシーの両方に、同じ形と同じ照合の規則で現れる | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011 |
-| **Claim の条件** | Claim Condition | 値 | 許可 Caller が当たる Caller の条件。Claim の名前から文字列の値への対応で、`repository_id` と `repository` の名前を必ず含む。署名検証済みの Claims Set がすべての組と一致するときに満たされる（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）。名前と値の文字種、長さ、形式を問わない | 事実：Requirements FR-AUTHZ-009 |
+| **保護対象** | Protected Repository | 値 | リポジトリポリシーの書き換えでも越えられない上限を、GATES 運用者が置くリポジトリ。上限は、要求を許す呼び出し元の範囲と権限を、許可 Caller の集合で限る。Repository ID、リポジトリ名、許可 Caller の集合を持つ。許可 Caller の集合は空でもよい | 事実：Requirements FR-AUTHZ-009。リポジトリポリシーの書き換えで越えられないことは Security Design §3.6 |
+| **許可 Caller** | Allowed Caller | 値 | Claim の条件が指す呼び出し元の範囲と、その範囲に許す権限の上限の組。保護対象への要求か、リポジトリポリシーを置いたリポジトリへの要求を許す。保護対象の一覧とリポジトリポリシーの両方に、同じ形と同じ照合の規則で現れる | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011 |
+| **Claim の条件** | Claim Condition | 値 | 要求が許可 Caller に当たる条件。Claim の名前から文字列の値への対応で、`repository_id` と `repository` の名前を必ず含む。署名検証済みの Claims Set がすべての組と一致するときに満たされる（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）。名前と値の文字種、長さ、形式を問わない | 事実：Requirements FR-AUTHZ-009 |
 | **権限の上限** | Permission Limit | 値 | 許可 Caller に許す Permission Entry の上限。Permissions と同じく権限名ごとに水準を一つ持ち、要求の Permission Entry を[水準の包含](#permission-levels)で照合する | 事実：Requirements FR-AUTHZ-009 |
-| **許可 Caller の集合** | Allowed Caller Set | 値 | 一つの保護対象か一つのリポジトリポリシーが持つ許可 Caller の集まり。空でもよい。集合の中で Claim の条件がまったく同じ許可 Caller は重複しない。Caller が許可 Caller に当たるかと、要求が権限の上限の和に含まれるかを判定する単位 | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011。重複しないことは INV-016、INV-017 |
+| **許可 Caller の集合** | Allowed Caller Set | 値 | 一つの保護対象か一つのリポジトリポリシーが持つ許可 Caller の集まり。空でもよい。集合の中で Claim の条件がまったく同じ許可 Caller は重複しない。要求が許可 Caller に当たるかと、要求が権限の上限の和に含まれるかを判定する単位 | 事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011。重複しないことは INV-016、INV-017 |
 | **保護対象の一覧** | Protected Repositories | 値 | 保護対象の集合。固定設定の値で、空でもよい | 事実：Requirements FR-AUTHZ-009、FR-OPS-001 |
 
 保護対象の同一性は Repository ID です（事実：Requirements FR-AUTHZ-010）。
@@ -208,14 +214,14 @@ GATES 運用者は、固定設定で指定したリポジトリについて、�
 
 許可 Caller は Claim の条件と権限の上限の組を表す値で、同一性を持ちません。
 一つのリポジトリを、Claim の条件を変えて複数の許可 Caller に書けます（事実：Requirements FR-AUTHZ-009）。
-要求の Permission Entry は、Caller が当たった許可 Caller のどれかの権限の上限に含まれればよく、当たらない許可 Caller の権限の上限は許す範囲に影響しません（事実：同）。
-そのため、許可 Caller の集合の中で Caller が当たる許可 Caller が複数あっても、許す範囲は権限の上限の和として一つに決まります（推論）。
+要求の Permission Entry は、要求が当たった許可 Caller のどれかの権限の上限に含まれればよく、当たらない許可 Caller の権限の上限は許す範囲に影響しません（事実：同）。
+そのため、許可 Caller の集合の中で要求が当たる許可 Caller が複数あっても、許す範囲は権限の上限の和として一つに決まります（推論）。
 
 Claim の条件に `repository_id` と `repository` を必ず含めるのは、条件を許す範囲を狭めるだけのものにするためです。
-`repository_id` がなければ、ほかの Claim だけの条件（`event_name` だけなど）が、許可オーナーのどのリポジトリの Caller にも当たり得ます（推論）。
+`repository_id` がなければ、ほかの Claim だけの条件（`event_name` だけなど）に、許可オーナーのどのリポジトリの Caller の要求も当たり得ます（推論）。
 `repository` を求めるのは、一覧とリポジトリポリシーを読む人が、オーナー名を含む完全名で許可を判断するためです（事実：Security Design §3.6）。
 `repository_id` だけを照合すれば、ID を書き誤った許可 Caller は、名前の示すリポジトリとは別のリポジトリを許可したまま誰にも気付かれません（推論）。
-両方を求めれば、どちらを書き誤っても、その許可 Caller はどの Caller にも当たらなくなり、拒否に倒れます（推論：GitHub が JWT に現在の完全名を入れる場合。GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-NAME-OBSERVED の観測による）。
+両方を求めれば、どちらを書き誤っても、その許可 Caller にはどの要求も当たらなくなり、拒否に倒れます（推論：GitHub が JWT に現在の完全名を入れる場合。GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-NAME-OBSERVED の観測による）。
 
 Claim の条件は名前と値の組の列から、許可 Caller は Claim の条件と権限の上限から、許可 Caller の集合は許可 Caller の列から、保護対象の一覧は保護対象（Repository ID、リポジトリ名、許可 Caller の集合）の列から、リポジトリポリシーは許可 Caller の集合から、文書の書式によらずに作ります。
 [INV-016 保護対象の一覧](#inv-016-保護対象の一覧)と [INV-017 リポジトリポリシー](#inv-017-リポジトリポリシー)のうち、Claim の条件の名前が重複せず `repository_id` と `repository` を含むこと、集合の中で Claim の条件がまったく同じ許可 Caller が重複しないこと、保護対象の Repository ID とリポジトリ名がそれぞれの形式を満たして重複しないことは、これらの値を作る時点で確かめます。
@@ -224,9 +230,9 @@ Claim の条件は名前と値の組の列から、許可 Caller は Claim の�
 文字列の Claim の集合と要求の Permissions を許可 Caller の集合に当てはめた結果を、**許可 Caller の判定結果**（Allowed Caller Verdict）と呼びます。
 判定結果は次のどれか一つで、許すのは最初の結果だけです（拒否の理由の文言と優先の順は Lambda Design §6 が定める）。
 
-- **許す**：Caller が当たる許可 Caller があり、要求の Permissions がそれらの権限の上限の和に[水準の包含](#permission-levels)で含まれる
+- **許す**：要求が当たる許可 Caller があり、要求の Permissions がそれらの権限の上限の和に[水準の包含](#permission-levels)で含まれる
 - **許可 Caller がない**：許可 Caller の集合が空である
-- **権限の上限に含まれない**：Caller が当たる許可 Caller があり、要求の Permissions がそれらの権限の上限の和に含まれない
+- **権限の上限に含まれない**：要求が当たる許可 Caller があり、要求の Permissions がそれらの権限の上限の和に含まれない
 - **ほかの条件を満たさない**：`repository_id` と `repository` の組の両方が Claims Set と一致する許可 Caller はあるが、Claim の条件のすべてを満たす許可 Caller がない
 - **`repository_id` だけが一致する**：`repository_id` の組が Claims Set と一致し、`repository` の組が一致しない許可 Caller がある。ほかの組の一致は問わない。改名かオーナー名の変更を示し得る
 - **`repository` だけが一致する**：`repository` の組が Claims Set と一致し、`repository_id` の組が一致しない許可 Caller がある。ほかの組の一致は問わない。作り直しを示し得る
@@ -238,11 +244,11 @@ Claim の条件は名前と値の組の列から、許可 Caller は Claim の�
 保護対象の一覧は、許可権限と発行上限のどちらとも別の概念です。
 許可権限と発行上限は Caller と対象によって変わらず、固定設定のうち Caller と対象の組で条件を変えるのは保護対象の一覧だけであるためです（事実：Requirements FR-AUTHZ-006、FR-AUTHZ-008、Security Design §3.1）。
 保護対象の一覧は、ほかの認可条件、Installation の対象範囲と有効性、GitHub App に付与された権限の条件で拒否される要求を許可に変えません（事実：Requirements FR-AUTHZ-009）。
-許可 Caller の権限の上限は、許可権限の一部に限りますが、発行上限の一部であることは求めません（推論：求めると、発行上限を狭めただけで固定設定が不変条件を満たさなくなって初期化に失敗し、どの要求も発行できなくなる。発行上限の外の Permission Entry は [RULE-010 認可条件](#rule-010-認可条件)が拒否するため、許す範囲は広がらない）。
+許可 Caller の権限の上限は、許可権限の一部に限りますが、発行上限の一部であることは求めません（推論：求めると、発行上限を狭めただけで固定設定が不変条件を満たさなくなって初期化に失敗し、どの要求にもトークンを渡せなくなる。発行上限の外の Permission Entry は [RULE-010 認可条件](#rule-010-認可条件)が拒否するため、許す範囲は広がらない）。
 
 ### Repository Policies
 
-リポジトリポリシーを適用するデプロイでは、アクセスされる側のリポジトリが、自分への要求を許す Caller と権限を自分で決めます（事実：Requirements FR-AUTHZ-011）。
+リポジトリポリシーを適用するデプロイでは、アクセスされる側のリポジトリが、自分への要求を許す呼び出し元の範囲と権限を自分で決めます（事実：Requirements FR-AUTHZ-011）。
 保護対象の一覧が GATES 運用者の決める一部のリポジトリの条件であるのに対し、こちらはすべての対象に、そのリポジトリの側が決める条件を課します（事実：Security Design §3.7）。
 
 | 概念 | 英語名 | 種別 | 内容 | 根拠 |
@@ -276,7 +282,7 @@ GitHub の実体と異なり、GitHub はファイルを保存して返すだけ
 どちらも許可とは読みません。
 
 保護対象の一覧とリポジトリポリシーは、どちらも条件を加えるだけで、優先順位を持ちません（事実：Security Design §3.6。[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)）。
-許可 Caller の形と、Caller が許可 Caller に当たる条件（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）は両者で共有します（事実：Requirements FR-AUTHZ-011）。
+許可 Caller の形と、要求が許可 Caller に当たる条件（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）は両者で共有します（事実：Requirements FR-AUTHZ-011）。
 リポジトリポリシーの許可 Caller の Claim の条件は、そのリポジトリポリシーを書き換えられる主体が外せますが、保護対象の一覧の Claim の条件は外せません（事実：Security Design §3.6）。
 
 リポジトリポリシーを適用するデプロイでは、1 回の要求の対象の件数に、[INV-001 発行要求](#inv-001-発行要求)の 500 件より小さい **対象の件数の上限** を置きます（事実：Request and Response §2.2。値は 10 件）。
@@ -324,6 +330,11 @@ GATES の処理には複数の **資格情報**（Credential）が現れ、ど�
 ポリシー読み取り許可による発行結果のトークン文字列は、照合の成否によらずポリシー読み取りトークンであり、利用者に返すトークンとしては読みません（推論：発行応答の形は同じため、読み取る時点で資格情報を分けないと、照合を通った値を利用者に返す経路に取り違え得る）。
 本ドキュメントでは、利用者に返すために取得する Installation Access Token を「利用者に返すトークン」とも呼び、修飾なしの Installation Access Token もこれを指します。
 
+Installation Access Token とポリシー読み取りトークンを作るのは、表の発行元の GitHub です。
+本ドキュメントの「発行」「発行 API」「発行結果」は、GitHub がトークンを作るこの行為を指します。
+GATES の行為には修飾のない「発行」を使わず、一回の処理を発行処理、利用者の求めを発行要求、GATES の判断の結果を発行許可と呼びます。
+操作の「発行」（Issue）と「ポリシー読み取りトークンの発行」（Issue Policy Read Token）は、発行許可かポリシー読み取り許可の内容で発行 API を呼び、GitHub に発行を求める操作です（[Operations](#operations)）。
+
 GATES 用 OIDC JWT は、Payload から取り出した時点では未検証であり、認証を通って初めて Caller の根拠になります。
 認証を通る前の値を **未検証の GATES 用 OIDC JWT**（Unverified GATES OIDC JWT）と呼びます。
 GATES 用 OIDC JWT は、厳密には OpenID Connect Core の ID Token の要件を満たしません（事実：OIDC JWT Profile の「ID Token の要件との関係」）。
@@ -345,7 +356,7 @@ AWS 用 OIDC JWT は Lambda に届かず、発行の判定に現れないため�
 |---|---|---|
 | 相関 ID（Request ID） | 常に | 事実：Requirements FR-OPS-003 |
 | 時刻、結果（成功、または失敗の種別を表すエラーコード） | 常に | 事実：Security Design §5 |
-| 拒否の理由 | 失敗の種別で終わった場合。満たさなかった条件か失敗した呼び出しを示し、資格情報と Caller、署名検証済みの Claims Set、要求、許可オーナー、保護対象の一覧、リポジトリポリシー（Claim の条件の名前と値を含む）、Installation の値を含めない。リポジトリポリシーの条件で拒否した場合は、要求の対象の列での位置（何番目か）と、リポジトリポリシーがない、不正（どちらも有効なリポジトリポリシーがない場合）、Caller か Permissions を許していないのどれかを示す。各区分の内訳（ファイルでない、大きすぎる、[許可 Caller の判定結果](#protected-repositories)の区分など）は Lambda Design §6 が定める。panic を回復した場合は panic の値を含めない | 事実：Security Design §5、§3.7、Lambda Design §5.1。保護対象の一覧とリポジトリポリシーの値を含めないのは推論：満たさなかった条件を示すのに要らず、文言が誤って応答に混ざっても、許可 Caller を含む内容を許可されない呼び出し元に明かさないため（Lambda Design §5.1 の許可オーナーと同じ理由） |
+| 拒否の理由 | 失敗の種別で終わった場合。満たさなかった条件か失敗した呼び出しを示し、資格情報と Caller、署名検証済みの Claims Set、要求、許可オーナー、保護対象の一覧、リポジトリポリシー（Claim の条件の名前と値を含む）、Installation の値を含めない。リポジトリポリシーの条件で拒否した場合は、要求の対象の列での位置（何番目か）と、リポジトリポリシーがない、不正（どちらも有効なリポジトリポリシーがない場合）、要求を許していないのどれかを示す。各区分の内訳（ファイルでない、大きすぎる、[許可 Caller の判定結果](#protected-repositories)の区分など）は Lambda Design §6 が定める。panic を回復した場合は panic の値を含めない | 事実：Security Design §5、§3.7、Lambda Design §5.1。保護対象の一覧とリポジトリポリシーの値を含めないのは推論：満たさなかった条件を示すのに要らず、文言が誤って応答に混ざっても、許可 Caller を含む内容を許可されない呼び出し元に明かさないため（Lambda Design §5.1 の許可オーナーと同じ理由） |
 | Caller の Owner ID と Repository ID、ワークフロー実行 ID と試行番号 | 認証に成功した後だけ。認証前の失敗では未検証の値を Caller として記録しない | 事実：Security Design §5 |
 | ワークフロー起動属性 | 認証に成功した後で、含まれていた属性だけ | 事実：Security Design §5 |
 | 署名検証済みの Claims Set | 署名検証を通った後。署名検証の後の Claim の検証で認証に失敗した場合も含む | 事実：Requirements FR-OPS-003。署名検証の後の失敗を含めるのは推論：拒否した JWT の Claim が、拒否の理由を調べる手がかりになるため |
@@ -357,7 +368,7 @@ AWS 用 OIDC JWT は Lambda に届かず、発行の判定に現れないため�
 照合に失敗した発行処理では、失効を試みたかどうかと、試みた場合の成否を残します。
 この値を **失効の結果**（Revocation Outcome）と呼び、試みなかった、試みて成功した、試みて失敗した、の 3 つのどれかをとります（語は候補）。
 試みなかった場合を成否の一方に含めないのは、トークン文字列を取得できずに失効を試みなかった処理を、監査記録で失効を試みた処理と見分けるためです（推論：[INV-014 発行処理](#inv-014-発行処理)の不変条件は、トークン文字列を取得できた場合にだけ失効の試行を求めるため）。
-ポリシー読み取りトークンの照合に失敗した発行処理も照合失敗で終わるため、失効の結果を記録し、その値は試みなかったになります（推論：利用者に返すトークンを発行する前に終わり、失効する対象がない。どちらのトークンの照合失敗かは拒否の理由が示す）。
+ポリシー読み取りトークンの照合に失敗した発行処理も照合失敗で終わるため、失効の結果を記録し、その値は試みなかったになります（推論：利用者に返すトークンの発行 API を呼ぶ前に終わり、失効する対象がない。どちらのトークンの照合失敗かは拒否の理由が示す）。
 
 ポリシー読み取りトークンの失効の結果も、同じ値をとります。
 照合失敗の失効の結果と別の項目にするのは、一つの発行処理が両方を持ち得るためです（推論：ポリシー読み取りトークンの失効を試みた後に、利用者に返すトークンの照合が失敗し得る）。
@@ -411,7 +422,7 @@ flowchart LR
   REQ --> PG
   CFG -->|適用するデプロイだけ| PG
   INS -->|インストール先 Owner ID を照合| PG
-  PG -->|GitHub API へ明示して発行し、照合| PT
+  PG -->|GitHub API へ明示して発行を求め、照合| PT
   PT -->|読む| RP
   RP -->|許可 Caller を照合| G
   PT -->|読んだリポジトリの Repository ID| G
@@ -419,7 +430,7 @@ flowchart LR
   REQ --> G
   CFG --> G
   INS -->|インストール先 Owner ID を照合| G
-  G -->|GitHub API へ明示して発行| RES
+  G -->|GitHub API へ明示して発行を求める| RES
   RES -->|発行許可と照合| IT
   C --> AUD
   REQ --> AUD
@@ -465,7 +476,7 @@ flowchart LR
 | 発行上限を変える | GATES 運用者 | 設定の更新が完了した後の発行要求から、新しい発行上限で認可する。発行済みのトークンは失効させず、発行したときの権限のまま有効期限まで残る | 事実：Security Design §3.3 |
 | 保護対象の一覧を変える | GATES 運用者 | 設定の更新が完了した後の発行要求から、新しい一覧で認可し、照合する。発行済みのトークンは失効させず、発行したときの対象と権限のまま有効期限まで残る | 事実：Security Design §3.3、§3.6 |
 | リポジトリポリシーの適用を切り替える | GATES 運用者 | 設定の更新が完了した後の発行要求から、リポジトリポリシーを読むかが変わる。適用に切り替えると、リポジトリポリシーのない対象への要求は拒否される。発行済みのトークンは失効させない | 事実：Security Design §3.7（適用に切り替えた時点で、リポジトリポリシーのない対象への発行が止まる）。更新が完了した後の要求から効くことと、発行済みのトークンを失効させないことは推論：発行上限と保護対象の一覧の変更（Security Design §3.3、§3.6）と同じく、固定設定の変更であるため |
-| リポジトリポリシーを変える | アクセスされる側のリポジトリの既定ブランチに書き込める主体 | 変更の後にリポジトリポリシーを読んだ発行処理から、新しい内容で認可する。変更の前にリポジトリポリシーを読み終えた発行処理と、発行済みのトークンには及ばない。リポジトリポリシーで書き込みの権限を許された Caller も、発行されたトークンでこの操作を行える | 事実：Security Design §3.7 |
+| リポジトリポリシーを変える | アクセスされる側のリポジトリの既定ブランチに書き込める主体 | 変更の後にリポジトリポリシーを読んだ発行処理から、新しい内容で認可する。変更の前にリポジトリポリシーを読み終えた発行処理と、発行済みのトークンには及ばない。リポジトリポリシーが書き込みの権限を許した要求でトークンを受け取った Caller も、そのトークンでこの操作を行える | 事実：Security Design §3.7 |
 | Installation の対象を変える | GitHub App / オーナーの管理者 | 操作できる範囲の上限が変わる | 事実：Security Design §3.2 |
 
 ### Failure Kinds
@@ -478,7 +489,7 @@ flowchart LR
 |---|---|---|---|---|
 | **入力不正** | Invalid Request | Payload を GATES が読み取れない | 利用者が要求の形を直す。要求を読み取れていないため、監査記録に要求対象と要求権限を残さない | 事実：Request and Response §2.2 |
 | **認証失敗** | Authentication Failure | GATES 用 OIDC JWT から Caller を確定できない | 利用者がワークフローの設定を直す。OIDC JWT の主体のカスタマイズが原因なら、リポジトリかオーナーの管理者が直す（[Events Outside GATES That Change the Outcome](#events-outside-gates-that-change-the-outcome)）。Issuer の公開鍵のローテーションの直後なら、時間をおいた再実行で解消し得る（同節）。監査記録に未検証の値を Caller として残さない | 事実：Requirements FR-AUTHN-001、Security Design §5 |
-| **認可拒否** | Authorization Denied | Caller と要求は読み取れたが、GATES の認可条件を満たさない。保護対象に当たる対象を含む要求で、Caller が許可 Caller に当たらないか、Permissions が Caller の当たった許可 Caller の権限の上限の和に水準の包含で含まれない場合を含む。リポジトリポリシーを適用するデプロイで、有効なリポジトリポリシーがない対象か、リポジトリポリシーが Caller か Permissions を許していない対象を含む場合と、対象の件数が上限を超える場合も含む | 利用者が要求の対象か権限を直す。保護対象の一覧が GitHub の現在の状態と食い違っている場合（許可 Caller のリポジトリの改名など）は、GATES 運用者が一覧を直す。リポジトリポリシーがない、不正、または Caller か Permissions を許していない場合は、アクセスされる側のリポジトリの管理者がリポジトリポリシーを直す。監査記録には、GATES の認可で拒否したことと、満たさなかった条件が残る | 事実：Security Design §3.1、§3.6、§3.7。対象の件数の上限は Request and Response §2.2 |
+| **認可拒否** | Authorization Denied | Caller と要求は読み取れたが、GATES の認可条件を満たさない。保護対象に当たる対象を含む要求で、要求が許可 Caller に当たらないか、Permissions が要求の当たった許可 Caller の権限の上限の和に水準の包含で含まれない場合を含む。リポジトリポリシーを適用するデプロイで、有効なリポジトリポリシーがない対象か、リポジトリポリシーが要求を許していない対象を含む場合と、対象の件数が上限を超える場合も含む | 利用者が要求の対象か権限を直す。保護対象の一覧が GitHub の現在の状態と食い違っている場合（許可 Caller のリポジトリの改名など）は、GATES 運用者が一覧を直す。リポジトリポリシーがない、不正、または要求を許していない場合は、アクセスされる側のリポジトリの管理者がリポジトリポリシーを直す。監査記録には、GATES の認可で拒否したことと、満たさなかった条件が残る | 事実：Security Design §3.1、§3.6、§3.7。対象の件数の上限は Request and Response §2.2 |
 | **Installation 利用不可** | Installation Unavailable | 固定した GitHub App と許可オーナーから、発行に使える Installation を得られない。GitHub が Installation を返さない、応答から Installation を作れない、停止している、インストール先 Owner ID が一致しない、発行の間に Installation か App の状態が変わった場合 | GATES 運用者かオーナーの管理者が、GitHub 側か固定設定を直す。再試行では解消しない | 事実：Request and Response §3.2 |
 | **GitHub 発行拒否** | GitHub Issuance Rejected | GATES の認可が成立したが、GitHub 発行 API が `422` で要求を拒否した。原因は応答コードから確定できない。リポジトリポリシーを適用するデプロイで、ポリシー読み取りトークンの発行 API が `422` で拒否した場合（対象が Installation に含まれない、GitHub App に Single file の権限が付与されていないか承認されていないなど）を含む | 利用者の許可外要求とは断定せず、運用者が GitHub の発行条件・状態・応答を調べる。ポリシー読み取りトークンの拒否なら、GitHub App / オーナーの管理者が Installation の対象か GitHub App の権限を直す。トークン文字列は未取得 | 事実：Request and Response §3.2。ポリシー読み取りトークンは Security Design §3.7、承認の前の `422` は GitHub App Constraints の GH-APP-PERMISSIONS-PENDING-OBSERVED |
 | **照合失敗** | Verification Failure | GitHub 発行 API の応答を取得したが、発行結果が発行許可かポリシー読み取り許可と一致しないか、実効対象のリポジトリ名と Repository ID の対応が保護対象の一覧と食い違う。ポリシー読み取りトークンの読めるファイルのパスが、リポジトリポリシーのパスだけでない場合と、利用者に返すトークンの実効対象の Repository ID が、リポジトリポリシーを読んだリポジトリの Repository ID と一致しない場合を含む。発行結果に読み取れなかった項目がある場合を含む | 運用者が設定か GitHub 側の仕様変更を調べる。保護対象の一覧との食い違いなら、GATES 運用者が一覧を GitHub の現在の状態に合わせて直す。ポリシー読み取りトークンのパスの食い違いなら、GitHub App / オーナーの管理者が Single file のパスを直す。リポジトリポリシーを読んだリポジトリとの不一致は、対象が作り直された直後なら再実行で解消し得るが、監視の対象とし、繰り返し起きるなら名前の競合を疑う。トークン文字列を取得できた場合は失効を試みる | 事実：Requirements FR-ISSUANCE-004、FR-AUTHZ-012、Request and Response §3.1、Security Design §3.4。リポジトリポリシーを読んだリポジトリとの不一致が再実行で解消し得るのは推論：再実行すると、作り直した後のリポジトリのリポジトリポリシーを読み直すため |
@@ -615,15 +626,15 @@ stateDiagram-v2
 | オーナーの名前変更 | オーナー名の照合が失敗し、設定を更新するまで発行が止まる | 事実：AWS Infrastructure Design §3.1 |
 | リポジトリの名前変更 | 旧名で要求すると、GitHub が `422` で拒否し、GitHub 発行拒否になる。GitHub が新しい名前のリポジトリに読み替えて発行した場合も、実効対象の完全名が一致せず返却しない。同一の許可オーナー・Installation の対象に残り、ほかの条件も成立するなら、新しい完全名で要求できる。保護対象と許可 Caller のリポジトリの改名は、それぞれの行に示す | 事実：GitHub App Constraints の GH-APP-ISSUANCE-RENAMED-OBSERVED（旧名への `422`。GitHub は保証していない）。読み替えた場合は推論：Security Design §3.4 の照合条件から |
 | 保護対象の名前変更 | 新しい名前で要求すると、発行前は保護対象に当たらずに通り、GitHub 側でトークンが発行される。実効対象の Repository ID が保護対象の ID と一致し、リポジトリ名が一致しないため、照合失敗になり、失効を試みる。旧名で要求すると、発行前は保護対象として判定され、認可拒否か、認可が成立しても GitHub が `422` で拒否して GitHub 発行拒否になる。どちらも、運用者が一覧の名前を直すまで続く | 推論：INV-012 と RULE-015 から。旧名への `422` は事実：GitHub App Constraints の GH-APP-ISSUANCE-RENAMED-OBSERVED（GitHub は保証していない） |
-| 保護対象の削除と、同じ名前での作り直し | 作り直したリポジトリは別の Repository ID を持つ。その名前で要求すると、発行前は保護対象として判定され、Caller が許可 Caller に当たらなければ認可拒否、当たれば発行の後に、リポジトリ名が一致して Repository ID が一致しないため照合失敗になる。作り直したリポジトリに、前の保護対象の保護も許可も引き継がない | 推論：INV-012 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints の GH-ACCOUNT-RECREATE-OBSERVED |
-| 許可 Caller のリポジトリの名前変更、許可オーナーの名前変更 | JWT の `repository` が新しい完全名になり、`repository_id` は一致し、`repository` が許可 Caller の条件と一致しないため、許可 Caller に当たらず認可拒否になる。運用者が一覧の `repository` を直すまで、そのリポジトリのワークフローは保護対象を要求できない | 推論：RULE-017 と RULE-015 から。改名で ID が変わらないことは事実：GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-ID-RENAME。改名の後の JWT の `repository` が新しい名前を示すことは同 GH-OIDC-REPOSITORY-NAME-OBSERVED の観測（GitHub は保証していない） |
-| 許可 Caller のリポジトリの削除と、同じ名前での作り直し | `repository` は一致し、`repository_id` が一致しないため、許可 Caller に当たらず認可拒否になる。作り直したリポジトリに許可を引き継がない | 推論：RULE-017 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints の GH-ACCOUNT-RECREATE-OBSERVED |
+| 保護対象の削除と、同じ名前での作り直し | 作り直したリポジトリは別の Repository ID を持つ。その名前で要求すると、発行前は保護対象として判定され、要求が許可 Caller に当たらなければ認可拒否、当たれば発行の後に、リポジトリ名が一致して Repository ID が一致しないため照合失敗になる。作り直したリポジトリに、前の保護対象の保護も許可も引き継がない | 推論：INV-012 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints の GH-ACCOUNT-RECREATE-OBSERVED |
+| 許可 Caller のリポジトリの名前変更、許可オーナーの名前変更 | JWT の `repository` が新しい完全名になり、`repository_id` は一致し、`repository` が許可 Caller の条件と一致しないため、そのリポジトリのワークフローの要求は許可 Caller に当たらず認可拒否になる。運用者が一覧の `repository` を直すまで、そのリポジトリのワークフローは保護対象を要求できない | 推論：RULE-017 と RULE-015 から。改名で ID が変わらないことは事実：GitHub Actions OIDC Constraints の GH-OIDC-REPOSITORY-ID-RENAME。改名の後の JWT の `repository` が新しい名前を示すことは同 GH-OIDC-REPOSITORY-NAME-OBSERVED の観測（GitHub は保証していない） |
+| 許可 Caller のリポジトリの削除と、同じ名前での作り直し | `repository` は一致し、`repository_id` が一致しないため、作り直したリポジトリのワークフローの要求は許可 Caller に当たらず認可拒否になる。作り直したリポジトリに許可を引き継がない | 推論：RULE-017 と RULE-015 から。作り直しで ID が変わることは事実：GitHub Owner and Repository Constraints の GH-ACCOUNT-RECREATE-OBSERVED |
 | リポジトリポリシーの変更（リポジトリポリシーを適用するデプロイ） | [Operations](#operations) の「リポジトリポリシーを変える」のとおり | 事実：Security Design §3.7 |
 | リポジトリポリシーの削除、不正な内容への変更 | リポジトリポリシーを適用するデプロイでは、その対象を含む要求は、どの Caller からも認可拒否になる | 推論：RULE-016 から |
 | 対象のリポジトリの既定ブランチの変更（リポジトリポリシーを適用するデプロイ） | 新しい既定ブランチのリポジトリポリシーで認可する。新しい既定ブランチにリポジトリポリシーがなければ認可拒否になる | 推論：RULE-016 から。既定ブランチを読むことは事実：GitHub App Constraints の GH-APP-CONTENTS-REF-DEFAULT |
 | 対象のリポジトリの名前変更（リポジトリポリシーを適用するデプロイ） | 新しい名前で要求すれば、そのリポジトリのリポジトリポリシーで認可する。リポジトリポリシーは対象の名前を含まないため、直す必要はない | 推論：RULE-016 から |
 | 対象のリポジトリの削除と、同じ名前での作り直し（リポジトリポリシーを適用するデプロイ） | 作り直したリポジトリのリポジトリポリシーで認可する。前のリポジトリのリポジトリポリシーは引き継がない。発行処理がリポジトリポリシーを読んだ後に作り直されると、利用者に返すトークンの実効対象の Repository ID が、リポジトリポリシーを読んだリポジトリの Repository ID と一致せず、照合失敗になる | 推論：INV-012 と RULE-016 から |
-| 許可 Caller のリポジトリの名前変更、削除と作り直し、許可オーナーの名前変更（リポジトリポリシーの許可 Caller） | 保護対象の一覧の許可 Caller と同じく、許可 Caller に当たらず認可拒否になる。各対象のリポジトリポリシーを直すまで続く | 推論：RULE-017 と RULE-016 から |
+| 許可 Caller のリポジトリの名前変更、削除と作り直し、許可オーナーの名前変更（リポジトリポリシーの許可 Caller） | 保護対象の一覧の許可 Caller と同じく、そのリポジトリのワークフローの要求は許可 Caller に当たらず認可拒否になる。各対象のリポジトリポリシーを直すまで続く | 推論：RULE-017 と RULE-016 から |
 | GitHub App の Single file の権限とパスの変更 | Single file の権限を外すか承認を取り消すと、ポリシー読み取りトークンの発行が拒否され、GitHub 発行拒否になる（承認の前の観測では `422`）。パスをリポジトリポリシーのパスと異なるものにすると、ポリシー読み取りトークンの照合でパスが一致せず照合失敗になる。`Read and write` にすると、ポリシー読み取りトークンの発行結果の実効権限は変わらないが、GitHub App に書き込みの権限が加わり、署名能力の悪用でリポジトリポリシーを書き換えられ得る | 推論：INV-019 から。承認の前の `422` は事実：GitHub App Constraints の GH-APP-PERMISSIONS-PENDING-OBSERVED。書き込めるかは未確認：GitHub App Constraints の GH-APP-SINGLE-FILE-WRITE |
 | リポジトリの移管 | 所有オーナーと Installation の対象範囲が変わり得る。異なるオーナーへの移管後は、名前を変えて要求するだけでは [RULE-010 認可条件](#rule-010-認可条件)を満たさない | 推論：Requirements FR-AUTHZ-001・FR-AUTHZ-005 から |
 | Installation の対象の追加・削除 | 操作できる範囲の上限が変わる。Organization では、制限していなければリポジトリ管理者も追加できる | 事実：Security Design §3.2 |
@@ -696,11 +707,11 @@ stateDiagram-v2
 
 **適用対象**：事前認可、ポリシー読み取り許可の確定、発行許可の確定
 
-**成立条件**：要求の完全名のうち、リポジトリ名が保護対象のリポジトリ名と一致するものを、その保護対象に当たる対象とする。保護対象に当たる対象のすべてについて、その保護対象の許可 Caller のうち、Caller が [RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)で当たるものが一つ以上あり、要求の Permission Entry がどれも、Caller が当たった許可 Caller のどれかの権限の上限に水準の包含で含まれる。満たさない保護対象が一つでもあれば、保護対象に当たらない対象を含めて要求全体を認可拒否とする。対象か Permission Entry を除いて成立させない。許可 Caller のない保護対象に当たる対象を含む要求は、Caller によらず条件を満たさない
+**成立条件**：要求の完全名のうち、リポジトリ名が保護対象のリポジトリ名と一致するものを、その保護対象に当たる対象とする。保護対象に当たる対象のすべてについて、その保護対象の許可 Caller のうち、要求が [RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)で当たるものが一つ以上あり、要求の Permission Entry がどれも、要求が当たった許可 Caller のどれかの権限の上限に水準の包含で含まれる。満たさない保護対象が一つでもあれば、保護対象に当たらない対象を含めて要求全体を認可拒否とする。対象か Permission Entry を除いて成立させない。許可 Caller のない保護対象に当たる対象を含む要求は、どの Caller の要求でも条件を満たさない
 
 **例外**：保護対象に当たる対象を含まない要求には、条件を課さない。リポジトリポリシーを適用するデプロイでも、この例外は残り、すべての対象への条件は [RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)が課す
 
-**根拠**：事実：Requirements FR-AUTHZ-009、FR-AUTHZ-010、FR-AUTHZ-004。名前の比較は [RULE-005 名前の比較規則](#rule-005-名前の比較規則)。[RULE-010 認可条件](#rule-010-認可条件)に含めず別の規則にするのは推論：RULE-010 の条件は、許可オーナー、GATES のコードが固定する許可権限、デプロイに一つの発行上限で決まり、Caller と対象の組を見ない。この規則は、GATES 運用者が保護対象ごとに Caller と権限を決め、リポジトリの改名や作り直しを契機に変わる。決める単位と変わる契機が異なるため、別に判定し、別に変えられるようにする
+**根拠**：事実：Requirements FR-AUTHZ-009、FR-AUTHZ-010、FR-AUTHZ-004。名前の比較は [RULE-005 名前の比較規則](#rule-005-名前の比較規則)。[RULE-010 認可条件](#rule-010-認可条件)に含めず別の規則にするのは推論：RULE-010 の条件は、許可オーナー、GATES のコードが固定する許可権限、デプロイに一つの発行上限で決まり、Caller と対象の組を見ない。この規則は、GATES 運用者が保護対象ごとに要求を許す呼び出し元の範囲と権限を決め、リポジトリの改名や作り直しを契機に変わる。決める単位と変わる契機が異なるため、別に判定し、別に変えられるようにする
 
 発行前の判定はリポジトリ名だけで保護対象を見分けるため、この規則だけでは、改名した保護対象を新しい名前で要求した場合と、保護対象の名前を持つ別のリポジトリを要求した場合を正しく扱えません。
 その発行結果は、[INV-012 返却可能な発行結果](#inv-012-返却可能な発行結果)の、実効対象のリポジトリ名と Repository ID の対応の条件で返しません。
@@ -710,11 +721,11 @@ stateDiagram-v2
 
 **適用対象**：発行許可の確定。リポジトリポリシーを適用するデプロイに限る
 
-**成立条件**：要求のすべての完全名について、その対象から読んだ値が有効なリポジトリポリシーであり、その許可 Caller のうち、Caller が [RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)で当たるものが一つ以上あり、要求の Permission Entry がどれも、Caller が当たった許可 Caller のどれかの権限の上限に水準の包含で含まれる。有効なリポジトリポリシーがない対象、許可 Caller のないリポジトリポリシーの対象、条件を満たさない対象が一つでもあれば、ほかの対象を含めて要求全体を認可拒否とする。対象か Permission Entry を除いて成立させない。取得できない対象が一つでもあれば、条件を判定せずに一時的な障害で終わり、発行許可を作らない
+**成立条件**：要求のすべての完全名について、その対象から読んだ値が有効なリポジトリポリシーであり、その許可 Caller のうち、要求が [RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)で当たるものが一つ以上あり、要求の Permission Entry がどれも、要求が当たった許可 Caller のどれかの権限の上限に水準の包含で含まれる。有効なリポジトリポリシーがない対象、許可 Caller のないリポジトリポリシーの対象、条件を満たさない対象が一つでもあれば、ほかの対象を含めて要求全体を認可拒否とする。対象か Permission Entry を除いて成立させない。取得できない対象が一つでもあれば、条件を判定せずに一時的な障害で終わり、発行許可を作らない
 
 **例外**：なし。保護対象かどうか、Caller が自分のリポジトリを対象にしているかを問わない
 
-**根拠**：事実：Requirements FR-AUTHZ-011、FR-AUTHZ-004、Security Design §3.7。Caller が許可 Caller に当たる条件と権限の上限の和は [RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)と同じで、どちらも RULE-017 に従う。RULE-015 に含めず別の規則にするのは推論：RULE-015 は GATES 運用者が固定設定で決め、一部の対象にだけ課す。この規則は対象のリポジトリの側が決め、発行処理のたびに読み直し、すべての対象に課す。決める主体、変わる契機、課す範囲が異なる。事前認可に含めないのは事実：Security Design §3.1（取得したリポジトリポリシーが要る）
+**根拠**：事実：Requirements FR-AUTHZ-011、FR-AUTHZ-004、Security Design §3.7。要求が許可 Caller に当たる条件と権限の上限の和は [RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)と同じで、どちらも RULE-017 に従う。RULE-015 に含めず別の規則にするのは推論：RULE-015 は GATES 運用者が固定設定で決め、一部の対象にだけ課す。この規則は対象のリポジトリの側が決め、発行処理のたびに読み直し、すべての対象に課す。決める主体、変わる契機、課す範囲が異なる。事前認可に含めないのは事実：Security Design §3.1（取得したリポジトリポリシーが要る）
 
 この規則は、[RULE-010 認可条件](#rule-010-認可条件)、[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)、[RULE-011 Installation の有効性](#rule-011-installation-の有効性)に条件を加えるだけで、それらで拒否される要求を許可に変えません。
 保護対象に当たる対象では、RULE-015 とこの規則の両方を満たす必要があり、片方が他方を上書きすることはありません（事実：Security Design §3.6）。
@@ -723,13 +734,13 @@ stateDiagram-v2
 
 #### RULE-017 Claim の条件の照合
 
-**適用対象**：[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)と [RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)での、Caller が許可 Caller に当たるかの判定と、権限の上限の和の判定
+**適用対象**：[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)と [RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)での、要求が許可 Caller に当たるかの判定と、権限の上限の和の判定
 
-**成立条件**：Caller が許可 Caller に当たるのは、Caller を確定した GATES 用 OIDC JWT の署名検証済みの Claims Set が、その許可 Caller の Claim の条件のすべての組について、同じ名前の Claim を持ち、その値が文字列で、条件の値と完全に一致するときに限る。比較は JSON と YAML のエスケープを解いた後の文字列どうしの一致で、パターン、前方一致、大文字小文字の同一視、Unicode の正規化を行わない。JWT にない Claim と、値が文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）は、どの値の条件も満たさない。許可 Caller の集合が要求を許すのは、Caller が当たる許可 Caller が一つ以上あり、要求の Permission Entry がどれも、Caller が当たった許可 Caller のどれかの権限の上限に[水準の包含](#permission-levels)で含まれるときに限る。Caller が当たらない許可 Caller の権限の上限は使わない
+**成立条件**：要求が許可 Caller に当たるのは、その要求の Caller を確定した GATES 用 OIDC JWT の署名検証済みの Claims Set が、その許可 Caller の Claim の条件のすべての組について、同じ名前の Claim を持ち、その値が文字列で、条件の値と完全に一致するときに限る。比較は JSON と YAML のエスケープを解いた後の文字列どうしの一致で、パターン、前方一致、大文字小文字の同一視、Unicode の正規化を行わない。JWT にない Claim と、値が文字列でない Claim（数値、真偽値、配列、オブジェクト、`null`）は、どの値の条件も満たさない。許可 Caller の集合が要求を許すのは、要求が当たる許可 Caller が一つ以上あり、要求の Permission Entry がどれも、要求が当たった許可 Caller のどれかの権限の上限に[水準の包含](#permission-levels)で含まれるときに限る。要求が当たらない許可 Caller の権限の上限は使わない
 
 **例外**：なし。Claim の値の形式、ほかの Claim との一致、Claim の名前の種類を問わない
 
-**根拠**：事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011、OIDC JWT Claims の GOJ-CLAIM-CONDITION。推論：[INV-016 保護対象の一覧](#inv-016-保護対象の一覧)と [INV-017 リポジトリポリシー](#inv-017-リポジトリポリシー)が Claim の条件に `repository_id` と `repository` の組を求め、Claims Set の `repository_id` は Caller の Repository ID と一致する（GOJ-ID-MATCH）ため、Caller が当たる許可 Caller は、`repository_id` の示すリポジトリの Caller に限られる。条件の組を加えると、満たす Claims Set は減るだけで増えないため、条件はこの範囲を狭めるだけである。値の形式を問わないのは、書き誤った条件も形のおかしい Claim も一致しないだけで、拒否の側に倒れるためである
+**根拠**：事実：Requirements FR-AUTHZ-009、FR-AUTHZ-011、OIDC JWT Claims の GOJ-CLAIM-CONDITION。推論：[INV-016 保護対象の一覧](#inv-016-保護対象の一覧)と [INV-017 リポジトリポリシー](#inv-017-リポジトリポリシー)が Claim の条件に `repository_id` と `repository` の組を求め、Claims Set の `repository_id` は Caller の Repository ID と一致する（GOJ-ID-MATCH）ため、許可 Caller に当たる要求は、その許可 Caller の `repository_id` の示すリポジトリの Caller が出したものに限られる。条件の組を加えると、満たす Claims Set は減るだけで増えないため、条件はこの範囲を狭めるだけである。値の形式を問わないのは、書き誤った条件も形のおかしい Claim も一致しないだけで、拒否の側に倒れるためである
 
 この規則を RULE-015 と RULE-016 から分けるのは、保護対象の一覧とリポジトリポリシーで、許可 Caller の照合を一つの規則として共有するためです（推論：Requirements FR-AUTHZ-011 が FR-AUTHZ-009 と同じ規則で判定すると定めるため）。
 Claim の条件の組を一つ加えた許可 Caller の集合が許す要求は、加える前の集合も許します（推論：成立条件から）。
@@ -818,9 +829,9 @@ Installation に対象リポジトリが含まれることを、GATES は発行�
 
 **時点**：固定設定を読んだ時点
 
-**常に成り立つこと**：Permission Entry を 1 つ以上持ち、どの Permission Entry も許可権限に含まれる
+**常に成り立つこと**：Permission Entry を 1 つ以上持ち、どの Permission Entry も許可権限に含まれる。作る元の値は、同じ Permission Entry を重複して含まない
 
-**根拠**：事実：Requirements FR-AUTHZ-008。推論：条件を満たさない値を作らない方針（[Invariants](#invariants) の冒頭）
+**根拠**：事実：Requirements FR-AUTHZ-008。重複の拒否は事実：Lambda Design §2.1（重複は書き損じであることが多く、一つにまとめると運用者が書いた値と Lambda が使う値が食い違うため）。推論：条件を満たさない値を作らない方針（[Invariants](#invariants) の冒頭）
 
 #### INV-016 保護対象の一覧
 
@@ -836,7 +847,7 @@ Installation に対象リポジトリが含まれることを、GATES は発行�
 
 **常に成り立つこと**：作る元の文書は、大きさの上限を超えず、GATES が受け付ける書式のバージョンを示す。許可 Caller の集合は空でもよい。許可 Caller の Claim の条件は `repository_id` と `repository` の名前を含み、どの値も文字列である。許可 Caller の間で、Claim の条件がまったく同じものは重複しない。Claim の条件の名前と値には、文字種、長さ、ID の形式を求めない。許可 Caller の権限の上限は Permission Entry を 1 つ以上持ち、権限名が重複せず、どの Permission Entry も許可権限に含まれる。権限の上限が発行上限に含まれることは求めない。取得した内容の一部でもこれらを満たさなければ、リポジトリポリシーを作らず、その対象は有効なリポジトリポリシーがないものとして扱う
 
-**根拠**：事実：Requirements FR-AUTHZ-011。大きさの上限は事実：YAML Formats §2。書式のバージョンは事実：Requirements FR-AUTHZ-011。許可 Caller の条件を [INV-016 保護対象の一覧](#inv-016-保護対象の一覧)の許可 Caller と同じにするのは推論：Caller が許可 Caller に当たる条件を共有し（[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)）、同じ書き誤りを同じく拒否に倒すため。一部だけを満たさない場合に全体を作らないのは事実：Security Design §3.7、Requirements FR-AUTHZ-011。その理由は推論：正しい部分だけを使うと、書いた主体の意図より広い許可にも狭い許可にもなり得るため。条件を満たさない値を作らない方針（[Invariants](#invariants) の冒頭）にも従う
+**根拠**：事実：Requirements FR-AUTHZ-011。大きさの上限は事実：YAML Formats §2。書式のバージョンは事実：Requirements FR-AUTHZ-011。許可 Caller の条件を [INV-016 保護対象の一覧](#inv-016-保護対象の一覧)の許可 Caller と同じにするのは推論：要求が許可 Caller に当たる条件を共有し（[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)）、同じ書き誤りを同じく拒否に倒すため。一部だけを満たさない場合に全体を作らないのは事実：Security Design §3.7、Requirements FR-AUTHZ-011。その理由は推論：正しい部分だけを使うと、書いた主体の意図より広い許可にも狭い許可にもなり得るため。条件を満たさない値を作らない方針（[Invariants](#invariants) の冒頭）にも従う
 
 #### INV-018 リポジトリポリシーの適用
 
@@ -860,13 +871,13 @@ Installation に対象リポジトリが含まれることを、GATES は発行�
 
 **常に成り立つこと**：Installation ID とインストール先 Owner ID が [RULE-002 ID の形式](#rule-002-id-の形式)を満たす。停止状態が、停止しているか停止していないかのどちらかに確定しており、停止状態を読み取れない応答からは作らない。インストール先 Owner ID が許可オーナーの Owner ID と一致することと停止していないことは含まず、発行許可の確定が [RULE-011 Installation の有効性](#rule-011-installation-の有効性)として判定する
 
-**根拠**：推論：読み取れない停止状態を停止していないと読むと、停止中の Installation で発行し得る（Fail Closed）。一致しない、または停止している Installation も GitHub 上に実在する値であり、作れない値ではなく発行に使えない値であるため
+**根拠**：推論：読み取れない停止状態を停止していないと読むと、停止中の Installation で発行 API を呼び得る（Fail Closed）。一致しない、または停止している Installation も GitHub 上に実在する値であり、作れない値ではなく発行に使えない値であるため
 
 #### INV-011 発行許可
 
 **時点**：確定した時点
 
-**常に成り立つこと**：[RULE-010 認可条件](#rule-010-認可条件)と [RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)をすべて満たす。リポジトリポリシーを適用するデプロイでは、[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)も満たし、そのリポジトリポリシーは、同じ発行処理の照合済みのポリシー読み取りトークンで読んだものである。リポジトリポリシーを適用するデプロイでは、各対象について、そのリポジトリポリシーを読んだリポジトリの Repository ID（照合済みのポリシー読み取りトークンの、完全名が同じ実効対象の Repository ID）を持ち、適用しないデプロイでは持たない。対象は発行要求の対象と同じ列で、各完全名の表記と並びも発行要求のままである（GitHub API に渡すリポジトリ名と監査記録の要求対象を、利用者の要求と一致させるため）。Permissions は発行要求の Permissions に等しい（上限の水準に上げない）。その Permission Entry はどれも許可権限に含まれ、発行上限に水準の包含で含まれ、保護対象に当たる対象があれば、その保護対象で Caller が当たる許可 Caller の権限の上限の和にも水準の包含で含まれ、リポジトリポリシーを適用するデプロイでは、各対象のリポジトリポリシーで Caller が当たる許可 Caller の権限の上限の和にも水準の包含で含まれる。Installation ID は、インストール先 Owner ID が許可オーナーの Owner ID と一致し、停止していない Installation のものである
+**常に成り立つこと**：[RULE-010 認可条件](#rule-010-認可条件)と [RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)をすべて満たす。リポジトリポリシーを適用するデプロイでは、[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)も満たし、そのリポジトリポリシーは、同じ発行処理の照合済みのポリシー読み取りトークンで読んだものである。リポジトリポリシーを適用するデプロイでは、各対象について、そのリポジトリポリシーを読んだリポジトリの Repository ID（照合済みのポリシー読み取りトークンの、完全名が同じ実効対象の Repository ID）を持ち、適用しないデプロイでは持たない。対象は発行要求の対象と同じ列で、各完全名の表記と並びも発行要求のままである（GitHub API に渡すリポジトリ名と監査記録の要求対象を、利用者の要求と一致させるため）。Permissions は発行要求の Permissions に等しい（上限の水準に上げない）。その Permission Entry はどれも許可権限に含まれ、発行上限に水準の包含で含まれ、保護対象に当たる対象があれば、その保護対象で要求が当たる許可 Caller の権限の上限の和にも水準の包含で含まれ、リポジトリポリシーを適用するデプロイでは、各対象のリポジトリポリシーで要求が当たる許可 Caller の権限の上限の和にも水準の包含で含まれる。Installation ID は、インストール先 Owner ID が許可オーナーの Owner ID と一致し、停止していない Installation のものである
 
 **根拠**：事実：Security Design §3.1、§3.6、§3.7、Requirements FR-AUTHZ-008、FR-AUTHZ-009、FR-AUTHZ-011
 
@@ -971,12 +982,12 @@ GitHub がどう振る舞っても、範囲外の対象や権限にトークン�
 正当な要求が拒否されるかを変えるため、次の振る舞いは実環境で確かめました。
 
 - 要求した権限に応じて、`metadata:read` のほかの権限が発行結果に加わるかどうか。加わると、付随権限に含まれないため照合が失敗する（[INV-012 返却可能な発行結果](#inv-012-返却可能な発行結果)）
-- GATES 用 OIDC JWT の `repository` が示すリポジトリ名が、GitHub がその JWT を発行した時点の GitHub 上の名前と、大文字小文字まで同じであるかどうか。異なると、許可 Caller のリポジトリのワークフローの要求でも、Caller が許可 Caller に当たらず認可拒否になる。`repository` の条件は `repository_id` の条件に重ねて求めるため、許可を広げる側には働かない（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）。リポジトリ部は観測で確かめたが、オーナー部の大文字小文字は確かめていない
+- GATES 用 OIDC JWT の `repository` が示すリポジトリ名が、GitHub がその JWT を発行した時点の GitHub 上の名前と、大文字小文字まで同じであるかどうか。異なると、許可 Caller のリポジトリのワークフローの要求でも、要求が許可 Caller に当たらず認可拒否になる。`repository` の条件は `repository_id` の条件に重ねて求めるため、許可を広げる側には働かない（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）。リポジトリ部は観測で確かめたが、オーナー部の大文字小文字は確かめていない
 - GATES 用 OIDC JWT の Repository ID が、REST API で運用者が調べる Repository ID と同じ値であるかどうか。異なると、許可 Caller に書いた `repository_id` がどの Claims Set とも一致せず認可拒否になる（[RULE-017 Claim の条件の照合](#rule-017-claim-の条件の照合)）
 
 保護対象と許可 Caller の同定の前提で、実環境では確かめられない振る舞いは次のとおりです。
 
-- Repository ID が、ほかのリポジトリに再び割り当てられないかどうか。再び割り当てられ、そのリポジトリが許可 Caller の `repository` と同じ完全名を持つと、許可 Caller として扱われる。名前が異なれば、保護対象でも許可 Caller でも拒否に倒れる（[INV-012 返却可能な発行結果](#inv-012-返却可能な発行結果)、[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)、[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)）
+- Repository ID が、ほかのリポジトリに再び割り当てられないかどうか。再び割り当てられ、そのリポジトリが許可 Caller の `repository` と同じ完全名を持つと、そのリポジトリのワークフローの要求が許可 Caller に当たる。名前が異なれば、保護対象でも許可 Caller でも拒否に倒れる（[INV-012 返却可能な発行結果](#inv-012-返却可能な発行結果)、[RULE-015 保護対象の認可条件](#rule-015-保護対象の認可条件)、[RULE-016 リポジトリポリシーの認可条件](#rule-016-リポジトリポリシーの認可条件)）
 
 リポジトリポリシーの取得は、Single file の権限についての観測に依存します（GitHub App Constraints の「Single File and Contents」の節）。
 次の振る舞いは、リポジトリポリシーを適用するデプロイのルールに影響します。
@@ -984,7 +995,7 @@ GitHub がどう振る舞っても、範囲外の対象や権限にトークン�
 - `single_file:read` のトークンで、指定したパスのほかを読めないかどうか。読めても、ポリシー読み取りトークンは GATES の外に出ないため、利用者に返すトークンの範囲は変わらない。広がるのは、Lambda の侵害か失効の失敗でポリシー読み取りトークンが悪用されたときに読める範囲である（Security Design §3.7）
 - 発行応答に、読めるファイルのパスがどの形で現れるか。現れないか形が異なると、[INV-019 照合済みのポリシー読み取りトークン](#inv-019-照合済みのポリシー読み取りトークン)を満たさず、どの要求も照合失敗になる。正当な要求が拒否されるかを変えるため、実環境で確かめた。GitHub App のパスを固定のパスだけにした Installation で照合が通り、リポジトリポリシーを読めた
 - GitHub App のパスとリポジトリポリシーのパスが食い違うときの取得の応答。観測からは、指定していないパスは `403`、ファイルのないパスは `404` と推論され、ファイルがないことと取り違えない見込みである。照合がパスを確かめるため、食い違いは取得の前に照合失敗になる
-- コミットのない空のリポジトリでの取得の応答。ファイルがないものとして扱えない応答なら、一時的な障害か内部障害になり、どちらでも発行しない
+- コミットのない空のリポジトリでの取得の応答。ファイルがないものとして扱えない応答なら、一時的な障害か内部障害になり、どちらでも発行許可を作らない
 - 失効が `204` を返した後に、ポリシー読み取りトークンの要求が短い間通るかどうか。通る間は、失効を試みた後も GitHub 側でトークンが使える（Security Design §3.7 の受容するリスク）
 - 固定のパスに置いたシンボリックリンクの扱い。リンク先がファイルなら GitHub はその内容を通常のファイルとして返し、GATES は見分けられない。見分けられるのは、リンク先がファイルでない場合だけで、それはファイルでないものとして扱う
 

@@ -45,7 +45,7 @@ Docker Action は、AWS STS から AWS 一時認証情報を取得し、AWS Lamb
 | GitHub Actions / Docker Action | 利用者の要求を受け付け、OIDC JWT の取得、AWS 認証、Lambda Invoke、発行結果の受け取り、受け取ったトークンの失効（失敗時の失効、ジョブの終了時の失効）を行う | 対象リポジトリ・権限・接続情報 → GitHub OIDC JWT、AWS 一時認証情報、Installation Access Token |
 | GitHub OIDC Provider | GitHub Actions のワークフロー実行を表す OIDC JWT を発行し、検証用の公開鍵情報を提供する | Audience → OIDC JWT、Discovery / JWKS |
 | AWS STS | AWS 用 OIDC JWT を受け、Lambda 呼び出しに使う AWS 一時認証情報を発行する | OIDC JWT → AWS 一時認証情報 |
-| AWS Lambda / Go アプリケーション | GATES 用 OIDC JWT と要求を受け、Caller の識別、対象と権限の確認（保護対象の一覧の許可 Caller と権限の上限で、保護対象ごとに要求できる Caller と権限を制限することを含む）、Installation Access Token の発行を行う。リポジトリポリシーを適用するデプロイでは、ポリシー読み取りトークンで各対象のリポジトリポリシーを読み、その許可 Caller と権限の上限でも要求を制限する | Invoke Payload → 発行結果またはエラー |
+| AWS Lambda / Go アプリケーション | GATES 用 OIDC JWT と要求を受け、Caller の識別、対象と権限の確認（保護対象の一覧の許可 Caller と権限の上限で、保護対象ごとに要求を許す呼び出し元の範囲と権限を制限することを含む）、Installation Access Token の発行を行う。リポジトリポリシーを適用するデプロイでは、ポリシー読み取りトークンで各対象のリポジトリポリシーを読み、その許可 Caller と権限の上限でも要求を制限する | Invoke Payload → 発行結果またはエラー |
 | AWS KMS | インポート済み GitHub App Private Key による署名を実行する | 署名対象のダイジェスト → 署名 |
 | GitHub API | 許可オーナーに対する Installation を返し、指定した対象・権限で Installation Access Token とポリシー読み取りトークンを発行し、対象のリポジトリの既定ブランチにあるリポジトリポリシーを返し、失効の要求を受けたトークンを失効させる | GitHub App JWT、対象・権限 → Installation 情報、Installation Access Token、ポリシー読み取りトークン。取得ではポリシー読み取りトークン → リポジトリポリシー。失効では失効させるトークン → 失効の結果 |
 
@@ -61,7 +61,7 @@ Docker Action は、AWS STS から AWS 一時認証情報を取得し、AWS Lamb
 | GATES 用 OIDC JWT | GitHub OIDC Provider | Lambda 内で Caller を確定し、ワークフロー起動属性を監査のために読み取る。署名を検証した Claims Set を、保護対象の一覧とリポジトリポリシーの許可 Caller の Claim の条件と照合する。GATES 用 Audience を使用 |
 | GitHub App JWT | Lambda が作成し、KMS が署名 | GitHub API の Installation 取得と、Installation Access Token とポリシー読み取りトークンの発行 |
 | Installation 情報 | GitHub API | 発行対象となる GitHub App のインストール先の確認 |
-| リポジトリポリシー | アクセスされる側のリポジトリ（既定ブランチの固定のパスのファイル） | リポジトリポリシーを適用するデプロイで、そのリポジトリへの要求を許す Caller と権限の上限を Lambda が読む |
+| リポジトリポリシー | アクセスされる側のリポジトリ（既定ブランチの固定のパスのファイル） | リポジトリポリシーを適用するデプロイで、そのリポジトリへの要求を許す呼び出し元の範囲と権限の上限を Lambda が読む |
 | ポリシー読み取りトークン | GitHub API | リポジトリポリシーを適用するデプロイで、Lambda が要求の対象のリポジトリポリシーを読むためだけに取得する。権限は `single_file:read` だけで、Lambda の外に出さず、リポジトリポリシーの取得を終えたとき（成否を問わない）、または発行応答の照合に失敗したときに Lambda が失効を試みる |
 | Installation Access Token | GitHub API | 指定したリポジトリへの、要求した権限でのアクセス。Lambda から Docker Action に返却し、失敗時とジョブの終了時に Docker Action が失効を試みる |
 
@@ -104,12 +104,12 @@ sequenceDiagram
     end
     L->>G: ポリシー読み取りトークンで失効を要求
     G-->>L: 失効の結果
-    Note over L: 各対象のリポジトリポリシーで Caller と権限を照合
+    Note over L: 各対象のリポジトリポリシーで要求を照合
   end
   Note over L: 発行範囲を確定
   L->>G: App JWT で対象と権限を指定して Token 発行
   G-->>L: Installation Access Token と発行範囲
-  Note over L: 発行結果を認可した対象・権限と保護対象の一覧に照合し、<br/>適用するデプロイではリポジトリポリシーを読んだ対象と Repository ID で照合
+  Note over L: 発行結果を認可した対象・権限と保護対象の一覧に照合し、<br/>適用するデプロイではリポジトリポリシーを読んだリポジトリと Repository ID で照合
   L-->>A: Installation Access Token、有効期限、対象・権限
   Note over A: 同一ジョブ内の後続ステップがトークンを使う
   A->>G: ジョブの終了時にトークンで失効を要求

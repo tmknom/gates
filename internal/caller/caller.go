@@ -21,6 +21,7 @@ type WorkflowTriggerAttributes struct {
 }
 
 // Caller は、検証済みの GATES 用 OIDC JWT から確定した呼び出し元である。
+// 認可で使うのは Owner ID だけで、ほかの値は監査記録のために添える。許可 Caller の照合には使わない。
 // フィールドを非公開にし、ゼロ値以外は NewCaller でしか作れないようにする。
 type Caller struct {
 	ownerID           githubid.OwnerID

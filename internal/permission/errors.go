@@ -14,7 +14,7 @@ var (
 	ErrMalformedPermissionLevel = fmt.Errorf("permission level %w", errMalformedTerm)
 )
 
-// ErrInvalidIssuablePermissions は、発行上限が INV-015 を満たさないか、組の表記の誤りか重複を含むことを表す。
+// ErrInvalidIssuablePermissions は、発行上限が INV-015 を満たさないか、組の表記の誤りを含むことを表す。
 var ErrInvalidIssuablePermissions = errors.New("invalid issuable permissions")
 
 // ErrInvalidLimit は、権限の上限が INV-016 と INV-017 の条件を満たさないことを表す。

@@ -20,9 +20,9 @@ const (
 	VerdictRepositoryIDOnly
 	// VerdictOtherConditionsUnmet は、repository_id と repository の両方の組が一致する許可 Caller はあるが、すべての組が一致する許可 Caller はないことを表す。
 	VerdictOtherConditionsUnmet
-	// VerdictExceedsPermissionLimit は、Caller が当たる許可 Caller の権限の上限の和に、要求の Permissions が含まれないことを表す。
+	// VerdictExceedsPermissionLimit は、要求が当たる許可 Caller の権限の上限の和に、要求の Permissions が含まれないことを表す。
 	VerdictExceedsPermissionLimit
-	// VerdictAllowed は、Caller が当たる許可 Caller の権限の上限の和に、要求の Permissions が含まれることを表す。
+	// VerdictAllowed は、要求が当たる許可 Caller の権限の上限の和に、要求の Permissions が含まれることを表す。
 	VerdictAllowed
 )
 

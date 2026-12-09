@@ -184,7 +184,7 @@ func unverifiedIssuance(t *testing.T) map[string]http.HandlerFunc {
 }
 
 // enforcedRoutes は、リポジトリポリシーを適用するデプロイの発行処理が成功する経路である。
-// 発行の経路は、ポリシー読み取りトークンと利用者に返すトークンの発行応答を出し分け、取得の経路は、Caller を許す対象ごとの文書を返す。
+// 発行の経路は、ポリシー読み取りトークンと利用者に返すトークンの発行応答を出し分け、取得の経路は、要求を許す対象ごとの文書を返す。
 func enforcedRoutes(t *testing.T) map[string]http.HandlerFunc {
 	t.Helper()
 	return map[string]http.HandlerFunc{

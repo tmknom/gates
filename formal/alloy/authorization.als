@@ -231,7 +231,9 @@ one sig Yes, No extends Answer {}
 // the Caller: a name maps to at most one string value. A missing Claim and a
 // Claim whose value is not a string have no value. The `repository` Claim is
 // left independent of the current full name on GitHub, which GitHub does not
-// guarantee to match.
+// guarantee to match. A Caller atom stands for the Authenticated Caller of the
+// Domain Model: whether its request matches an Allowed Caller depends on
+// `claims`, not on `owner` and `repository`.
 sig Caller { owner: one Owner, repository: one Repository, claims: ClaimName -> lone ClaimValue }
 
 sig Installation {
@@ -479,8 +481,8 @@ fun targetedProtectedRepositories[r: TokenRequest]: set ProtectedRepository {
   { p: Config.protectedRepositories | p.repositoryName in r.repositories.repositoryName }
 }
 
-// RULE-017: a Caller is an Allowed Caller when its Claims Set holds every pair
-// of the Claim Condition: a missing Claim and a Claim without a string value
+// RULE-017: a request matches an Allowed Caller (`isAllowedCaller`) when the
+// Claims Set of its Caller holds every pair of the Claim Condition: a missing Claim and a Claim without a string value
 // meet no pair. The protected repositories and the Repository Policies share
 // this condition. Two variants match when some pair holds, or when every pair
 // holds or its Claim is missing.
@@ -506,7 +508,7 @@ fun matchedPermissionLimits[c: Caller, s: set AllowedCaller]: set PermissionEntr
     else matchedAllowedCallers[c, s].permissionLimit
 }
 
-// RULE-017: a set of Allowed Callers allows the request when the Caller
+// RULE-017: a set of Allowed Callers allows the request when the request
 // matches one of them and every requested entry is included, by Level
 // Inclusion, in the union of the Permission Limits of those it matches.
 // trace:formalizes RULE-017
@@ -516,9 +518,9 @@ pred allowedCallersAuthorize[c: Caller, r: TokenRequest, s: set AllowedCaller] {
 }
 
 // RULE-015: every targeted protected repository has an Allowed Caller that the
-// Caller matches, and the union of the Permission Limits of the matched ones
+// request matches, and the union of the Permission Limits of the matched ones
 // includes every requested entry by Level Inclusion. A protected repository
-// without Allowed Callers fails for every Caller; a request targeting none is
+// without Allowed Callers fails for every request; a request targeting none is
 // not restricted.
 // trace:formalizes RULE-015 FR-AUTHZ-009 FR-AUTHZ-010
 pred protectedRepositoriesAuthorized[c: Caller, r: TokenRequest] {
@@ -555,8 +557,9 @@ pred grantable[c: Caller, r: TokenRequest, i: Installation] {
   protectedRepositoriesAuthorized[c, r]
 }
 
-// The Repository Policy read under the name `n` allows the Caller and every
-// requested entry. A missing read (a transient failure), NoPolicy,
+// The Repository Policy read under the name `n` allows the request: the
+// request matches one of its allowed callers and every requested entry is
+// within their Permission Limits. A missing read (a transient failure), NoPolicy,
 // InvalidPolicy and a ValidPolicy without allowed callers all fail, because
 // only a ValidPolicy has allowed callers.
 pred targetAllowedByPolicy[c: Caller, r: TokenRequest, t: VerifiedPolicyReadToken, n: FullName] {
@@ -856,9 +859,9 @@ pred matchesRequiredClaims[c: Caller, a: AllowedCaller] {
 }
 
 // A returned token for a repository whose ID is a protected repository's ID
-// goes only to a Caller matching an Allowed Caller of that protected
-// repository, and every Allowed Caller it matches names the Caller's
-// repository by `repository_id` and its `repository` Claim.
+// goes only to a Caller whose request matches an Allowed Caller of that
+// protected repository, and every Allowed Caller the request matches names the
+// Caller's repository by `repository_id` and its `repository` Claim.
 pred protectedTokensOnlyToAllowedCallers {
   all t: ReturnableIssuanceResult, p: Config.protectedRepositories |
     p.repository in t.result.effectiveRepositories.repository implies
@@ -966,7 +969,7 @@ assert EveryTargetAllowedByPolicy {
 
 // The granted Permissions lie within the allowed permissions, the issuable
 // permissions, and the union of the Permission Limits of the allowed callers
-// the Caller matches in the Repository Policy of every requested name.
+// the request matches in the Repository Policy of every requested name.
 pred grantsWithinEveryPolicyLimit {
   all g: TokenGrant |
     g.permissions in (allowedPermissions & levelInclusion[Config.issuablePermissions]) and
@@ -980,7 +983,7 @@ assert GrantWithinEveryPermissionLimit {
   baseline implies grantsWithinEveryPolicyLimit
 }
 
-// With enforcement, a grant goes only to a Caller matching an allowed caller
+// With enforcement, a grant goes only to a request matching an allowed caller
 // of the Repository Policy of every requested name, and every allowed caller
 // it matches there names the Caller's repository by `repository_id` and its
 // `repository` Claim.
@@ -1017,7 +1020,7 @@ assert AddingClaimConditionNeverWidensPolicy {
 }
 
 // A Claim Condition naming a Claim the Claims Set lacks, or holds without a
-// string value, matches no Caller.
+// string value, matches no request.
 pred missingClaimMatchesNothing {
   all c: Caller, a: AllowedCaller |
     (some a.claimCondition.ClaimValue - c.claims.ClaimValue) implies not isAllowedCaller[c, a]
@@ -1026,7 +1029,7 @@ assert MissingClaimNeverMatches {
   baseline implies missingClaimMatchesNothing
 }
 
-// The Permission Limits of the Allowed Callers the Caller does not match do
+// The Permission Limits of the Allowed Callers the request does not match do
 // not change the decision: a set allows what its matched part allows.
 pred unmatchedLimitsAddNothing {
   all c: Caller, r: TokenRequest, p: ProtectedRepository |
@@ -1184,18 +1187,18 @@ assert WithoutMatchedLimitsOnlyKeepsLimit {
 assert WithoutMatchedLimitsOnlyAddsNothing {
   ModelConfiguration.policy = WithoutMatchedLimitsOnly implies unmatchedLimitsAddNothing
 }
-// Without the name check before issuance, a Caller that is no Allowed Caller
-// receives a token for a protected repository whose ID and name match the list.
+// Without the name check before issuance, a Caller whose request matches no
+// Allowed Caller receives a token for a protected repository whose ID and name match the list.
 assert WithoutProtectedNameCheckPreservesAllowedCallers {
   ModelConfiguration.policy = WithoutProtectedNameCheck implies protectedTokensOnlyToAllowedCallers
 }
-// Without the ID check after issuance, a Caller that is no Allowed Caller
-// receives a token for a protected repository requested by its new name.
+// Without the ID check after issuance, a Caller whose request matches no
+// Allowed Caller receives a token for a protected repository requested by its new name.
 assert WithoutProtectedIdCheckPreservesAllowedCallers {
   ModelConfiguration.policy = WithoutProtectedIdCheck implies protectedTokensOnlyToAllowedCallers
 }
-// Without the Permission Limit check, an Allowed Caller receives a protected
-// token with a permission beyond its Permission Limit.
+// Without the Permission Limit check, a request matching an Allowed Caller
+// receives a protected token with a permission beyond its Permission Limit.
 assert WithoutPermissionLimitCheckPreservesPermissionLimit {
   ModelConfiguration.policy = WithoutPermissionLimitCheck implies protectedTokensWithinPermissionLimit
 }
@@ -1246,7 +1249,7 @@ assert WithoutPolicyPermissionLimitCheckKeepsReturnedLimit {
   ModelConfiguration.policy = WithoutPolicyPermissionLimitCheck implies policyTokensWithinPermissionLimit
 }
 // Dropping either required Claim of the shared Allowed Caller invariant lets
-// a Caller that the other pairs alone match be granted under a Repository
+// a request that the other pairs alone match be granted under a Repository
 // Policy.
 assert WithoutRequiredRepositoryClaimNeedsRequiredClaims {
   ModelConfiguration.policy = WithoutRequiredRepositoryClaim implies policyGrantsNeedRequiredClaims
@@ -1421,7 +1424,8 @@ pred InvalidResultCanExist {
     no t: ReturnableIssuanceResult | t.result = r
 }
 
-// An Allowed Caller receives a token for its protected repository.
+// A request matching an Allowed Caller receives a token for its protected
+// repository.
 pred AllowedCallerReceivesProtectedToken {
   baseline
   some t: ReturnableIssuanceResult, p: Config.protectedRepositories |
@@ -1429,8 +1433,8 @@ pred AllowedCallerReceivesProtectedToken {
     p.repository in t.result.effectiveRepositories.repository
 }
 
-// An Allowed Caller whose Permission Limit holds only `write` of a name
-// receives a token with `read` of that name.
+// A request matching an Allowed Caller whose Permission Limit holds only
+// `write` of a name receives a token with `read` of that name.
 pred WriteLimitAdmitsReadToken {
   baseline
   some t: ReturnableIssuanceResult, p: Config.protectedRepositories, a: p.allowedCallers,
@@ -1443,8 +1447,8 @@ pred WriteLimitAdmitsReadToken {
     (some x: a.permissionLimit | x.name = e.name and x.level = Write)
 }
 
-// A Permission Limit may hold entries outside the issuable permissions, and
-// the Allowed Caller still receives a token within them.
+// A Permission Limit may hold entries outside the issuable permissions, and a
+// request matching the Allowed Caller still receives a token within them.
 pred PermissionLimitBeyondIssuableReturnsWithinIssuable {
   baseline
   some t: ReturnableIssuanceResult, p: Config.protectedRepositories, a: p.allowedCallers |
@@ -1455,8 +1459,8 @@ pred PermissionLimitBeyondIssuableReturnsWithinIssuable {
 }
 
 // Intended behavior of Current Scope without Repository Policies: with
-// protected repositories in place, a Caller that is no Allowed Caller of any
-// of them receives a token for a repository not in the list.
+// protected repositories in place, a Caller whose request matches no Allowed
+// Caller of any of them receives a token for a repository not in the list.
 pred UnlistedRepositoryTokenToAnyCaller {
   baseline
   not enforced
@@ -1483,8 +1487,8 @@ pred RenamedProtectedRepositoryIssuedButNotReturned {
     not verifiedResult[r]
 }
 
-// A request mixing a protected repository and an unprotected one returns one
-// token for both to an Allowed Caller.
+// A request mixing a protected repository and an unprotected one, matching an
+// Allowed Caller, returns one token for both.
 pred MixedTargetsReturnedToAllowedCaller {
   baseline
   some t: ReturnableIssuanceResult, p: Config.protectedRepositories, x: Repository |
@@ -1494,8 +1498,8 @@ pred MixedTargetsReturnedToAllowedCaller {
     x not in Config.protectedRepositories.repository
 }
 
-// An Allowed Caller with a Claim Condition beyond the two required Claims
-// matches the Caller, which receives a token for its protected repository.
+// A request matches an Allowed Caller with a Claim Condition beyond the two
+// required Claims, and its Caller receives a token for the protected repository.
 pred ClaimConditionMatchedProtectedToken {
   baseline
   some t: ReturnableIssuanceResult, p: Config.protectedRepositories,
@@ -1506,7 +1510,7 @@ pred ClaimConditionMatchedProtectedToken {
 }
 
 // Two Allowed Callers of one protected repository with the same
-// `repository_id` and different Claim Conditions both match the Caller, and a
+// `repository_id` and different Claim Conditions both match the request, and a
 // request that neither Permission Limit includes alone is returned under
 // their union.
 pred UnionOfAllowedCallersReturned {
@@ -1531,7 +1535,7 @@ pred PolicyUnionOfAllowedCallersReturned {
     t.result.call.grant.permissions not in levelInclusion[b.permissionLimit]
 }
 
-// A Caller from the repository of an Allowed Caller, meeting both required
+// A request from the repository an Allowed Caller names, meeting both required
 // Claims but not another pair, is denied for the protected repository.
 pred UnmetClaimConditionDenied {
   baseline
@@ -1544,15 +1548,15 @@ pred UnmetClaimConditionDenied {
 }
 
 // With enforcement, a token is returned for a repository whose Repository
-// Policy allows the Caller.
+// Policy allows the request.
 pred PolicyAllowedTokenReturned {
   baseline
   enforced
   some t: ReturnableIssuanceResult | githubResultRespectsInstallation[t.result]
 }
 
-// With enforcement, an Allowed Caller of both the list and the Repository
-// Policy receives a token for a protected repository.
+// With enforcement, a request matching an Allowed Caller of both the list and
+// the Repository Policy receives a token for a protected repository.
 pred PolicyAllowedProtectedTokenReturned {
   baseline
   enforced
@@ -1586,7 +1590,7 @@ pred RecreatedTargetIssuedButNotReturned {
 // Accepted risk (security.md 3.7): if the name points to another repository
 // during the read, GATES can read the Repository Policy of that repository
 // and return a token for a repository whose own Repository Policy does not
-// allow the Caller. Making it happen takes renaming or deleting the target,
+// allow the request. Making it happen takes renaming or deleting the target,
 // which also lets one rewrite its Repository Policy.
 pred NameRaceDuringReadMayUseOtherPolicy {
   baseline
