@@ -8,7 +8,6 @@ import (
 	"github.com/tmknom/gates/internal/failure"
 	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/nonzero"
-	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/repositorypolicy"
 	"github.com/tmknom/gates/internal/revocation"
 )
@@ -44,7 +43,7 @@ func (s *Session) ReadRepositoryPolicies(ctx context.Context, grant authz.Policy
 	}
 	readings := make([]authz.RepositoryPolicyReading, len(fetched))
 	for j, f := range fetched {
-		readings[j] = authz.NewRepositoryPolicyReading(f.target.FullName(), f.target.RepositoryID(), policydocument.ReadRepositoryPolicy(f.fetchResult))
+		readings[j] = authz.NewRepositoryPolicyReading(f.target.FullName(), f.target.RepositoryID(), s.readFetchResult(f.fetchResult))
 	}
 	return readings, outcome, nil
 }

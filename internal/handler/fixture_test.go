@@ -122,7 +122,7 @@ func newSessionStarterRecordingIssuance(t *testing.T, issuance map[string]any, r
 		respondIssuance(w, r)
 	})
 	mux.HandleFunc("DELETE /installation/token", respond(t, revocationStatus, nil))
-	return appsession.NewStarter(signerStub{}, newGitHubClient(t, mux), func() time.Time { return now }), &issuanceBody
+	return appsession.NewStarter(signerStub{}, newGitHubClient(t, mux), policydocument.ReadRepositoryPolicy, func() time.Time { return now }), &issuanceBody
 }
 
 // callerClaimsSet は、verifiedCaller を確定した JWT の署名検証済みの Claims Set である。値が数値の exp を持つ。

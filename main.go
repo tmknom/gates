@@ -19,6 +19,7 @@ import (
 	"github.com/tmknom/gates/internal/config"
 	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/handler"
+	"github.com/tmknom/gates/internal/policydocument"
 	"github.com/tmknom/gates/internal/signedtoken"
 	"github.com/tmknom/gates/internal/signer"
 )
@@ -70,7 +71,7 @@ func assembleRuntimeEntry(cfg config.Config, issuer string, kmsConfig aws.Config
 	if err != nil {
 		return runtimeEntry{}, err
 	}
-	sessionStarter := appsession.NewStarter(kmsSigner, githubClient, now)
+	sessionStarter := appsession.NewStarter(kmsSigner, githubClient, policydocument.ReadRepositoryPolicy, now)
 	return runtimeEntry{handler: handler.NewHandler(authn.NewVerifier(tokens), sessionStarter, cfg.AuthorizationConfig(), log)}, nil
 }
 

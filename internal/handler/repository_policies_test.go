@@ -393,7 +393,7 @@ func newEnforcedSessionStarter(t *testing.T, gitHub enforcedGitHub) (*appsession
 		policy(w, r)
 	})
 	mux.HandleFunc("DELETE /installation/token", respond(t, http.StatusNoContent, nil))
-	return appsession.NewStarter(signerStub{}, newGitHubClient(t, mux), func() time.Time { return now }), &issuanceBody
+	return appsession.NewStarter(signerStub{}, newGitHubClient(t, mux), policydocument.ReadRepositoryPolicy, func() time.Time { return now }), &issuanceBody
 }
 
 // allowingReadings は、validPayload の対象の順に、callerClaimsSet の Claims Set に contents:read までを許すリポジトリポリシーを、

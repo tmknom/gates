@@ -20,6 +20,7 @@ flowchart LR
   S --> C
   S --> K[KMS Signer]
   S --> G[GitHub Client]
+  S --> D[書式の読み取り]
 ```
 
 | 領域 | Component | 責務 |
@@ -36,7 +37,7 @@ flowchart LR
 | 境界 | GitHub Client | GitHub API（Installation の取得、トークン発行、リポジトリポリシーの取得、トークンの失効）に対する HTTP 通信と応答の復号。発行応答は発行結果に翻訳する |
 | 境界 | 書式の読み取り、固定設定の読み込み | 保護対象の一覧とリポジトリポリシーの文書（[YAML Formats](yaml-formats.md)）と、環境変数の値を、発行のモデルの値に翻訳 |
 
-図は呼び出しと値の受け渡しの向きを示し、認可の中で使う権限と許可 Caller、Runtime Entry が使う書式の読み取りと固定設定の読み込みを省きます。
+図は呼び出しと値の受け渡しの向きを示し、認可の中で使う権限と許可 Caller と、Runtime Entry から書式の読み取りと固定設定の読み込みへの呼び出しを省きます。
 領域は、[Domain Model](domain.md#bounded-contexts-and-ubiquitous-language) の二つの Bounded Context（認証、発行）と、その上で発行処理を進めて記録する層（進行と記録）と、外部の表現を翻訳する境界です。
 
 このコンポーネント区分は責務のモデルであり、Go パッケージへの一対一の対応を要求しません。
@@ -160,8 +161,6 @@ flowchart TD
   C --> A[認可]
   A --> AC[許可 Caller]
   AC --> P[権限]
-  S --> G
-  S --> D
   subgraph B[境界]
     K[KMS Signer]
     G[GitHub Client]
@@ -183,7 +182,10 @@ flowchart TD
 - **外部のライブラリ**：使えるのは、標準仕様に沿う検証、境界、Runtime Entry だけである
 
 境界が照合を参照するのは、外部の表現を発行の領域の値に翻訳するためです。
-App セッションは、通信を GitHub Client に任せ、リポジトリポリシーの取得の結果を書式の読み取りでリポジトリポリシーの状態に翻訳するため、この二つを口（interface）を通さずに参照します。
+App セッションは、通信を GitHub Client に任せ、リポジトリポリシーの取得の結果を書式の読み取りでリポジトリポリシーの状態に翻訳しますが、この二つを参照しません。
+使う GitHub Client の操作を、発行のモデルの型だけで書いた口（interface）として App セッションの側に定め、書式の読み取りは取得の結果から状態を返す関数として受け取り、Runtime Entry が両方を渡します。
+App セッションが境界を参照すると、口に挙げていない GitHub Client の操作と GitHub の表現や、書式の読み取りが扱うほかの文書（保護対象の一覧）の読み取りを、App セッションの中で使えるためです。
+逆向きに、GitHub Client も App セッションを参照しません。
 
 コンポーネントごとに参照してよい Go の package と外部のライブラリの列挙は、golangci-lint の設定（`scripts/golangci-lint/.golangci.yml` の depguard）が持ち、許していない参照を `make lint` で拒否します。
 
@@ -443,8 +445,9 @@ Lambda Handler は、要求の ctx を別の期限で包まずに、App セッ�
 
 ## 5. Failure Handling
 
-コンポーネントが panic するのは、構築関数を経ていないゼロ値が、その値を前提にする処理に渡った場合だけです。
-Go の型はゼロ値の生成を禁じられないため、この場合だけは呼び出し側の誤りとして処理を止めます。
+コンポーネントが panic するのは、構築関数を経ていないゼロ値が、その値を前提にする処理に渡った場合と、App セッションを作る部品の構築関数が nil の依存を受け取った場合だけです。
+Go の型はゼロ値の生成も nil の interface と関数も禁じられないため、どちらも呼び出し側の誤りとして処理を止めます。
+依存の欠けは組み立ての誤りで、構築関数で止めれば、最初の要求まで持ち越さずに Lambda の初期化で止まります。
 外部入力と外部呼び出しの失敗は、panic にせずエラーで返します。
 
 Handler は処理中の panic を回復し、`internal_error` の失敗応答として `request_id` とともに返します。
