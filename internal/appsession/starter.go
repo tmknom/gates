@@ -7,18 +7,19 @@ import (
 	"time"
 
 	"github.com/tmknom/gates/internal/authz"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/protected"
+	"github.com/tmknom/gates/internal/repositorypolicy"
 )
 
 // Starter は、署名して App セッションを作る。
-// KMS Signer と GitHub Client を要求をまたいで保持するため、struct にする。
+// 依存を要求をまたいで保持するため、struct にする。
 type Starter struct {
-	signer kmsSigner
-	client *github.Client
-	now    func() time.Time
+	signer          kmsSigner
+	client          gitHubClient
+	readFetchResult func(repositorypolicy.FetchResult) repositorypolicy.State
+	now             func() time.Time
 }
 
 // kmsSigner は、KMS Signer のうち App セッションの作成が使う操作である。
@@ -28,8 +29,17 @@ type kmsSigner interface {
 }
 
 // NewStarter は、App セッションを作る Starter を作る。
-func NewStarter(signer kmsSigner, client *github.Client, now func() time.Time) *Starter {
-	return &Starter{signer: signer, client: client, now: now}
+// readFetchResult には書式の読み取りを渡す。
+func NewStarter(signer kmsSigner, client gitHubClient, readFetchResult func(repositorypolicy.FetchResult) repositorypolicy.State, now func() time.Time) *Starter {
+	starter := &Starter{signer: signer, client: client, readFetchResult: readFetchResult, now: now}
+	// 理由は Lambda Design の「Failure Handling」に記述する
+	nonzero.Require(starter)
+	return starter
+}
+
+// IsZero は、依存のどれかが nil の Starter かを返す。
+func (s *Starter) IsZero() bool {
+	return s.signer == nil || s.client == nil || s.readFetchResult == nil || s.now == nil
 }
 
 // Start は、KMS Signer で GitHub App JWT を作り、それを持つ App セッションを作る。署名に失敗すればセッションを作らず、KMS Signer の失敗の値を包まずに返す。
@@ -46,6 +56,7 @@ func (s *Starter) Start(ctx context.Context, allowedOwner authz.AllowedOwner, pr
 	return &Session{
 		appJWT:                appJWT,
 		client:                s.client,
+		readFetchResult:       s.readFetchResult,
 		allowedOwner:          allowedOwner,
 		protectedRepositories: protectedRepositories,
 		now:                   s.now,

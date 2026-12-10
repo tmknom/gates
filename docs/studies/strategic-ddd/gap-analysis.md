@@ -3,7 +3,7 @@
 Strategic DDD の導入にあたって行った Gap Analysis の記録です。
 [As-Is Analysis](as-is-analysis.md) が記録した現行の構造と、採用した [To-Be Design](to-be-design.md) との差分を、対応の判断とともに残します。
 対応を「解消」とした差分（GAP-01 から GAP-15）は、移行ですべて解消しました。
-移行の後も To-Be Design に合っていない点は、[Remaining Differences](#remaining-differences) に挙げます。
+移行の後に To-Be Design に合っていない点が残るかは、[Remaining Differences](#remaining-differences) に記録します。
 
 ## Basis
 
@@ -118,10 +118,4 @@ Domain Discovery が記録した次の食い違いは、モデルを設計する
 
 ## Remaining Differences
 
-移行の後も To-Be Design に合っていない点です。
-依存の制約の静的な検査が参照を明示して許しており、現在の構造は [Lambda Design](../../design/lambda.md) の Dependency Direction が書きます。
-直すかは、プロジェクトの所有者が判断します。
-
-| 差分 | To-Be Design | 現在の構造 | 直すときの変更 |
-|---|---|---|---|
-| App セッションが境界の具体型を参照する | 発行のモジュールは境界を参照せず、App セッションは口を通して呼ぶ | App セッション（`appsession`）が、GitHub Client（`github`）と書式の読み取り（`policydocument`）を、口を通さずに参照する | 発行のモデルの語で口を定め、境界がそれを実現する構造の変更 |
+移行の後に、To-Be Design に合っていない点はありません。

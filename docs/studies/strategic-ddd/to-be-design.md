@@ -4,7 +4,7 @@ Strategic DDD の導入にあたって行った To-Be Design の記録です。
 Lambda のアプリケーションについて、目標とするモデル、語、境界、責務、契約、論理的な構造と、比べた代替案、評価の結果を残します。
 プロジェクトの所有者が、この設計を移行の目標として採用しました。
 移行は終わり、[Gap Analysis](gap-analysis.md) が挙げた解消の対象の差分は、すべて解消しました。
-実装がこの設計に合っていない点は、Gap Analysis の [Remaining Differences](gap-analysis.md#remaining-differences) に残ります。
+実装がこの設計に合っていない点は残っていません（Gap Analysis の [Remaining Differences](gap-analysis.md#remaining-differences)）。
 現在の構造は、設計文書（[Domain Model](../../design/domain.md)、[Lambda Design](../../design/lambda.md) など）が書きます。
 
 ## Basis

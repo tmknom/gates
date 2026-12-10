@@ -207,7 +207,7 @@ func protectedRepositoriesOf(t *testing.T, id, name string) protected.Repositori
 // newTestStarter は、stub に向けた Starter を作る。
 func newTestStarter(t *testing.T, signer *signerStub, stub *gitHubStub) *Starter {
 	t.Helper()
-	return NewStarter(signer, stub.client(t), func() time.Time { return now })
+	return NewStarter(signer, stub.client(t), policydocument.ReadRepositoryPolicy, func() time.Time { return now })
 }
 
 // startTestAppSession は、stub に向けた、保護対象のない一覧の App セッションを作る。

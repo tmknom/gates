@@ -675,9 +675,9 @@ linters:
           allow:
             - $gostd
             - github.com/tmknom/gates/internal/revocation$
-        # App セッションは、認可と照合の値と、通信を任せる GitHub Client、取得の結果を翻訳する書式の読み取りを参照する。
-        # GitHub Client と書式の読み取りは境界で、口（interface）を通さずに具体型を参照している。進行と記録、KMS Signer、認証を参照しない。
-        # テストは、照合に渡す許可を認可の確定関数で作るため、Caller と発行要求も参照し、対象から外す
+        # App セッションは、認可と照合の値を参照する。通信を任せる GitHub Client は口（interface）で、取得の結果を翻訳する書式の読み取りは関数で受け取り、境界を参照しない。
+        # 進行と記録、KMS Signer、認証も参照しない。
+        # テストは、照合に渡す許可を認可の確定関数で作り、GitHub API の代わりのサーバーに向けた GitHub Client と書式の読み取りを渡すため、Caller、発行要求、境界も参照し、対象から外す
         appsession-dependencies:
           list-mode: strict
           files:
@@ -688,11 +688,10 @@ linters:
             - $gostd
             - github.com/tmknom/gates/internal/authz$
             - github.com/tmknom/gates/internal/failure$
-            - github.com/tmknom/gates/internal/github$
             - github.com/tmknom/gates/internal/issuance$
             - github.com/tmknom/gates/internal/nonzero$
-            - github.com/tmknom/gates/internal/policydocument$
             - github.com/tmknom/gates/internal/protected$
+            - github.com/tmknom/gates/internal/repository$
             - github.com/tmknom/gates/internal/repositorypolicy$
             - github.com/tmknom/gates/internal/revocation$
         # 標準仕様に沿う検証は、GitHub に固有の Claim を解釈しないため、Caller、署名検証済みの Claims Set、文字列の Claim の集合、GitHub の Claim の解釈を参照しない。

@@ -57,6 +57,40 @@ func TestSession_ReadRepositoryPolicies_ReadsAllTargets(t *testing.T) {
 	}
 }
 
+// 取得の結果は、Starter に渡した読み方で、ポリシー読み取りトークンの失効を試みた後に状態にする。
+func TestSession_ReadRepositoryPolicies_ReadsFetchResultsWithGivenReadingAfterRevocation(t *testing.T) {
+	stub := newGitHubStub(t, policyReadIssuance(t))
+	var read []repositorypolicy.FetchResult
+	var revocationsAtRead []int
+	reading := func(fetchResult repositorypolicy.FetchResult) repositorypolicy.State {
+		read = append(read, fetchResult)
+		revocationsAtRead = append(revocationsAtRead, len(stub.received(revocationPath)))
+		// 書式の読み取りが文書から返さない状態にし、渡した読み方の結果であることを見分ける
+		return repositorypolicy.PolicyTooLarge()
+	}
+	starter := NewStarter(&signerStub{}, stub.client(t), reading, func() time.Time { return now })
+
+	got, _, err := startAppSessionOf(t.Context(), t, starter, noProtectedRepositories(t)).ReadRepositoryPolicies(t.Context(), policyReadGrant(t))
+
+	if err != nil {
+		t.Fatalf("ReadRepositoryPolicies returned error: %v", err)
+	}
+	want := []authz.RepositoryPolicyReading{
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/repo-b"), mustRepositoryID(t, repositoryIDB), repositorypolicy.PolicyTooLarge()),
+		authz.NewRepositoryPolicyReading(mustParseFullName(t, allowedOwnerName+"/Example-Repo"), mustRepositoryID(t, repositoryIDA), repositorypolicy.PolicyTooLarge()),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("readings = %+v, want %+v", got, want)
+	}
+	wantRead := []repositorypolicy.FetchResult{repositorypolicy.Document(documentOf("repo-b")), repositorypolicy.Document(documentOf("Example-Repo"))}
+	if !reflect.DeepEqual(read, wantRead) {
+		t.Errorf("read fetch results = %+v, want %+v", read, wantRead)
+	}
+	if want := []int{1, 1}; !reflect.DeepEqual(revocationsAtRead, want) {
+		t.Errorf("revocation requests at each reading = %v, want %v", revocationsAtRead, want)
+	}
+}
+
 // リポジトリポリシーがないことは取得の失敗ではなく、残りの対象の取得を続ける。
 func TestSession_ReadRepositoryPolicies_ContinuesAfterNotFound(t *testing.T) {
 	handlers := policyReadIssuance(t)
@@ -306,12 +340,12 @@ func TestSession_ReadRepositoryPolicies_RevokesWhenFetchPanics(t *testing.T) {
 	base := stub.server.Client().Transport
 	transport := roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 		if request.Method == http.MethodGet && strings.Contains(request.URL.Path, "/contents/") {
-			// コンポーネントが panic するのはゼロ値を前提の処理に渡した場合だけのため（Lambda Design の「Failure Handling」）、その経路で panic させる
+			// 取得の途中で起き得る panic は、ゼロ値を前提の処理に渡した場合だけのため（Lambda Design の「Failure Handling」）、その経路で panic させる
 			nonzero.Require(authz.PolicyReadGrant{})
 		}
 		return base.RoundTrip(request)
 	})
-	starter := NewStarter(&signerStub{}, github.NewClient(github.WithAPIHost(apiHost), github.WithTransport(transport)), func() time.Time { return now })
+	starter := NewStarter(&signerStub{}, github.NewClient(github.WithAPIHost(apiHost), github.WithTransport(transport)), policydocument.ReadRepositoryPolicy, func() time.Time { return now })
 	defer func() {
 		if recover() == nil {
 			t.Error("ReadRepositoryPolicies did not panic")
@@ -353,7 +387,7 @@ func TestSession_ReadRepositoryPolicies_StopsWhenFetchBudgetIsExhausted(t *testi
 		for _, name := range names {
 			repositories = append(repositories, allowedOwnerName+"/"+name)
 		}
-		starter := NewStarter(&signerStub{}, github.NewClient(github.WithTransport(transport)), func() time.Time { return now })
+		starter := NewStarter(&signerStub{}, github.NewClient(github.WithTransport(transport)), policydocument.ReadRepositoryPolicy, func() time.Time { return now })
 
 		_, _, err := startAppSessionOf(t.Context(), t, starter, noProtectedRepositories(t)).ReadRepositoryPolicies(t.Context(), policyReadGrantOf(t, repositories))
 

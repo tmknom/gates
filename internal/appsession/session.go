@@ -6,17 +6,18 @@ import (
 
 	"github.com/tmknom/gates/internal/authz"
 	"github.com/tmknom/gates/internal/failure"
-	"github.com/tmknom/gates/internal/github"
 	"github.com/tmknom/gates/internal/issuance"
 	"github.com/tmknom/gates/internal/nonzero"
 	"github.com/tmknom/gates/internal/protected"
+	"github.com/tmknom/gates/internal/repositorypolicy"
 )
 
 // Session は、一回の発行処理の GitHub への操作をまとめる App セッションである。
 // GitHub App JWT を返す口を持たない。各操作が照合と失効の試行までを終える理由は、Lambda Design の「GitHub App JWT」に記述する。
 type Session struct {
 	appJWT                issuance.AppJWT
-	client                *github.Client
+	client                gitHubClient
+	readFetchResult       func(repositorypolicy.FetchResult) repositorypolicy.State
 	allowedOwner          authz.AllowedOwner
 	protectedRepositories protected.Repositories
 	now                   func() time.Time
