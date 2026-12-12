@@ -352,8 +352,9 @@ GitHub Actions 用 IAM Role の信頼ポリシーは、不変 ID 入りの形式
 ワークフローは試験用のリポジトリ自身を、要求していない対象として読めないことと、Installation の対象外として拒否されることを確かめるため、インストール先に含めると試験が失敗します。
 GitHub App のインストール先は、対象として使う 3 つのリポジトリだけにします。
 
-ワークフローを試験用のリポジトリの `.github/workflows/` に、試験用の Action を `.github/actions/` に写します。
-`_e2e-success.yml` は試験用の Action を相対パスで参照するためです。
+ワークフローを試験用のリポジトリの既定のブランチの `.github/workflows/` に、試験用の Action を `.github/actions/` に写します。
+`workflow_dispatch` は、ワークフローのファイルが既定のブランチにあるときだけ起動するためです（[GitHub — Events that trigger workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)）。
+試験用の Action も写すのは、`_e2e-success.yml` がそれを相対パスで参照するためです。
 
 ```bash
 cp .github/workflows/_e2e-*.yml <試験用のリポジトリ>/.github/workflows/
@@ -370,32 +371,6 @@ sed -i.bak 's|OWNER/TARGET_SECONDARY/|<2 つ目の対象の完全名>/|' <試験
 
 `_e2e-reusable-issue-token.yml` は、2 つ目の対象の既定ブランチの `.github/workflows/` にも置きます。
 置き方と、2 つ目の対象の Actions の設定は [Testing Environment Setup](setup-environment.md) にあります。
-
-`workflow_dispatch` は、試験用のリポジトリの既定のブランチにあるワークフローにしか使えません。
-既定のブランチに取り込む前に動かすときは、写したワークフローの `on:` に、決まった名前のブランチへの `push` を加えます。
-`_e2e-reusable-credential-leak.yml` と `_e2e-reusable-issue-token.yml` はほかのワークフローから呼ばれるだけのため、加えません。
-E2E Claim Conditions は、[Claim Conditions Cases](#claim-conditions-cases) の `ref` の条件に合わせて、表のブランチで動かします。
-`workflow_dispatch` で既定のブランチから動かすと、`ref` の条件を満たさず、許可の事例が失敗します。
-
-```yaml
-on:
-  push:
-    branches:
-      - e2e/failure
-  workflow_dispatch:
-```
-
-| ワークフロー | ブランチ |
-| --- | --- |
-| E2E Success | `e2e/success` |
-| E2E Interval | `e2e/interval` |
-| E2E Failure | `e2e/failure` |
-| E2E Payload Rejection | `e2e/payload-rejection` |
-| E2E Cancel | `e2e/cancel` |
-| E2E Protected Repositories | `e2e/protected-repositories` |
-| E2E Repository Policy | `e2e/repository-policy` |
-| E2E Claim Conditions | `e2e/claim-conditions` |
-
 
 試験用のリポジトリに、次の Secrets と Variables を登録します。
 接続情報の値と登録のコマンドは [Deployment](../user-guide/deployment.md) の §7 にあります。
@@ -437,18 +412,24 @@ on:
 
 Interval は、Lambda の外部への接続の扱いを変えたときも動かします。
 
-`push` のトリガーを加えたワークフローは、表のブランチへの push で動きます。
-同じ内容でもう一度動かすときは、空のコミットを push します。
+ワークフローは、試験用のリポジトリの既定のブランチから `workflow_dispatch` で動かします。
 
 ```bash
-git commit --allow-empty -m "chore: run the GATES E2E test"
-git push origin HEAD:e2e/failure
+gh workflow run _e2e-failure.yml -R <試験用のリポジトリの完全名> --ref main
 ```
 
-ワークフローを動かさずに文書だけを push するときは、コミットのメッセージに `[skip ci]` を付けます。
-前の試験の履歴が残っていて push が fast-forward にならないブランチは、`git merge -s ours origin/<ブランチ>` でその履歴を内容を変えずに取り込んでから push します。
+E2E Claim Conditions だけは、[Claim Conditions Cases](#claim-conditions-cases) の `ref` の条件に合わせて、既定のブランチと同じ commit の `e2e/claim-conditions` のブランチを指定して動かします。
+既定のブランチから動かすと `ref` の条件を満たさず、許可の事例が失敗します。
+`workflow_dispatch` は、一度動いたワークフローなら CLI で既定のブランチ以外を指定でき、指定したブランチの最新の commit のワークフローが動きます。
 
-複数のワークフローを動かすときは、1 つが終わってから次を push します。
+```bash
+git push --force origin main:e2e/claim-conditions
+gh workflow run _e2e-claim-conditions.yml -R <試験用のリポジトリの完全名> --ref e2e/claim-conditions
+```
+
+変えたワークフローを既定のブランチに取り込む前に試すときも、同じように一時的なブランチに push し、`--ref` で指定して動かします。
+
+複数のワークフローを動かすときは、1 つが終わってから次を動かします。
 同じ `concurrency` のグループで待てる実行は 1 つだけで、新しい実行が待っている実行を取り消すためです（[GitHub — Control the concurrency of workflows and jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)）。
 
 ## Checks
