@@ -206,6 +206,7 @@ Lambda の外の 3 つの Bounded Context では、次の語がそれぞれ次�
 
 | 文書 | 主題 |
 |---|---|
+| [Domain Strategy](domain-strategy.md) | 問題領域の Subdomain、アプリケーションの前提条件と境界の契約、戦略的な分類、中核的な知識 |
 | [Security Design](security.md) | 信頼境界、認証・認可、資格情報の保護、失敗時の扱い |
 | [OIDC JWT Profile](oidc-jwt-profile.md) | GATES 用 OIDC JWT の受理条件に共通する方針と、標準仕様の条項で GATES が当たる役割 |
 | [OIDC JWT Claims](oidc-jwt-claims.md) | GATES 用 OIDC JWT の Claim の受理条件 |

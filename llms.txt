@@ -8,7 +8,7 @@ Find the sections that match the task below, then pick documents within them by 
 
 - Proposing a capability, judging whether a request belongs to GATES, or settling a design tradeoff → **Constitution**, then **Specification**
 - Deciding what GATES must do, or whether a behavior is in scope → **Specification**
-- Asking why an analysis reached a conclusion, or what the Strategic DDD migration targets and how the code differs from it → **Studies**
+- Asking why an analysis reached a conclusion, or what the Strategic DDD migration targeted and how the analyzed code differed from it → **Studies**
 - Changing or reviewing Go code, deciding how a component behaves or where a responsibility belongs, or touching authentication, authorization, credentials, or tokens → **Design**
 - Changing the Docker Action → **Docker Action**, then **Design**
 - Changing AWS resources → **Design**, then **Infrastructure**

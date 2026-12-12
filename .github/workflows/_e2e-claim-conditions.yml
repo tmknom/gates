@@ -37,7 +37,7 @@ jobs:
     steps:
       - name: Issue token
         id: gates
-        uses: tmknom/gates/actions/issue-token@8990cb90e2dea67260f1fb4da9372fc107d14b75
+        uses: tmknom/gates/actions/issue-token@fe731527f98bd86177958f82a4e23f2cef70b68c
         with:
           repositories: ${{ vars.GATES_TARGET_SECONDARY }}
           permissions: ${{ matrix.permissions }}
@@ -99,7 +99,7 @@ jobs:
       - name: Issue token
         id: gates
         continue-on-error: true
-        uses: tmknom/gates/actions/issue-token@8990cb90e2dea67260f1fb4da9372fc107d14b75
+        uses: tmknom/gates/actions/issue-token@fe731527f98bd86177958f82a4e23f2cef70b68c
         with:
           repositories: ${{ vars.GATES_TARGET_PRIMARY }}
           permissions: ${{ matrix.permissions }}
@@ -174,7 +174,7 @@ jobs:
       - name: Issue token
         id: gates
         continue-on-error: true
-        uses: tmknom/gates/actions/issue-token@8990cb90e2dea67260f1fb4da9372fc107d14b75
+        uses: tmknom/gates/actions/issue-token@fe731527f98bd86177958f82a4e23f2cef70b68c
         with:
           repositories: ${{ steps.input.outputs.repositories }}
           permissions: ${{ matrix.permissions }}
