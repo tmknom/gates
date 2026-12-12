@@ -2,7 +2,7 @@
 
 # 公式イメージの golangci-lint は修正版のある Go でビルドされていないことがあるため、同じバージョンを Docker Action のビルドと同じ Go でビルドし直す。
 # モジュールは Go のチェックサムデータベースで検証される
-FROM docker.io/library/golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS build
+FROM docker.io/library/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 RUN go install -trimpath github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 
