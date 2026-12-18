@@ -1,7 +1,7 @@
 # Testing Environment Setup
 
 GATES の動作を検証するには、トークンの発行元となる GitHub App と、デプロイした GATES が必要です。
-検証環境の構築は、運用者向けの [Deployment](../user-guide/deployment.md) の手順に従います。
+検証環境の構築は、運用者向けの [Deployment](../user-guide/ja/deployment.md) の手順に従います。
 本ドキュメントには、検証環境に固有の値と手順の差分だけを書きます。
 
 ## 1. GitHub App
@@ -265,4 +265,4 @@ Deployment の最初の発行の確認には、E2E テストの `_e2e-success.ym
 
 ## 4. Key Rotation
 
-[Key Rotation](../user-guide/rotate-key.md) の手順の中で発行を確かめるときは、E2E テストの `_e2e-success.yml` を使います。
+[Key Rotation](../user-guide/ja/rotate-key.md) の手順の中で発行を確かめるときは、E2E テストの `_e2e-success.yml` を使います。

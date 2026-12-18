@@ -200,8 +200,8 @@ GATES の監査記録で追えないものもあります。
 
 ## 5. さらに知りたい人へ
 
-- [Security Design](../design/security.md)：信頼境界、認可の条件、資格情報の扱い、受容するリスクとその理由
-- [Requirements](../spec/requirements.md)：Fail Closed や秘密情報の保護などの要求と、役割ごとの責任
-- [Scope](../spec/scope.md)：チームに応じた認可、OIDC JWT の再利用の検出、レート制限など、将来の候補
-- [Formal Models](../../formal/README.md)：認可と発行の規則、OIDC JWT の受理条件を形式検証したモデルと、検証の範囲
-- [Alloy Models](../../formal/alloy/README.md)：保護対象の規則を確かめた範囲と、Repository ID の再割り当てや保護対象の一覧の読み込みのように、モデルが保証しないこと
+- [Security Design](../../design/security.md)：信頼境界、認可の条件、資格情報の扱い、受容するリスクとその理由
+- [Requirements](../../spec/requirements.md)：Fail Closed や秘密情報の保護などの要求と、役割ごとの責任
+- [Scope](../../spec/scope.md)：チームに応じた認可、OIDC JWT の再利用の検出、レート制限など、将来の候補
+- [Formal Models](../../../formal/README.md)：認可と発行の規則、OIDC JWT の受理条件を形式検証したモデルと、検証の範囲
+- [Alloy Models](../../../formal/alloy/README.md)：保護対象の規則を確かめた範囲と、Repository ID の再割り当てや保護対象の一覧の読み込みのように、モデルが保証しないこと

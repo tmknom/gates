@@ -280,13 +280,13 @@ allowed_dependencies:
     to:
       - "docs/research/github/**"
       - "!docs/**/README.md"
-  - from: "docs/user-guide/overview.md"
+  - from: "docs/user-guide/ja/overview.md"
     to:
       - "docs/**"
       - "formal/README.md"
       - "!docs/contributing/**"
       - "!docs/**/README.md"
-  - from: "docs/user-guide/security-considerations.md"
+  - from: "docs/user-guide/ja/security-considerations.md"
     to:
       - "docs/**"
       - "formal/README.md"

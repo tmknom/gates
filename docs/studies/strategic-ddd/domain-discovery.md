@@ -19,7 +19,7 @@ Strategic DDD の導入にあたって行った Problem Space Analysis の記録
 |---|---|
 | [Constitution](../../CONSTITUTION.md)、[Requirements](../../spec/requirements.md)、[Scope](../../spec/scope.md) | 全文 |
 | [Domain Model](../../design/domain.md)、[Security Design](../../design/security.md)、[System Architecture](../../design/architecture.md)、[OIDC JWT Profile](../../design/oidc-jwt-profile.md) | 全文 |
-| [Documentation Policy](../../contributing/docs-policy.md)、[GATES Overview](../../user-guide/overview.md) | 全文 |
+| [Documentation Policy](../../contributing/docs-policy.md)、[GATES Overview](../../user-guide/ja/overview.md) | 全文 |
 | [Acceptance Criteria](../../spec/acceptance-criteria.md)、[Traceability Policy](../../contributing/traceability.md) | 冒頭だけ |
 | `docs/design/` のほかの文書、`docs/user-guide/` の鍵の更新と配布物の検証、[Release](../../contributing/release.md)、`formal/` の README | コードとの照合に要る箇所 |
 | Lambda のコード（`main.go`、`internal/`） | 本体の全体。テストはケースの名前と一部の本文 |

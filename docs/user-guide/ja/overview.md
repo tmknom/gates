@@ -159,7 +159,7 @@ GATES は、次の役割がそれぞれの責任を果たすことを前提に�
 
 ## 8. さらに知りたい人へ
 
-- [Constitution](../CONSTITUTION.md)：GATES の存在理由と、設計上の判断原則
-- [Scope](../spec/scope.md)：現在の範囲、将来の候補、対象外とする範囲
-- [System Architecture](../design/architecture.md)：コンポーネントと処理の流れ
-- [AWS Infrastructure Design](../design/aws-infrastructure.md)：作成する AWS リソースの構成
+- [Constitution](../../CONSTITUTION.md)：GATES の存在理由と、設計上の判断原則
+- [Scope](../../spec/scope.md)：現在の範囲、将来の候補、対象外とする範囲
+- [System Architecture](../../design/architecture.md)：コンポーネントと処理の流れ
+- [AWS Infrastructure Design](../../design/aws-infrastructure.md)：作成する AWS リソースの構成
