@@ -86,7 +86,7 @@ Caller のリポジトリの完全名は `claims_set.repository` に、Repositor
 | `authorization denied: ` に続く文言 | 原因 | 直し方 |
 |---|---|---|
 | `repositories[<I>] owner name does not match allowed owner name` | 許可オーナー以外のリポジトリを要求した | ワークフロー利用者に、許可オーナーのリポジトリだけを要求してもらう |
-| `permissions are not within allowed permissions` | Action Reference の「要求できる権限」にない権限名か水準を要求した | ワークフロー利用者に Troubleshooting の直し方を伝える |
+| `permissions are not within allowed permissions` | Action Reference の「Requestable Permissions」にない権限名か水準を要求した | ワークフロー利用者に Troubleshooting の直し方を伝える |
 | `permissions are not within issuable permissions` | 発行上限が許さない権限名か水準を要求した（発行上限に `read` だけを含めた権限名の `write` など） | ワークフローに必要なら、発行上限と GitHub App の権限の両方に加えるかを判断する。加えた権限は、リポジトリの管理者がリポジトリポリシーで許せば、運用者のレビューを経ずにワークフローに渡る |
 | `...: no allowed callers are listed` | 許可 Caller のない保護対象を要求した | 要求から外してもらう。許可するなら、悪用への対処で意図して止めたものでないかを確かめてから、許可 Caller を加える |
 | `...: allowed callers match all claim conditions, but permissions are not within the union of their permission limits` | Claim の条件をすべて満たす許可 Caller はあるが、それらの権限の上限の和が許さない権限名か水準を要求した | ワークフロー利用者に要求を直してもらうか、権限の上限を広げるかを判断する |
@@ -205,7 +205,7 @@ invalid config: GATES_ISSUABLE_PERMISSIONS: invalid issuable permissions: entrie
 `entries[N]` は、`terraform.tfvars` の `issuable_permissions` のリストの、0 から数えた位置です。
 ログには値が出ないため、位置でリストの要素を探します。
 誤った組がいくつあっても、`; ` で区切って一行に並びます。
-`is not in allowed permissions` は、その組が Action Reference の「要求できる権限」にないことを示します（`members:read` のような Repository permissions でない権限、`contents:admin` のような水準、綴りの誤り）。
+`is not in allowed permissions` は、その組が Action Reference の「Requestable Permissions」にないことを示します（`members:read` のような Repository permissions でない権限、`contents:admin` のような水準、綴りの誤り）。
 この組を除くか直して、適用し直します。
 
 保護対象の一覧の誤りでは、`error` が次の形になります。
@@ -223,11 +223,11 @@ invalid config: GATES_PROTECTED_REPOSITORIES: invalid protected repositories: re
 
 | 文言 | 誤り |
 |---|---|
-| `is not in allowed permissions` | 権限の上限に、Action Reference の「要求できる権限」にない組がある |
+| `is not in allowed permissions` | 権限の上限に、Action Reference の「Requestable Permissions」にない組がある |
 | `is a duplicate key` | 同じまとまり（最上位、一つの保護対象、一つの `repository`、一つの許可 Caller、一つの `claims`、一つの `permissions`）の中に同じキーが 2 つある |
 | `must not have an anchor`、`must not be an alias`、`must not have a merge key`、`must not have an explicit tag`、`must not have a directive` | アンカー、エイリアス、マージキー、タグ、`%TAG` などの行がある |
 | `must be a string` | 引用符のない名前が、文字列以外に読める（`123`、`true` など）。名前を引用符で囲む |
-| `entries[N] has a value that is not a string` | 権限の上限の水準か Claim の条件の値が、文字列以外に読める（`contents: true`、`run_attempt: 1` など）。権限は「要求できる権限」の水準に直し、Claim の値は引用符で囲む |
+| `entries[N] has a value that is not a string` | 権限の上限の水準か Claim の条件の値が、文字列以外に読める（`contents: true`、`run_attempt: 1` など）。権限は「Requestable Permissions」の水準に直し、Claim の値は引用符で囲む |
 | `has a key that is not a string` | `claims` のキーが、文字列以外に読める（`1:`、`true:` など）。キーを引用符で囲むか、Claim の名前に直す |
 | `is a duplicate allowed caller` | 同じ保護対象の `policy` に、`claims` がまったく同じ許可 Caller が 2 つある。権限を足すなら、一つの許可 Caller の `permissions` にまとめる |
 | `must be valid UTF-8`、`must not contain a byte order mark`、`must not contain NEL, LS, or PS` | UTF-8 として正しくない文字か、見えない文字が入っている。保護対象の一覧を UTF-8 で打ち直す |

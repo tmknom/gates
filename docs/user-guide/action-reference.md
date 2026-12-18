@@ -9,7 +9,7 @@
 | 入力 | 意味 |
 |---|---|
 | `repositories` | トークンで操作するリポジトリ。カンマ区切りの `owner/repo` |
-| `permissions` | トークンの権限。カンマ区切りの `権限名:水準`（例：`contents:read,pull_requests:write`）。書ける組は「要求できる権限」にある |
+| `permissions` | トークンの権限。カンマ区切りの `権限名:水準`（例：`contents:read,pull_requests:write`）。書ける組は「Requestable Permissions」にある |
 | `role-arn` | 引き受ける IAM Role の ARN |
 | `function-name` | GATES の Lambda の関数名 |
 | `aws-region` | GATES の Lambda の AWS リージョン |
@@ -32,7 +32,7 @@ GATES がトークンを発行するのは、要素がどれも次の条件を�
 **一つでも満たさない要素があると要求全体が失敗し、許可される要素だけのトークンも返りません。**
 
 - **`repositories`**：許可オーナーのリポジトリで、インストール対象に含まれる。10 件まで
-- **`permissions`**：「要求できる権限」の組で、GitHub App に付与され、発行上限が許す。トークンは要求した水準で発行される
+- **`permissions`**：「Requestable Permissions」の組で、GitHub App に付与され、発行上限が許す。トークンは要求した水準で発行される
 - **リポジトリポリシー**：要求したどのリポジトリにもリポジトリポリシーがあり、要求したジョブがいずれかの許可 Caller の Claim の条件（ワークフローを置くリポジトリ、ブランチ、Reusable Workflow など）を満たし、要求の権限がどれも、当てはまった許可 Caller のどれかの権限の上限にある。ワークフローを置くリポジトリ自身を要求するときも同じである。Claim の条件と権限の上限は、要求するリポジトリの管理者に確かめる
 - **保護対象を含むとき**：保護対象の一覧の、その保護対象の許可 Caller についても、同じ条件を満たす。保護対象かどうか、Claim の条件、権限の上限は、運用者に確かめる
 

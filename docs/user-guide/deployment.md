@@ -164,7 +164,7 @@ active_kms_key = "key-1"
 ### 4.4 Issuable Permissions
 
 `issuable_permissions` には、GitHub App に付与した Repository permissions のうち、ワークフローが要求する権限名を、要求する最も高い水準とともに `権限名:水準` のリストで書きます。
-権限名は、GitHub App の設定画面の表示名ではなく、[Action Reference](action-reference.md) の「要求できる権限」にある名前で書きます。
+権限名は、GitHub App の設定画面の表示名ではなく、[Action Reference](action-reference.md) の「Requestable Permissions」にある名前で書きます。
 
 ```hcl
 issuable_permissions = [
@@ -177,7 +177,7 @@ issuable_permissions = [
 - **GitHub App にない権限を含めない**：後で GitHub App の権限を広げたときに、`terraform.tfvars` のレビューを経ずに発行されるようになる
 
 **`make tf-plan` が止めるのは書式の誤りだけです。**
-「要求できる権限」にない組（`members:read` など）を含めて適用すると、Lambda の関数が初期化に失敗し、どの要求にもトークンを返さなくなります。
+「Requestable Permissions」にない組（`members:read` など）を含めて適用すると、Lambda の関数が初期化に失敗し、どの要求にもトークンを返さなくなります。
 
 ### 4.5 Protected Repositories
 
@@ -357,7 +357,7 @@ policy:
 gh api repos/<オーナー名>/<リポジトリ名> --jq '[.id, .full_name] | @tsv'
 ```
 
-ワークフローを既定のブランチに置いて実行します。
+ワークフローを既定ブランチに置いて実行します。
 
 ```bash
 gh workflow run "<ワークフローの名前>" --repo <オーナー名>/<リポジトリ名>

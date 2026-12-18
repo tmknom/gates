@@ -48,7 +48,7 @@ EOT
 | `repository` | 保護対象。`id` に Repository ID を、`name` にオーナー名を含まないリポジトリ名を書く |
 | `policy` | 保護対象の許可 Caller の列。`[]` は、どの要求も許さないことを示す |
 | `claims` | 許可 Caller の Claim の条件。`repository_id` に Caller のリポジトリの Repository ID を、`repository` にオーナー名を含む完全名を書き、要求を絞るならほかの Claim の条件を足す |
-| `permissions` | 許可 Caller の権限の上限。権限名をキー、許す最も高い水準を値にして、1 組以上書く。権限名と水準は [Action Reference](action-reference.md) の「要求できる権限」にあるものにする |
+| `permissions` | 許可 Caller の権限の上限。権限名をキー、許す最も高い水準を値にして、1 組以上書く。権限名と水準は [Action Reference](action-reference.md) の「Requestable Permissions」にあるものにする |
 
 `policy` の書き方は、リポジトリポリシーの `policy` と同じです。
 Claim の条件の意味と、どの Claim が制限として効くかは、[Repository Policy](repository-policy.md) にあります。
@@ -94,7 +94,7 @@ gh api repos/<オーナー名>/<リポジトリ名> --jq '[.id, .full_name] | @t
 
 **次の誤りは `make tf-plan` を通り、適用すると Lambda の関数が初期化に失敗して、どの要求にもトークンを返さなくなります。**
 
-- 権限の上限に、「要求できる権限」にない組がある（`members: read`、`contents: admin` など）
+- 権限の上限に、「Requestable Permissions」にない組がある（`members: read`、`contents: admin` など）
 - 同じまとまり（最上位、一つの保護対象、一つの `repository`、一つの許可 Caller、一つの `claims`、一つの `permissions`）の中に同じキーが 2 つある（`name` を 2 回書くなど）
 - アンカー（`&`）、エイリアス（`*`）、マージキー（`<<`）、タグ（`!!str` など）、`%TAG` の行がある
 - 文字列以外に読める、引用符のない名前か権限がある（`name: 123`、`contents: true`）

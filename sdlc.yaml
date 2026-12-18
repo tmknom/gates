@@ -292,6 +292,18 @@ allowed_dependencies:
       - "formal/README.md"
       - "!docs/contributing/**"
       - "!docs/**/README.md"
+  - from: "docs/user-guide/en/overview.md"
+    to:
+      - "docs/**"
+      - "formal/README.md"
+      - "!docs/contributing/**"
+      - "!docs/**/README.md"
+  - from: "docs/user-guide/en/security-considerations.md"
+    to:
+      - "docs/**"
+      - "formal/README.md"
+      - "!docs/contributing/**"
+      - "!docs/**/README.md"
   - from: "docs/user-guide/**"
     to:
       - "docs/user-guide/**"

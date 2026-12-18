@@ -38,7 +38,7 @@ Action が失敗すると、ジョブのログとワークフロー実行のペ�
     - ワークフローを置くリポジトリを Claim の条件に書いている
     - ほかの Claim の条件（ブランチ、Reusable Workflow など）を、ワークフローの起動の仕方が満たす
     - 権限の上限が、要求した権限を許す
-4. 要求が、許可オーナーのリポジトリと、運用者から受け取った使える権限だけかを確かめる。[Action Reference](action-reference.md) の「要求できる権限」にない権限名と水準（Organization permissions の `members` など）は要求できない
+4. 要求が、許可オーナーのリポジトリと、運用者から受け取った使える権限だけかを確かめる。[Action Reference](action-reference.md) の「Requestable Permissions」にない権限名と水準（Organization permissions の `members` など）は要求できない
 5. 保護対象を要求しているなら、運用者に、保護対象の一覧の許可 Caller が同じ 3 点を満たすかを確かめてもらう
 
 直らなければ、注釈の `request_id` を運用者に伝えます。

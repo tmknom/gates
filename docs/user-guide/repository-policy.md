@@ -99,7 +99,7 @@ policy:
 
 書くときは、次を守ります。
 
-- **権限名と水準は [Action Reference](action-reference.md) の「要求できる権限」にあるものにする**：GitHub App の設定画面の表示名（`Pull requests` など）ではなく `pull_requests` のように書く
+- **権限名と水準は [Action Reference](action-reference.md) の「Requestable Permissions」にあるものにする**：GitHub App の設定画面の表示名（`Pull requests` など）ではなく `pull_requests` のように書く
 - **権限名ごとに、必要な最も低い水準を書く**：`write` を書くと、同じ権限名の `read` の要求も許す
 - **数字だけの値は引用符で囲む**：`repository_id: "100"` のように書く。`run_attempt` のように、OIDC JWT で数字だけの文字列になる Claim の値も同じで、引用符のない数字は不正になる
 - **文字列以外に読めるキーと値は引用符で囲む**：`true`、`yes`、`on`、`null` のような値や、`claims` の `1:`、`true:` のようなキーを引用符なしで書くと不正になる。迷ったら囲む

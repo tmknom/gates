@@ -29,7 +29,7 @@ GATES のトークンで操作できるリポジトリは、インストール�
 - GATES の Action と Terraform のコードを置くリポジトリ
 - GATES の AWS リソースを変更できる IAM Role に信頼されたリポジトリ
 
-許可オーナーが Organization なら、GitHub の既定では、リポジトリ管理者も自分のリポジトリをインストール対象に加えられます。
+許可オーナーが Organization なら、GitHub の既定では、リポジトリの admin 権限を持つ人も自分のリポジトリをインストール対象に加えられます。
 この設定を制限し、`installation_repositories:write` の権限を与える相手を管理します。
 
 ### 1.2 リポジトリポリシーで許す範囲と権限を絞る
@@ -195,7 +195,7 @@ GATES は、Lambda まで届いた要求ごとに監査記録を残します。
 GATES の監査記録で追えないものもあります。
 
 - **IAM が拒否した呼び出し**：Lambda に届かないため、AWS CloudTrail で調べる。IAM Role の引き受けは既定で記録されるが、Lambda の呼び出しは CloudTrail のデータイベントの記録を有効にしたときだけ残る
-- **`pull_request_target` と `workflow_run` の起点**：これらの記録の ref とコミットは既定のブランチの値で、起点の Pull Request やワークフロー実行を一つに特定できるとは限らない。起点は、ワークフロー実行の ID から GitHub をたどって調べる
+- **`pull_request_target` と `workflow_run` の起点**：これらの記録の ref とコミットは既定ブランチの値で、起点の Pull Request やワークフロー実行を一つに特定できるとは限らない。起点は、ワークフロー実行の ID から GitHub をたどって調べる
 - **トークンで行われた操作**：監査記録に残るのは、要求したリポジトリと権限、発行の結果までである。トークンでどの操作が行われたかは、GitHub 側の記録で調べる
 
 ## 5. さらに知りたい人へ
