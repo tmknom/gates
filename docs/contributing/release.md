@@ -1,7 +1,7 @@
 # Release
 
 GATES の Lambda の配布物を GitHub Releases で公開する仕組みの設計と、リリースを行う手順です。
-運用者が配布物を検証する手順は [Release Verification](../user-guide/verify-release.md) にあります。
+運用者が配布物を検証する手順は [Release Verification](../user-guide/ja/verify-release.md) にあります。
 ワークフローの処理そのものは [Release のワークフロー](../../.github/workflows/release.yml) と [Reusable Build のワークフロー](../../.github/workflows/reusable-build.yml) を正とし、このドキュメントでは、その処理が守る方針と理由を説明します。
 
 ## Trust in Release Assets

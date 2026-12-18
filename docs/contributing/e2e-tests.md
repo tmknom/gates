@@ -373,7 +373,7 @@ sed -i.bak 's|OWNER/TARGET_SECONDARY/|<2 つ目の対象の完全名>/|' <試験
 置き方と、2 つ目の対象の Actions の設定は [Testing Environment Setup](setup-environment.md) にあります。
 
 試験用のリポジトリに、次の Secrets と Variables を登録します。
-接続情報の値と登録のコマンドは [Deployment](../user-guide/deployment.md) の §7 にあります。
+接続情報の値と登録のコマンドは [Deployment](../user-guide/ja/deployment.md) の §7 にあります。
 
 | 名前 | 種類 | 値 |
 | --- | --- | --- |
