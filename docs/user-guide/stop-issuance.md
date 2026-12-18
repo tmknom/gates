@@ -105,7 +105,7 @@ Terraform の適用を経るため、§2 より止まるまでに時間がかか
 
 `terraform/local/terraform.tfvars` の保護対象の一覧（`protected_repositories`）に、そのリポジトリを `policy: []` で加えます。
 すでに保護対象なら、その `policy` を `[]` にします。
-Repository ID の調べ方と書き方は、[Deployment](deployment.md) の「Protected Repositories」にあります。
+Repository ID は `gh api repos/<オーナー名>/<リポジトリ名> --jq .id` で調べ、引用符で囲んで書きます。
 
 ```yaml
     - repository:
@@ -118,8 +118,7 @@ Repository ID の調べ方と書き方は、[Deployment](deployment.md) の「Pr
 以後、そのリポジトリを含む要求は `error code "authorization_denied"` で失敗します。
 再開するときは、一覧を元に戻して、同じ手順で適用します。
 
-リポジトリポリシーを適用するデプロイでは、そのリポジトリの管理者がリポジトリポリシーを `policy: []` にしても、同じく止まります。
-Terraform の適用を待たずに止まります。
+そのリポジトリの管理者がリポジトリポリシーを `policy: []` にしても、Terraform の適用を待たずに、同じく止まります。
 ただし、既定ブランチに書き込める人と、`contents:write` のトークンを持つ Caller が元に戻せるため、悪用を止めるには保護対象の一覧を使います。
 
 ## 7. Investigating
@@ -155,7 +154,7 @@ gh api "repos/<オーナー名>/<リポジトリ名>/commits?path=gates.yaml&sin
 - **デプロイキー、Webhook、コラボレーター**：身に覚えのないものは削除する。トークンが失効しても、これらを通したアクセスは続く
 - **ブランチ**：身に覚えのないブランチは、内容を確かめてから削除する
 - **ワークフローのファイル**：既定のブランチのワークフローのファイルを変えたコミットを確かめる。書き換えられたワークフローは、そのリポジトリの Secrets と、そのリポジトリを信頼するクラウドの権限を使えるため、その実行の記録も確かめる
-- **リポジトリポリシー**：リポジトリポリシーを適用するデプロイでは、`gates.yaml` を変えたコミットも確かめる。`contents:write` のトークンで書き換えられたリポジトリポリシーは、トークンの失効の後も、書き換えで加えた許可を残し続ける。身に覚えのない変更は、リポジトリの管理者に戻してもらう
+- **リポジトリポリシー**：`gates.yaml` を変えたコミットも確かめる。`contents:write` のトークンで書き換えられたリポジトリポリシーは、トークンの失効の後も、書き換えで加えた許可を残し続ける。身に覚えのない変更は、リポジトリの管理者に戻してもらう
 
 ## 8. Resuming after Disabling the Key or Deleting It
 

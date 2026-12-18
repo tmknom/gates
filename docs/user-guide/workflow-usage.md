@@ -46,7 +46,9 @@ jobs:
 実行すると、`Read repository` のステップが `example-owner/repo-a` を出力します。
 ジョブの最後には `Post Issue token` のステップが動き、トークンを失効させます。
 
-## 2. What to Get from the Operator
+## 2. What to Arrange before Writing a Workflow
+
+### 2.1 From the Operator
 
 ワークフローを書く前に、運用者から次を受け取ります。
 
@@ -54,20 +56,22 @@ jobs:
 |---|---|
 | 接続情報を登録した Secret と Variables の名前 | `role-arn`、`function-name`、`aws-region`、`audience` |
 | Action のコミットの SHA | `uses` の `<コミット>` |
-| インストール対象のリポジトリ | `repositories`。ここにないリポジトリは要求できない |
+| インストール対象のリポジトリ | `repositories`。ここにないリポジトリは要求できない。1 回の要求は 10 件まで |
 | 使える権限（GitHub App に付与され、発行上限が許す権限） | `permissions`。ここにない権限は要求できない |
-| 要求する保護対象と、保護対象ごとの、ワークフローを置くリポジトリの許可 Caller の Claim の条件と権限の上限 | `repositories` と `permissions`。Claim の条件は、ワークフローの起動の仕方に合わせる（この節の末尾） |
-| リポジトリポリシーを適用しているか | `repositories`。適用していれば 10 件まで |
 
 ワークフローを置くリポジトリも、許可オーナーのものでなければなりません。
 接続情報をそのリポジトリから参照できるかも、運用者に確かめます。
 Dependabot のワークフローは GitHub Actions の Secrets を参照できないため、Dependabot のワークフローで使うなら、Dependabot の Secrets にも登録してもらいます。
-保護対象を要求するワークフローを新しく置くときは、先に運用者に、要求する保護対象ごとに、ワークフローを置くリポジトリの許可 Caller を加え、要る権限を権限の上限に含めてもらいます。
+
+### 2.2 From the Repository Administrators
+
+**要求するリポジトリごとに、そのリポジトリの管理者の許可が要ります。**
+リポジトリの管理者に、そのリポジトリのリポジトリポリシーに、ワークフローを置くリポジトリの許可 Caller を加え、要る権限を権限の上限に含めてもらいます。
+ワークフローを置くリポジトリ自身を要求するときも要ります。
 加える前の要求と、権限の上限を超える要求は、ほかのリポジトリと一緒に要求していても、要求全体が `authorization_denied` で失敗します。
 
-リポジトリポリシーを適用しているなら、要求するリポジトリごとに、リポジトリの管理者に、リポジトリポリシーでワークフローを置くリポジトリの許可 Caller を加え、要る権限を権限の上限に含めてもらいます。
-ワークフローを置くリポジトリ自身を要求するときも要ります。
-加える前の要求と、権限の上限を超える要求は、同じく要求全体が `authorization_denied` で失敗します。
+運用者が保護対象にしているリポジトリを要求するときは、運用者にも、保護対象の一覧に同じ許可 Caller を加えてもらいます。
+保護対象かどうかは、運用者に確かめます。
 
 許可 Caller に、`repository_id` と `repository` のほかに Claim の条件が書かれていれば、条件を満たす起動の仕方でだけ発行されます。
 
@@ -256,19 +260,13 @@ Action の Output の `permissions` は、要求した `contents:write,pull_requ
 
 ### 4.5 What the Token Cannot Do
 
-- **要求しなかった権限の操作**：GitHub App に付与されていても、要求しなかった権限が要る API は `403` で拒否される。`contents:read` だけのトークンでは書き込めない
-- **`.github/workflows/` のファイルを変える push**：`workflows:write` を要求しなかったトークンでは、`refusing to allow a GitHub App to create or update workflow` で拒否される
-- **要求しなかったリポジトリの操作**：インストール対象のリポジトリでも、要求に含めなかったプライベートリポジトリは `404` になる
-- **Organization、Enterprise、ユーザーアカウントの資源の操作**：GATES は Repository permissions だけを発行する
+- **要求しなかった権限とリポジトリの操作**：GitHub App に付与されていても、インストール対象のリポジトリでも、要求に含めなかったものは GitHub が拒否する。拒否の応答からの直し方は [Troubleshooting](troubleshooting.md) にある
 - **ほかのジョブでの利用**：ジョブの `outputs` に置いても、GitHub はマスクされた値を渡さない。トークンが要るジョブごとに Action のステップを置く
 
 ## 5. When the Action Fails
 
 Action は、`::error::` の注釈で失敗の段階と原因を示します。
-注釈をもとに [Troubleshooting](troubleshooting.md) で直し方を引き、直せなければ運用者に伝えます。
-許可 Caller の Claim の条件を満たさない保護対象の要求、リポジトリポリシーが許さない要求、権限の上限を超える要求も、ほかの認可の拒否と同じ `error code "authorization_denied"` の注釈になり、注釈からは原因を見分けられません。
-複数のリポジトリを要求して失敗したときは、1 件ずつ要求すると、拒否されるリポジトリを絞り込めます。
-運用者は、注釈の `request_id` から原因を調べられます。
+注釈をもとに Troubleshooting で直し方を引き、直せなければ運用者に伝えます。
 
 ## 6. Self-Hosted Runners
 

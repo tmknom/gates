@@ -157,7 +157,17 @@ GATES の開発に固有でない運用者の手順は、`docs/user-guide/` を�
 導入を判断する人、GATES 運用者、ワークフロー利用者、トークンで操作されるリポジトリの管理者に向けて、判断の材料と作業の手順を記述します。
 読者は GATES を初めて使う人で、実装を知りません。
 多くの読者に欠かせないことを、最小の労力で得られるように書きます。
-詳細を知りたい読者は、`docs/user-guide/` の外のドキュメントを読みます。
+設計の根拠を知りたい読者は、`docs/user-guide/` の外のドキュメントを読みます。
+
+何を書くかの基準は、ドキュメントの種類で変わります。
+
+| 種類 | ドキュメント | 書くもの |
+|---|---|---|
+| 手順 | `deployment.md`、`workflow-usage.md`、`repository-policy.md`、`operations.md`、`rotate-key.md`、`import-key-material.md`、`verify-release.md`、`stop-issuance.md` | 本筋を進む読者が、その文がないと作業を誤るか危険を招くことだけを書く。一部の読者だけに要る細部は、リファレンスに置いて案内する |
+| リファレンス | `action-reference.md`、`protected-repositories.md`、`audit-records.md`、`troubleshooting.md`、`troubleshooting-operator.md` | 読者が引きに来る事柄を漏れなく書く。注釈の文言やキーの名前のような、読者が手にしている手がかりから引けるように並べる |
+| 判断の材料 | `overview.md`、`security-considerations.md`、`without-policy-enforcement.md` | 起きる頻度ではなく、導入や設定の判断を変えるか、被害につながるかで選ぶ |
+
+手順とリファレンスを分けるのは、まれな細部を手順に書くと本筋が埋もれ、リファレンスから省くと、その細部に当たった読者が引けなくなるためです。
 
 依存は次の範囲に限ります。
 
@@ -170,8 +180,9 @@ GATES の開発に固有でない運用者の手順は、`docs/user-guide/` を�
 書き方は次の規則に従います。
 
 - **主題から始める**：各ドキュメントは、読者とそのドキュメントで得られることを一、二文で述べて始める。GATES とは何かは `overview.md` に一度だけ書き、他のドキュメントで繰り返さない
-- **用語の説明は一か所**：概念名の平易な説明は `overview.md` の用語の節に一度だけ置き、他のドキュメントは説明を繰り返さずに概念名を使う。概念名を使うことは、`overview.md` への依存に数えない。概念名が変わるときは、`domain.md` に合わせてすべてのドキュメントを直すことになり、依存に数えても確かめる範囲は変わらないためである
-- **本筋と例外を分ける**：多くの読者が通る作業は、リンク先を読まずに完了できるように書く。一部の読者だけが通る作業（環境によって要る作業、途中で止まったときの扱い）は、ドキュメントの末尾の節か `troubleshooting.md` に置き、本筋には案内の一文だけを残す
+- **リポジトリポリシーを適用するデプロイを前提に書く**：ユーザーガイドは、リポジトリポリシーの適用を推奨し、適用するデプロイの動作を本筋として書く。適用しないデプロイで変わることは `without-policy-enforcement.md` にだけ書き、他のドキュメントは、適用するかを決める箇所（`overview.md` の制約、`deployment.md` の変数）と、適用しないデプロイで危険が増える箇所に案内を置く。どのドキュメントにも両方の動作を書くと、読者は自分のデプロイに関係のない記述を読み分けることになるためである
+- **用語の説明は一か所**：どの役割の読者も使う概念名の平易な説明は、`overview.md` の用語の節に一度だけ置き、他のドキュメントは説明を繰り返さずに概念名を使う。運用者だけが使う概念名（Installation、Audience、鍵素材、使用中の鍵、配布物、Attestation など）は、運用者が最初に読む `deployment.md` か、その語を主題にするドキュメント（鍵の更新なら `rotate-key.md`）の、初めて使う箇所で一度だけ説明する。運用者でない読者が、使わない語を読まずに済むようにするためである。概念名を使うことは、説明を置くドキュメントへの依存に数えない。概念名が変わるときは、`domain.md` に合わせてすべてのドキュメントを直すことになり、依存に数えても確かめる範囲は変わらないためである
+- **本筋と例外を分ける**：多くの読者が通る作業は、リンク先を読まずに完了できるように書く。一部の読者だけが通る作業（環境によって要る作業、途中で止まったときの扱い）は、ドキュメントの末尾の節か、リファレンスに置き、本筋には案内の一文だけを残す
 - **参照は作業に要る箇所にだけ**：本文中の他の節や他のドキュメントへの参照は、読まないと作業を誤るか進められない箇所と、例外への案内に限る。すぐ前後の節や目次で分かる位置は参照しない。指すときも、節の番号より対象の名前（「最小のワークフロー」など）で書く。補足や詳細への案内は、本文に挟まずドキュメントの末尾の References に置く。参照が多いと、読者がどれを読むべきか判断できず、本筋を見失うためである
 - **一つの話題は一つのドキュメント**：同じ話題を複数のドキュメントで説明しない。説明するドキュメントを一つに決め、他のドキュメントは案内だけを置く
 - **安全に関わる注意は目立たせる**：トークンで操作できる範囲と権限を決めるもの、トークンを受け取るジョブの分け方、Action の参照の仕方のように、守らないと被害につながる注意は、但し書きに埋めず、見出しか箇条書きで示す
@@ -185,13 +196,17 @@ GATES の開発に固有でない運用者の手順は、`docs/user-guide/` を�
 ```mermaid
 flowchart TD
     overview["overview.md"] --> security["security-considerations.md"]
+    overview --> without["without-policy-enforcement.md"]
     deployment["deployment.md"] --> security
     deployment --> overview
     deployment --> verify["verify-release.md"]
     deployment --> import["import-key-material.md"]
     deployment --> usage["workflow-usage.md"]
     deployment --> trouble["troubleshooting.md"]
+    deployment --> troubleop["troubleshooting-operator.md"]
     deployment --> reference["action-reference.md"]
+    deployment --> protected["protected-repositories.md"]
+    deployment --> without
     deployment -->|後の作業の案内に限る| operations
     rotate["rotate-key.md"] --> import
     rotate --> deployment
@@ -199,21 +214,36 @@ flowchart TD
     usage --> overview
     usage --> trouble
     usage --> reference
-    trouble --> import
     trouble --> reference
+    troubleop --> trouble
+    troubleop --> import
+    troubleop --> reference
+    troubleop --> policy
     operations["operations.md"] --> deployment
     operations --> verify
     operations --> rotate
-    operations --> trouble
+    operations --> troubleop
     operations --> security
     operations --> stop["stop-issuance.md"]
-    stop --> deployment
+    operations --> protected
+    operations --> audit["audit-records.md"]
+    operations --> without
     stop --> rotate
     deployment --> policy["repository-policy.md"]
     operations --> policy
     security --> policy
-    trouble --> policy
+    security --> protected
+    security --> audit
+    security --> without
     policy --> reference
+    protected --> policy
+    protected --> reference
+    protected --> audit
+    protected --> troubleop
+    audit --> troubleop
+    without --> policy
+    without --> protected
+    without --> audit
 ```
 
 図にないドキュメントを加えるときや、図と逆向きの依存を足すときは、先にこの図を変更します。
@@ -221,10 +251,21 @@ flowchart TD
 `deployment.md` と `operations.md` は、図で唯一の相互依存です。
 `deployment.md` から `operations.md` への依存は、デプロイを終えた運用者に後の作業の在りかを示す、主題だけを添えたファイル単位のリンク一つに限ります。
 節へのリンクや手順の内容を書かなければ、`operations.md` の節や手順を変えても `deployment.md` を直す必要がないためです。
-`troubleshooting.md` と `security-considerations.md` は、`operations.md` と `stop-issuance.md` に依存しません。
+`without-policy-enforcement.md` は、`overview.md`、`security-considerations.md`、`deployment.md`、`operations.md` に依存しません。
+これらが `without-policy-enforcement.md` に依存するため、逆向きに依存すると相互依存になります。
+`stop-issuance.md` は、特定のリポジトリへの発行を止めるのに要る書式を自分で持ち、`protected-repositories.md` に依存しません。
+悪用が疑われるときに、ほかのドキュメントを開かずに止められるようにするためです。
+`troubleshooting.md`、`troubleshooting-operator.md`、`security-considerations.md`、`protected-repositories.md` は、`operations.md` と `stop-issuance.md` に依存しません。
 `operations.md` はこれらに依存するため、逆向きに依存すると相互依存になります。
 `stop-issuance.md` に依存すると、停止の手順を変えるたびにこれらも直すことになります。
-`stop-issuance.md` の手順で止めた発行を、Troubleshooting の読者が障害と取り違えないよう、`troubleshooting.md` には意図した停止かを確かめる但し書きを書きます。
+`stop-issuance.md` の手順で止めた発行を、運用者が障害と取り違えないよう、`troubleshooting-operator.md` には意図した停止かを確かめる但し書きを書きます。
+
+`troubleshooting.md` はワークフロー利用者が自分で直せる失敗を、`troubleshooting-operator.md` は運用者が監査記録とログから調べる失敗を扱います。
+`troubleshooting-operator.md` は、ワークフロー利用者に伝える直し方を `troubleshooting.md` から引くため、`troubleshooting.md` に依存します。
+`troubleshooting.md` は `troubleshooting-operator.md` に依存しません。
+ワークフロー利用者は、運用者に伝えるところまでで作業を終えるためです。
+`troubleshooting-operator.md` は、`protected-repositories.md` と `audit-records.md` にも依存しません。
+これらが `troubleshooting-operator.md` に依存するため、逆向きに依存すると相互依存になります。
 
 ### 2.9 docs/external/
 
@@ -326,7 +367,7 @@ flowchart TD
 | `architecture.md` 以外の `docs/design/`、コード、`formal/` | `domain.md` の概念名を使う |
 | `CONSTITUTION.md`、`architecture.md`、`requirements.md`、`acceptance-criteria.md`、`scope.md` | `domain.md` の概念名を使う。ただし `domain.md` を参照しない |
 | `docs/external/`、`docs/research/` | 外部仕様の用語を使う。`domain.md` の概念名を持ち込まない |
-| `docs/user-guide/` | `domain.md` の概念名を使い、`overview.md` の用語の節で一度だけ平易な説明を添える（例：「許可オーナー：GATES がトークンを発行してよいと設定した GitHub のアカウント」）。`domain.md` へのリンクは求めない |
+| `docs/user-guide/` | `domain.md` の概念名を使い、[§2.8](#28-docsuser-guide) が定める一か所で一度だけ平易な説明を添える（例：「許可オーナー：GATES がトークンを発行してよいと設定した GitHub のアカウント」）。`domain.md` へのリンクは求めない |
 
 コードでは、概念の英語名から空白を除いた形（Token Request を TokenRequest に）を型名と関数名にし、`domain.md` との整合はこの対応で確かめます。
 package 名が概念名の一部を表すときは、型名からその部分を除きます（Revocation Outcome を revocation package の Outcome に、Signature-Verified Claims Set を claimsset package の SignatureVerified に、Success Response を response package の Success にするなど）。

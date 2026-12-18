@@ -71,17 +71,16 @@ Organization なら、Organization の `Settings` の `Developer settings` か�
 | GitHub App name | GitHub 全体で一意な名前 |
 | Homepage URL | 任意の URL（入力は必須） |
 | Webhook | `Active` のチェックを外す |
-| Repository permissions | 許可オーナーのワークフローが必要とする権限だけを、必要な水準で選ぶ。読むだけの権限は `Read-only` にする。リポジトリポリシーを適用するなら、`Single file` も加える（下記） |
+| Repository permissions | 許可オーナーのワークフローが必要とする権限だけを、必要な水準で選ぶ。読むだけの権限は `Read-only` にする。GATES がリポジトリポリシーを読むための `Single file` も加える（下記） |
 | Organization permissions | 何も選ばない |
 | Account permissions | 何も選ばない |
 | Enterprise permissions | 何も選ばない |
 | Where can this GitHub App be installed? | `Only on this account` |
 
-**GitHub App に付与した権限は、発行上限が許すと、保護対象でないリポジトリに対して、許可オーナーのすべてのワークフローが要求できるようになります。**
+**GitHub App に付与した権限は、発行上限が許すと、どのリポジトリのリポジトリポリシーでも許せるようになります。**
 付与を避けるべき権限は、[Security Considerations](security-considerations.md) にあります。
 
-リポジトリポリシーを適用するか（§4.6）を、ここで決めます。
-適用するなら、Repository permissions の `Single file` を加え、表示される入力欄にパス `gates.yaml` を一つだけ書きます。
+Repository permissions の `Single file` には、表示される入力欄にパス `gates.yaml` を一つだけ書きます。
 GATES はこの権限でリポジトリポリシーを読み、パスが違うか、ほかのパスもあると、どの要求にもトークンを返しません。
 **`Single file` は `Read-only` にします。** `Read and write` にすると、`single_file:write` のトークンでリポジトリポリシーを書き換えられるおそれがあります。
 
@@ -90,11 +89,11 @@ GATES はこの権限でリポジトリポリシーを読み、パスが違う�
 ### 2.2 Installing the GitHub App
 
 設定ページの `Install App` から、許可オーナーの `Install` をクリックします。
-**`Only select repositories` を選び、許可オーナーのどのワークフローから操作されてもよいリポジトリだけを加えます。**
-一部のワークフローからだけ操作させたいリポジトリは、§4.5 で保護対象にするなら加えてかまいません。
-リポジトリポリシーを適用するなら、加えたリポジトリへの要求が許されるのは、そのリポジトリポリシーの許可 Caller に当てはまるときだけです。
+GitHub App をオーナーにインストールした単位を、Installation と呼びます。
+**`Only select repositories` を選び、GATES のトークンで操作させるリポジトリだけを加えます。**
+加えたリポジトリは、その管理者がリポジトリポリシーを置くまで、どのワークフローからも要求できません。
+置いた後は、リポジトリポリシーの許可 Caller に当てはまる要求だけが許されます。
 加えるかは、リポジトリポリシーで許す範囲で操作されてよいかで決めます。
-GATES は鍵素材をインポートするまで発行しないため、保護対象の一覧を適用する前に加えても、そのあいだにトークンは発行されません。
 
 ## 3. Getting and Verifying the Source
 
@@ -108,7 +107,8 @@ cd gates
 git switch --detach <バージョン>
 ```
 
-続けて、同じバージョンの配布物をダウンロードし、[Release Verification](verify-release.md) の手順でチェックサムと Attestation を検証します。
+続けて、同じバージョンの配布物（GitHub Releases に置かれた、Lambda の関数のコードの zip）をダウンロードし、[Release Verification](verify-release.md) の手順でチェックサムと Attestation を検証します。
+Attestation は、配布物をどのコミットから、どのワークフローでビルドしたかを示す、署名付きの記録です。
 配布物は、デプロイした関数のコードとの照合に使うため、残しておきます。
 
 以降のコマンドは、このリポジトリのルートで、同じシェルから実行します。
@@ -145,12 +145,13 @@ gh api users/<オーナー名> --jq '[.id, .login, .type] | @tsv'
 `github_app_client_id` には、GitHub App を作ったときに控えた Client ID を設定します。
 
 `gates_audience` には、GATES 専用の、URL でない文字列を決めます（例：`<オーナー名>-gates`）。
+この値が Audience（OIDC JWT の宛先を示す値）になり、GATES は Audience がこの値の OIDC JWT だけを受け付けます。
 ほかのサービスに向けた OIDC JWT で GATES を呼び出せないようにするためです。
 `sts.amazonaws.com` と、`https://github.com` で始まる値は拒否されます。
 
 ### 4.3 KMS Keys
 
-最初は、`key-1` という名前の KMS Key を一つだけ置き、使用中の鍵にします。
+最初は、`key-1` という名前の KMS Key を一つだけ置き、使用中の鍵（GATES の Lambda が署名に使う KMS Key）にします。
 鍵の種類は、GitHub が生成する秘密鍵の鍵長に合わせて `RSA_2048` にします。
 
 ```hcl
@@ -181,7 +182,7 @@ issuable_permissions = [
 ### 4.5 Protected Repositories
 
 `protected_repositories` には、保護対象の一覧を YAML で書きます。
-保護対象を置かないときは、例のファイルの値のままにします。
+最初は保護対象を置かず、例のファイルの値のままにします。
 変数を消すと、`make tf-plan` が止まります。
 
 ```hcl
@@ -190,104 +191,22 @@ protected_repositories = <<-EOT
 EOT
 ```
 
-保護対象を置くときは、例のファイルのコメントにある形で書きます。
-保護対象と許可 Caller の選び方は、[Security Considerations](security-considerations.md) にあります。
-
-```hcl
-protected_repositories = <<-EOT
-  repositories:
-    # 共通基盤
-    - repository:
-        id: "200"
-        name: platform-infra
-      policy:
-        - claims:
-            repository_id: "100"
-            repository: example-owner/deploy-tools
-            ref: refs/heads/main
-          permissions:
-            contents: write
-            pull_requests: read
-    # どの要求も許さない
-    - repository:
-        id: "201"
-        name: audit-records
-      policy: []
-EOT
-```
-
-| キー | 書くもの |
-|---|---|
-| `repository` | 保護対象。`id` に Repository ID を、`name` にオーナー名を含まないリポジトリ名を書く |
-| `policy` | 保護対象の許可 Caller の列。`[]` は、どの要求も許さないことを示す |
-| `claims` | 許可 Caller の Claim の条件。`repository_id` に Caller のリポジトリの Repository ID を、`repository` にオーナー名を含む完全名を書き、要求を絞るならほかの Claim の条件を足す |
-| `permissions` | 許可 Caller の権限の上限。権限名をキー、許す最も高い水準を値にして、1 組以上書く。権限名と水準は「要求できる権限」にあるものにする |
-
-`policy` の書き方は、リポジトリポリシーの `policy` と同じです。
-Claim の条件の意味と、どの Claim が制限として効くかは、[Repository Policy](repository-policy.md) にあります。
-保護対象の `repository` と、`claims` の `repository` は、指すリポジトリも比べ方も違います。
-
-- **保護対象の `repository`**：GATES が保護するリポジトリ。`name` はオーナー名を含まず、要求の名前と大文字小文字を区別せずに比べる
-- **`claims` の `repository`**：要求するワークフローのリポジトリ。オーナー名を含む完全名で、OIDC JWT の値と大文字小文字まで完全に一致する必要がある
-
-保護対象の一覧に書いた Claim の条件は、保護対象のリポジトリポリシーを書き換えられる人や、`contents:write` のトークンを受け取ったワークフローにも外せません。
-その人たちにも越えさせたくない制限（main ブランチからしか書き込ませない、など）は、保護対象の一覧に書きます。
-
-Repository ID と、オーナー名を含む完全名は、次のコマンドがこの順に出力します。
-画面の表示や記憶から書かず、出力を写します。
-
-```bash
-gh api repos/<オーナー名>/<リポジトリ名> --jq '[.id, .full_name] | @tsv'
-```
-
-```text
-1296269	octocat/Hello-World
-```
-
-書くときは、次を守ります。
-
-- **ID は引用符で囲む**：`id: 200` のように引用符がないと、`make tf-plan` が止まる
-- **Claim の値は文字列で書く**：`repository_id: 100` のような数字や、`yes`、`on`、`no`、`off` のような値は、引用符がないと `make tf-plan` が止まる。迷ったら囲む
-- **名前は、迷ったら引用符で囲む**：`123` や `true` のように、文字列以外に読める名前は、引用符がないと、適用した後に Lambda の関数が初期化に失敗する。`2001-12-14` のような日付の形の名前は、引用符がないと `make tf-plan` が止まる
-- **どの要求も許さないなら `policy: []` にする**：許可 Caller の `permissions` を空にすると、`make tf-plan` が止まる
-- **発行上限が許さない権限は、権限の上限に書いても発行されない**：保護対象への要求は、GitHub App の権限、発行上限、権限の上限のすべてが許す必要がある
-- **コメントも大きさに数える**：一覧はコメントを含めてそのまま Lambda の環境変数に入り、Plan の差分にも出る。環境変数の合計は 4096 バイトまでで、日本語は 1 文字 3 バイトになる。超えると、`make tf-plan` が `the environment variables of the Lambda function must total at most 4096 bytes as JSON` で始まるエラーで止まる
-
-置ける保護対象の数は、名前の長さ、許可 Caller と Claim の条件の数、コメントで変わります。
-次の前提では 14 件ほどで、`ref` の条件を 1 行足すと 12 件ほどになります。
-
-- 保護対象の名前は 20 文字
-- 許可 Caller は保護対象ごとに 1 件で、`claims` は `repository_id` と `repository` だけ。完全名は 31 文字
-- 権限は 1 行で、コメントはない
-
-足りなくなったら、リポジトリポリシーを適用し、保護対象の一覧は、リポジトリポリシーを書き換えられる人にも越えさせたくない制限が要るリポジトリに絞ります。
-
-`make tf-plan` が止めるのは、YAML として読めない値、構造の誤り（キーの欠落、未知のキー、`policy` を `- ` の並びでなく `キー: 値` で書くような値の形の誤り）、ID の表記の誤り、保護対象の名前と権限の文字種の誤り、保護対象の ID と名前の重複、`repository_id` か `repository` のない `claims`、文字列でない Claim の値、同じ保護対象の中の `claims` がまったく同じ許可 Caller の重複、空の `permissions`、環境変数の大きさの超過です。
-**次の誤りは `make tf-plan` を通り、適用すると Lambda の関数が初期化に失敗して、どの要求にもトークンを返さなくなります。**
-
-- 権限の上限に、「要求できる権限」にない組がある（`members: read`、`contents: admin` など）
-- 同じまとまり（最上位、一つの保護対象、一つの `repository`、一つの許可 Caller、一つの `claims`、一つの `permissions`）の中に同じキーが 2 つある（`name` を 2 回書くなど）
-- アンカー（`&`）、エイリアス（`*`）、マージキー（`<<`）、タグ（`!!str` など）、`%TAG` の行がある
-- 文字列以外に読める、引用符のない名前か権限がある（`name: 123`、`contents: true`）
-- `claims` に、引用符のない `1:` や `true:` のような、文字列以外に読めるキーがある
-- BOM か、NEL（U+0085）、LS（U+2028）、PS（U+2029）の文字がある
-
-書式としては正しい Claim の名前か値の誤り（`ref` を `refs` と書く、ブランチ名を誤るなど）は、`make tf-plan` も Lambda の関数の初期化も止めません。
-その許可 Caller がどの要求にも当てはまらなくなるだけのため、適用した後に、条件を満たすワークフローから発行されるかを確かめます。
+リポジトリポリシーを書き換えられる人にも越えさせたくない制限が要るリポジトリがあれば、[Protected Repositories](protected-repositories.md) に従って保護対象にします。
+デプロイの後からでも加えられます。
 
 ### 4.6 Repository Policy Enforcement
 
-`repository_policy_enforcement` には、リポジトリポリシーを適用するなら `true` を、適用しないなら `false` を書きます。
+`repository_policy_enforcement` には、`true` を書きます。
 既定値はなく、書かないと `make tf-plan` が止まります。
 
 ```hcl
 repository_policy_enforcement = true
 ```
 
-- **`true`**：要求したどのリポジトリにも、そのリポジトリのリポジトリポリシーの許可が要る。リポジトリポリシーのないリポジトリは、どのワークフローにも発行しない。1 回の要求に含められるリポジトリは 10 件までになる。GitHub App に §2.1 の `Single file` が要る
-- **`false`**：リポジトリポリシーを読まない。保護対象にしていないリポジトリは、許可オーナーのどのワークフローからも要求できる
+`true` では、要求したどのリポジトリにも、そのリポジトリのリポジトリポリシーの許可が要ります。
 
-どちらにするかは、[GATES Overview](overview.md) の、リポジトリポリシーの適用で変わることを読んで判断します。
+**`false` にすると、保護対象にしていないリポジトリは、許可オーナーのどのワークフローからも要求できるようになります。**
+`false` を選ぶ前に、[Without Repository Policy Enforcement](without-policy-enforcement.md) で、変わることと運用者が代わりに守ることを確かめます。
 
 ### 4.7 Other Variables
 
@@ -341,7 +260,7 @@ kms_key_arns = {
 lambda_function_name = "gates"
 ```
 
-KMS Key は鍵素材を持たない状態で作られるため、鍵素材をインポートするまで、GATES はトークンを発行できません。
+KMS Key は鍵素材（KMS Key にインポートする GitHub App Private Key の中身）を持たない状態で作られるため、鍵素材をインポートするまで、GATES はトークンを発行できません。
 
 ### 5.3 Checking the Deployed Function Code
 
@@ -419,9 +338,8 @@ gh variable set GATES_AUDIENCE --repo <オーナー名>/<リポジトリ名> --b
 - **`<コミット>`**：チェックアウトしたタグのコミットの SHA（`git rev-parse HEAD` の出力）
 - **`contents:read`**：GitHub App の権限か発行上限が `contents:read` を許さないなら、両方が許す `read` の権限
 
-リポジトリポリシーを適用したなら、`example-owner/repo-a` に置き換えたリポジトリの既定ブランチのリポジトリ直下に、リポジトリポリシー（`gates.yaml`）を置きます。
+`example-owner/repo-a` に置き換えたリポジトリの既定ブランチのリポジトリ直下に、リポジトリポリシー（`gates.yaml`）を置きます。
 許可 Caller にはワークフローを置くリポジトリを書き、権限の上限には要求する権限を書きます。
-ワークフローを置くリポジトリの Repository ID と完全名は、§4.5 のコマンドで調べます。
 
 ```yaml
 version: v1alpha1
@@ -433,6 +351,12 @@ policy:
       contents: read
 ```
 
+ワークフローを置くリポジトリの Repository ID と完全名は、次のコマンドがこの順に出力します。
+
+```bash
+gh api repos/<オーナー名>/<リポジトリ名> --jq '[.id, .full_name] | @tsv'
+```
+
 ワークフローを既定のブランチに置いて実行します。
 
 ```bash
@@ -441,7 +365,7 @@ gh workflow run "<ワークフローの名前>" --repo <オーナー名>/<リポ
 
 `Read repository` のステップがリポジトリの完全名を出力すれば成功です。
 `Issue token` のステップのログに出る `Issued the token:` の行の `request_id` を控えます。
-失敗したときは、注釈をもとに [Troubleshooting](troubleshooting.md) で原因を調べます。
+失敗したときは、注釈をもとに [Troubleshooting](troubleshooting.md) で原因を調べ、そこで直らなければ [Operator Troubleshooting](troubleshooting-operator.md) で監査記録とログから調べます。
 
 ### 8.2 Checking the Audit Record
 
@@ -463,11 +387,10 @@ aws logs filter-log-events --log-group-name /aws/lambda/gates \
 
 ## 9. Next Steps
 
-ワークフロー利用者に、接続情報の名前、インストール対象、使える権限（GitHub App に付与し、発行上限が許す権限）、Action のコミットの SHA を伝えます。
-保護対象を置いたなら、保護対象と、その許可 Caller の Claim の条件と権限の上限も伝えます。
-リポジトリポリシーを適用したなら、ワークフロー利用者に、要求するリポジトリごとにリポジトリポリシーの許可が要ることを伝えます。
-インストール対象のリポジトリの管理者には、[Repository Policy](repository-policy.md) に従ってリポジトリポリシーを置いてもらいます。
-ほかのリポジトリで GATES を使うときは、そのリポジトリにも接続情報を登録します。
+- **リポジトリの管理者**：インストール対象のリポジトリの管理者に、[Repository Policy](repository-policy.md) に従ってリポジトリポリシーを置いてもらう
+- **ワークフロー利用者**：接続情報の名前、インストール対象、使える権限（GitHub App に付与し、発行上限が許す権限）、Action のコミットの SHA を伝える。要求するリポジトリごとに、リポジトリポリシーの許可が要ることも伝える。保護対象を置いたなら、保護対象と、その許可 Caller の Claim の条件と権限の上限も伝える
+- **GATES を呼び出すほかのリポジトリ**：そのリポジトリにも接続情報を登録する
+
 デプロイの後の作業は [Operations](operations.md) にあります。
 
 ## 10. Environment-Specific Tasks
