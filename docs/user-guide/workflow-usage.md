@@ -39,7 +39,7 @@ jobs:
 
 - **`id-token: write`**：Action が OIDC JWT を受け取るために要る。Action を置くジョブにだけ与える
 - **`repositories`**：トークンで操作するリポジトリ。複数ならカンマ区切りで並べる
-- **`permissions`**：トークンの権限。`権限名:水準` をカンマ区切りで並べる（例：`contents:write,pull_requests:read`）。書ける権限名と水準は [Action Reference](action-reference.md) の「要求できる権限」にある
+- **`permissions`**：トークンの権限。`権限名:水準` をカンマ区切りで並べる（例：`contents:write,pull_requests:read`）。書ける権限名と水準は [Action Reference](action-reference.md) の「Requestable Permissions」にある
 - **`role-arn` から `audience`**：接続情報。値を直接書かず、Secrets と Variables を参照する
 - **`steps.gates.outputs.token`**：トークン。同じジョブの後続のステップで使う
 
@@ -103,7 +103,7 @@ jobs:
 そのジョブは `id-token: write` を持つため、ジョブの中のコードは、要求しなかった権限を含むトークンも自分で受け取れます。
 Pull Request のコードや、ほかのワークフローの成果物は、`id-token: write` を持たない別のジョブで動かします。
 
-次の例では、Pull Request のコードを `test` のジョブでだけ動かし、トークンを受け取る `publish` のジョブは、既定のブランチへの push のときだけ動かします。
+次の例では、Pull Request のコードを `test` のジョブでだけ動かし、トークンを受け取る `publish` のジョブは、既定ブランチへの push のときだけ動かします。
 `publish` は、`test` の成果物を受け取って実行しません。
 
 ```yaml

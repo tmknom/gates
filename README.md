@@ -58,7 +58,7 @@ GATES trusts a caller by its immutable GitHub owner ID, not by its name, so rena
 - If the operator enforces repository policies, each repository you request has a repository policy (`gates.yaml`) whose allowed callers the job matches in the same way, and you request at most 10 repositories.
 - The calling repository uses GitHub's immutable OIDC subject claims. Repositories created after 2026-07-15 use them by default; older repositories need `use_immutable_subject` enabled on the organization or repository.
 - The job declares `id-token: write`.
-- The job runs on a Linux runner with Docker, such as `ubuntu-latest`. Self-hosted runners also need the network access listed in [Using GATES in Workflows](docs/user-guide/workflow-usage.md#6-self-hosted-runners).
+- The job runs on a Linux runner with Docker, such as `ubuntu-latest`. Self-hosted runners also need the network access listed in [Using GATES in Workflows](docs/user-guide/en/workflow-usage.md#6-self-hosted-runners).
 
 ### Example
 
@@ -99,7 +99,7 @@ All inputs are required.
 | Input | Description |
 |---|---|
 | `repositories` | Comma-separated `owner/repo` list of the repositories the token can access (up to 500) |
-| `permissions` | Comma-separated `permission:level` list of repository permissions, such as `contents:read,pull_requests:write`. The accepted names and levels are listed in the [Action Reference](docs/user-guide/action-reference.md) (in Japanese) |
+| `permissions` | Comma-separated `permission:level` list of repository permissions, such as `contents:read,pull_requests:write`. The accepted names and levels are listed in the [Action Reference](docs/user-guide/en/action-reference.md) |
 | `role-arn` | ARN of the IAM role to assume. Build it from the operator's Secrets and Variables as in the example |
 | `function-name` | Name of the GATES Lambda function |
 | `aws-region` | AWS region of the GATES Lambda function |
@@ -151,9 +151,9 @@ Per-team authorization and organization, account, and enterprise permissions are
 
 ## Documentation
 
-- [User Guide](docs/user-guide/README.md) (in Japanese): For people who evaluate, deploy, operate, or use GATES from workflows. Overview, security considerations, a deployment tutorial, key material import and rotation, release verification, writing workflows, operations, and troubleshooting
+- [User Guide](docs/user-guide/en/README.md): For people who evaluate, deploy, operate, or use GATES from workflows. Overview, security considerations, a deployment tutorial, key material import and rotation, release verification, writing workflows, operations, and troubleshooting
 - [Docs](docs/README.md): For people who develop GATES. Purpose and design principles, requirements, design, research on GitHub and AWS behavior, and development procedures such as testing and releases
-- [Action Reference](docs/user-guide/action-reference.md) (in Japanese): Reference for the action, including input validation, the requestable permissions, outputs, and revocation
+- [Action Reference](docs/user-guide/en/action-reference.md): Reference for the action, including input validation, the requestable permissions, outputs, and revocation
 - [Formal models](formal/README.md): Models that check the authorization and token issuance rules
 - [llms.txt](llms.txt): Index of the repository for coding agents
 
@@ -166,4 +166,4 @@ Per-team authorization and organization, account, and enterprise permissions are
 See [GitHub Releases](https://github.com/tmknom/gates/releases).
 
 Each release includes the Lambda deployment package `gates-lambda-linux-arm64.zip`, its `SHA256SUMS`, and a build provenance attestation.
-To verify the package, see [Release Verification](docs/user-guide/verify-release.md).
+To verify the package, see [Release Verification](docs/user-guide/en/verify-release.md).

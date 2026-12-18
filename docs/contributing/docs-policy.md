@@ -260,6 +260,11 @@ flowchart TD
 `stop-issuance.md` に依存すると、停止の手順を変えるたびにこれらも直すことになります。
 `stop-issuance.md` の手順で止めた発行を、運用者が障害と取り違えないよう、`troubleshooting-operator.md` には意図した停止かを確かめる但し書きを書きます。
 
+`docs/user-guide/en/` には、`docs/user-guide/` 直下の各ドキュメントの英語訳を、同じファイル名で置きます。
+英語訳は、訳す元のドキュメントと同じ構成と内容を保ち、本節の依存と書き方の規則には、訳す元と同じファイル名のドキュメントとして従います。
+訳す元を変更するときは、同じ変更で英語訳も直します。
+記述が食い違うときは、訳す元を正とします。
+
 `troubleshooting.md` はワークフロー利用者が自分で直せる失敗を、`troubleshooting-operator.md` は運用者が監査記録とログから調べる失敗を扱います。
 `troubleshooting-operator.md` は、ワークフロー利用者に伝える直し方を `troubleshooting.md` から引くため、`troubleshooting.md` に依存します。
 `troubleshooting.md` は `troubleshooting-operator.md` に依存しません。
